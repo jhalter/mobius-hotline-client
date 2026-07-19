@@ -180,16 +180,7 @@ func (s *TasksScreen) renderTask(task *Task) string {
 	transferred := formatBytes(task.TransferredBytes)
 	total := formatBytes(task.TotalBytes)
 
-	// Calculate speed and ETA
-	now := time.Now()
-	elapsed := now.Sub(task.LastUpdate).Seconds()
-	if elapsed > 0 {
-		deltaBytes := task.TransferredBytes - task.LastBytes
-		task.Speed = float64(deltaBytes) / elapsed
-		task.LastBytes = task.TransferredBytes
-		task.LastUpdate = now
-	}
-
+	// Speed is calculated when progress messages are applied in Model.Update.
 	speed := formatBytes(int64(task.Speed)) + "/s"
 
 	var eta string

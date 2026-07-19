@@ -3,14 +3,11 @@ package internal
 import (
 	"context"
 	"crypto/tls"
-	"encoding/binary"
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
@@ -58,7 +55,8 @@ const (
 
 // Model
 type Model struct {
-	program *tea.Program
+	program     *tea.Program
+	messageSink func(tea.Msg)
 
 	// Configuration
 	cfgPath     string
@@ -80,10 +78,6 @@ type Model struct {
 	sessions           []*ServerSession // Active server sessions (max 10)
 	activeSessionIndex int              // Index of currently active session (-1 = no session)
 
-	// Pending connection state (before session is created)
-	pendingServerName string // Name to display when connection succeeds (from bookmark/tracker/address)
-	pendingServerAddr string // Address being connected to
-
 	// Global/pre-connection screens
 	homeScreen       *HomeScreen
 	joinServerScreen *JoinServerScreen
@@ -104,6 +98,18 @@ type Model struct {
 	taskManager  *TaskManager
 	downloadDir  string
 	taskProgress map[string]progress.Model // task ID -> progress model
+}
+
+// send queues a message for the Bubble Tea update loop. messageSink is a
+// lightweight test seam; production code uses the running program.
+func (m *Model) send(msg tea.Msg) {
+	if m.messageSink != nil {
+		m.messageSink(msg)
+		return
+	}
+	if m.program != nil {
+		m.program.Send(msg)
+	}
 }
 
 // CurrentScreen returns the current screen, or ScreenHome if history is empty
@@ -387,6 +393,7 @@ func (m *Model) Init() tea.Cmd {
 
 	m.registerHandler(tea.WindowSizeMsg{}, m.handleWindowResize)
 	m.registerHandler(chatMsg{}, m.handleChatMsgfunc)
+	m.registerHandler(newNewsMsg{}, m.handleNewNewsMsg)
 	m.registerHandler(userListMsg{}, m.handleUserListMsg)
 	m.registerHandler(messageBoardMsg{}, m.handleMessageBoardMsg)
 	m.registerHandler(errorMsg{}, m.handleErrorMsg)
@@ -413,6 +420,8 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(accountDeleteSuccessMsg{}, m.handleAccountDeleteSuccessMsg)
 	m.registerHandler(taskProgressMsg{}, m.handleTaskProgressMsg)
 	m.registerHandler(taskStatusMsg{}, m.handleTaskStatusMsg)
+	m.registerHandler(transferRequestResultMsg{}, m.handleTransferRequestResultMsg)
+	m.registerHandler(fileUploadPreparedMsg{}, m.handleFileUploadPreparedMsg)
 	m.registerHandler(downloadReplyMsg{}, m.handleDownloadReplyMsg)
 	m.registerHandler(uploadReplyMsg{}, m.handleUploadReplyMsg)
 	m.registerHandler(ModalButtonClickedMsg{}, m.handleModalButtonClickedMsgHandler)
@@ -509,6 +518,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
+	// Transaction callbacks wrap messages that need to mutate a particular
+	// session. Apply those mutations here on Bubble Tea's update loop.
+	if sessionMsg, ok := msg.(SessionMsg); ok {
+		return m.handleSessionMsg(sessionMsg)
+	}
+
 	// Check if we have a registered handler for this message type
 	msgType := reflect.TypeOf(msg)
 	if handler, ok := m.msgHandlers[msgType]; ok {
@@ -570,12 +585,15 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 		}
 		if msg.ButtonClicked == "Agree" {
 			// User agreed - send TranAgreed asynchronously
+			client := session.hlClient
+			username := m.prefs.Username
+			icon := append([]byte(nil), m.prefs.IconBytes()...)
 			return func() tea.Msg {
-				_ = session.hlClient.Send(hotline.NewTransaction(
+				_ = client.Send(hotline.NewTransaction(
 					hotline.TranAgreed,
 					[2]byte{},
-					hotline.NewField(hotline.FieldUserName, []byte(m.prefs.Username)),
-					hotline.NewField(hotline.FieldUserIconID, m.prefs.IconBytes()),
+					hotline.NewField(hotline.FieldUserName, []byte(username)),
+					hotline.NewField(hotline.FieldUserIconID, icon),
 					hotline.NewField(hotline.FieldUserFlags, []byte{0x00, 0x00}),
 					hotline.NewField(hotline.FieldOptions, []byte{0x00, 0x00}),
 				))
@@ -688,79 +706,6 @@ func (m *Model) View() tea.View {
 	return v
 }
 
-func (m *Model) initiateFileUpload(localPath string) tea.Cmd {
-	return func() tea.Msg {
-		session := m.activeSession()
-		if session == nil {
-			return errorMsg{text: "No active server connection"}
-		}
-
-		// Get file info
-		fileInfo, err := os.Stat(localPath)
-		if err != nil {
-			return errorMsg{text: fmt.Sprintf("Failed to access file: %v", err)}
-		}
-
-		if fileInfo.IsDir() {
-			return errorMsg{text: "Folder uploads not yet supported"}
-		}
-
-		fileName := filepath.Base(localPath)
-
-		// Get file path from files screen
-		var filePath []string
-		if session.filesScreen != nil {
-			filePath = session.filesScreen.GetFilePath()
-		}
-
-		// Create task
-		task := &Task{
-			ID:         uuid.New().String(),
-			FileName:   fileName,
-			FilePath:   filePath, // Upload to current directory in Files screen
-			Status:     TaskPending,
-			TotalBytes: fileInfo.Size(),
-			StartTime:  time.Now(),
-			LocalPath:  localPath,
-		}
-		m.taskManager.Add(task)
-
-		// Create upload transaction
-		sizeBytes := make([]byte, 4)
-		binary.BigEndian.PutUint32(sizeBytes, uint32(fileInfo.Size()))
-
-		fields := []hotline.Field{
-			hotline.NewField(hotline.FieldFileName, []byte(fileName)),
-			hotline.NewField(hotline.FieldTransferSize, sizeBytes),
-		}
-
-		// Add file path if uploading to subfolder
-		if len(filePath) > 0 {
-			pathStr := strings.Join(filePath, "/")
-			pathBytes := hotline.EncodeFilePath(pathStr)
-			fields = append(fields, hotline.NewField(hotline.FieldFilePath, pathBytes))
-		}
-
-		t := hotline.NewTransaction(hotline.TranUploadFile, [2]byte{}, fields...)
-
-		// Map transaction ID to task ID (on session)
-		session.pendingUploads[t.ID] = task.ID
-
-		// Send transaction
-		if err := session.hlClient.Send(t); err != nil {
-			m.logger.Error("Failed to send upload transaction", "err", err)
-			return errorMsg{text: fmt.Sprintf("Failed to initiate upload: %v", err)}
-		}
-
-		m.logger.Info("Upload initiated", "file", fileName, "size", fileInfo.Size())
-
-		return taskStatusMsg{
-			taskID: task.ID,
-			status: TaskPending,
-		}
-	}
-}
-
 func (m *Model) Start() error {
 	// Store program reference for sending messages from transaction handlers
 	m.program = tea.NewProgram(m)
@@ -825,15 +770,24 @@ func getSessionIDFromContext(ctx context.Context) string {
 	return ""
 }
 
-func (m *Model) joinServer(addr, login, password string, useTLS bool) error {
-	// Check connection limit
-	if len(m.sessions) >= MaxSessions {
-		return fmt.Errorf("maximum of %d server connections reached", MaxSessions)
-	}
+type serverConnectionRequest struct {
+	displayName string
+	addr        string
+	login       string
+	password    string
+	useTLS      bool
+	username    string
+	icon        []byte
+}
+
+// connectServer performs blocking connection work without mutating Model. The
+// resulting session is installed by Model.Update.
+func (m *Model) connectServer(request serverConnectionRequest) tea.Msg {
+	addr := request.addr
 
 	// Append default port to address if no port supplied
 	if len(strings.Split(addr, ":")) == 1 {
-		if useTLS {
+		if request.useTLS {
 			addr += ":5600"
 		} else {
 			addr += ":5500"
@@ -843,9 +797,9 @@ func (m *Model) joinServer(addr, login, password string, useTLS bool) error {
 	// Create new session
 	session := &ServerSession{
 		ID:               uuid.New().String(),
-		DisplayName:      m.pendingServerName,
+		DisplayName:      request.displayName,
 		Address:          addr,
-		hlClient:         hotline.NewClient(m.prefs.Username, m.logger),
+		hlClient:         hotline.NewClient(request.username, m.logger),
 		screenHistory:    []Screen{ScreenServerUI},
 		pendingDownloads: make(map[[4]byte]string),
 		pendingUploads:   make(map[[4]byte]string),
@@ -859,7 +813,7 @@ func (m *Model) joinServer(addr, login, password string, useTLS bool) error {
 	m.registerSessionHandlers(session)
 
 	var err error
-	if useTLS {
+	if request.useTLS {
 		// Create TLS connection
 		session.hlClient.Connection, err = tls.Dial("tcp", addr, &tls.Config{
 			InsecureSkipVerify: true,
@@ -868,7 +822,7 @@ func (m *Model) joinServer(addr, login, password string, useTLS bool) error {
 			if session.connectionCtxCancel != nil {
 				session.connectionCtxCancel()
 			}
-			return fmt.Errorf("TLS connection error: %v", err)
+			return serverConnectionAttemptMsg{err: fmt.Errorf("TLS connection error: %v", err)}
 		}
 
 		// Perform handshake
@@ -876,49 +830,47 @@ func (m *Model) joinServer(addr, login, password string, useTLS bool) error {
 			if session.connectionCtxCancel != nil {
 				session.connectionCtxCancel()
 			}
-			return fmt.Errorf("handshake error: %v", err)
+			_ = session.hlClient.Disconnect()
+			return serverConnectionAttemptMsg{err: fmt.Errorf("handshake error: %v", err)}
 		}
 
 		// Send login transaction
 		err = session.hlClient.Send(
 			hotline.NewTransaction(
 				hotline.TranLogin, [2]byte{0, 0},
-				hotline.NewField(hotline.FieldUserName, []byte(m.prefs.Username)),
-				hotline.NewField(hotline.FieldUserIconID, m.prefs.IconBytes()),
-				hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte(login))),
-				hotline.NewField(hotline.FieldUserPassword, hotline.EncodeString([]byte(password))),
+				hotline.NewField(hotline.FieldUserName, []byte(request.username)),
+				hotline.NewField(hotline.FieldUserIconID, request.icon),
+				hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte(request.login))),
+				hotline.NewField(hotline.FieldUserPassword, hotline.EncodeString([]byte(request.password))),
 			),
 		)
 		if err != nil {
 			if session.connectionCtxCancel != nil {
 				session.connectionCtxCancel()
 			}
-			return fmt.Errorf("login error: %v", err)
+			_ = session.hlClient.Disconnect()
+			return serverConnectionAttemptMsg{err: fmt.Errorf("login error: %v", err)}
 		}
 	} else {
-		if err := session.hlClient.Connect(addr, login, password); err != nil {
+		if err := session.hlClient.Connect(addr, request.login, request.password); err != nil {
 			if session.connectionCtxCancel != nil {
 				session.connectionCtxCancel()
 			}
-			return fmt.Errorf("error joining server: %v", err)
+			return serverConnectionAttemptMsg{err: fmt.Errorf("error joining server: %v", err)}
 		}
 	}
 
-	// Add session to list and make it active
-	m.sessions = append(m.sessions, session)
-	m.activeSessionIndex = len(m.sessions) - 1
+	return serverConnectionAttemptMsg{session: session}
+}
 
-	// Start transaction handler goroutine
-	go func() {
-		sessionID := session.ID
-		err := session.hlClient.HandleTransactions(session.connectionCtx)
+// waitForSessionDisconnect runs the blocking transaction loop as a Bubble Tea
+// command. It returns a message and never mutates Model directly.
+func (m *Model) waitForSessionDisconnect(sessionID string, client *hotline.Client, connectionCtx context.Context) tea.Cmd {
+	return func() tea.Msg {
+		err := client.HandleTransactions(connectionCtx)
 		m.logger.Error("Transaction scanning failed", "err", err, "sessionID", sessionID)
-
-		// Send session-specific disconnect message
-		m.program.Send(disconnectSessionMsg{sessionID: sessionID})
-	}()
-
-	return nil
+		return disconnectSessionMsg{sessionID: sessionID}
+	}
 }
 
 func (m *Model) savePreferences() error {

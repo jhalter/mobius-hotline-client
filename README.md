@@ -60,6 +60,27 @@ To use a config file in a different location:
 mobius-hotline-client -config ./mobius-client-config.yaml
 ```
 
+## Testing
+
+The test suite covers Bubble Tea state reduction and navigation, session-scoped
+server messages, protocol parsing (including malformed-input fuzz seeds), file
+transfer helpers, task management, and key screen behaviors. CI enforces a 50%
+total statement-coverage baseline so coverage cannot silently return to zero.
+
+Run the normal suite locally:
+
+```bash
+go test ./...
+```
+
+Run the same race-enabled coverage check used by CI:
+
+```bash
+go test -race -covermode=atomic -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+go vet ./...
+```
+
 ## Screenshots
 
 ![alt](https://github.com/user-attachments/assets/bdc71179-08ba-40fe-a521-7fb03ba11c51)

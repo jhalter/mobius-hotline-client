@@ -3,12 +3,9 @@ package internal
 import (
 	"bytes"
 	"encoding/binary"
-	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"github.com/google/uuid"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -250,46 +247,4 @@ func (s *FilesScreen) GetFilePath() []string {
 // SetFilePath sets the current file path
 func (s *FilesScreen) SetFilePath(path []string) {
 	s.filePath = path
-}
-
-// InitiateDownload creates a download task and returns the download command
-func (s *FilesScreen) InitiateDownload(fileName string, filePath []string) tea.Cmd {
-	return func() tea.Msg {
-		// Create task
-		taskID := uuid.New().String()
-		task := &Task{
-			ID:        taskID,
-			FileName:  fileName,
-			FilePath:  filePath,
-			Status:    TaskPending,
-			StartTime: time.Now(),
-		}
-		s.model.taskManager.Add(task)
-
-		// Send download transaction
-		t := hotline.NewTransaction(
-			hotline.TranDownloadFile,
-			[2]byte{},
-			hotline.NewField(hotline.FieldFileName, []byte(fileName)),
-		)
-
-		// Add file path if in subdirectory
-		if len(filePath) > 0 {
-			pathStr := strings.Join(filePath, "/")
-			t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(pathStr)))
-		}
-
-		// Map transaction ID to task ID (on the active session)
-		session := s.model.activeSession()
-		if session == nil {
-			return errorMsg{text: "No active server connection"}
-		}
-		session.pendingDownloads[t.ID] = taskID
-
-		if err := session.hlClient.Send(t); err != nil {
-			s.model.logger.Error("Error sending download transaction", "err", err)
-		}
-
-		return nil
-	}
 }

@@ -1,0 +1,133 @@
+package internal
+
+import (
+	"bytes"
+	"encoding/binary"
+	"io"
+	"log/slog"
+	"net"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	"charm.land/bubbles/v2/progress"
+	tea "charm.land/bubbletea/v2"
+	"github.com/jhalter/mobius/hotline"
+)
+
+func newTestModel(t *testing.T) *Model {
+	t.Helper()
+
+	m := &Model{
+		prefs:              &Settings{Username: "tester"},
+		logger:             slog.New(slog.NewTextHandler(io.Discard, nil)),
+		debugBuffer:        &DebugBuffer{},
+		msgHandlers:        make(map[reflect.Type]msgHandler),
+		sessions:           make([]*ServerSession, 0, MaxSessions),
+		activeSessionIndex: -1,
+		taskManager:        NewTaskManager(),
+		taskProgress:       make(map[string]progress.Model),
+		screenHistory:      []Screen{ScreenHome},
+		width:              100,
+		height:             40,
+	}
+	m.Init()
+	return m
+}
+
+type recordingConn struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+	closed bool
+}
+
+func (c *recordingConn) Read([]byte) (int, error) { return 0, io.EOF }
+
+func (c *recordingConn) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buffer.Write(p)
+}
+
+func (c *recordingConn) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	return nil
+}
+func (c *recordingConn) LocalAddr() net.Addr              { return testAddr("local:5500") }
+func (c *recordingConn) RemoteAddr() net.Addr             { return testAddr("server:5500") }
+func (c *recordingConn) SetDeadline(time.Time) error      { return nil }
+func (c *recordingConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *recordingConn) SetWriteDeadline(time.Time) error { return nil }
+
+func (c *recordingConn) transactions(t *testing.T) []hotline.Transaction {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	data := append([]byte(nil), c.buffer.Bytes()...)
+
+	var transactions []hotline.Transaction
+	for len(data) > 0 {
+		if len(data) < 20 {
+			t.Fatalf("recorded transaction header is %d bytes, want at least 20", len(data))
+		}
+		size := 20 + int(binary.BigEndian.Uint32(data[12:16]))
+		if size > len(data) {
+			t.Fatalf("recorded transaction declares %d bytes, have %d", size, len(data))
+		}
+		var transaction hotline.Transaction
+		if _, err := transaction.Write(data[:size]); err != nil {
+			t.Fatalf("decode transaction: %v", err)
+		}
+		transactions = append(transactions, transaction)
+		data = data[size:]
+	}
+	return transactions
+}
+
+func (c *recordingConn) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+func attachRecordingClient(m *Model, session *ServerSession) *recordingConn {
+	conn := &recordingConn{}
+	client := hotline.NewClient(m.prefs.Username, m.logger)
+	client.Connection = conn
+	session.hlClient = client
+	return conn
+}
+
+type testAddr string
+
+func (a testAddr) Network() string { return "test" }
+func (a testAddr) String() string  { return string(a) }
+
+func newTestSession(id string) *ServerSession {
+	return &ServerSession{
+		ID:               id,
+		screenHistory:    []Screen{ScreenServerUI},
+		pendingDownloads: make(map[[4]byte]string),
+		pendingUploads:   make(map[[4]byte]string),
+	}
+}
+
+type messageCollector struct {
+	mu   sync.Mutex
+	msgs []tea.Msg
+}
+
+func (c *messageCollector) send(msg tea.Msg) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.msgs = append(c.msgs, msg)
+}
+
+func (c *messageCollector) all() []tea.Msg {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]tea.Msg(nil), c.msgs...)
+}

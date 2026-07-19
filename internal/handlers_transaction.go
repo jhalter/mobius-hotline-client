@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
-	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
 
@@ -35,7 +33,7 @@ func (m *Model) checkTransactionError(t *hotline.Transaction) bool {
 			}
 		}
 
-		m.program.Send(errorMsg{text: errorText})
+		m.send(errorMsg{text: errorText})
 		return true
 	}
 	return false
@@ -46,11 +44,6 @@ func (m *Model) HandleKeepAlive(ctx context.Context, c *hotline.Client, t *hotli
 }
 
 func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	// Play sound for private message
-	if m.soundPlayer != nil {
-		m.soundPlayer.PlayAsync(SoundServerMsg)
-	}
-
 	now := time.Now().Format(time.RFC850)
 
 	msg := strings.ReplaceAll(string(t.GetField(hotline.FieldData).Data), "\r", "\n")
@@ -62,7 +55,7 @@ func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *h
 	}
 
 	// Send message to Bubble Tea program to update UI
-	m.program.Send(serverMsgMsg{from: from, userID: userID, text: msg, time: now})
+	m.send(serverMsgMsg{from: from, userID: userID, text: msg, time: now})
 
 	return res, err
 }
@@ -74,15 +67,23 @@ func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t 
 
 	var files []hotline.FileNameWithInfo
 	for _, f := range t.Fields {
+		const fileInfoHeaderSize = 20
+		if len(f.Data) < fileInfoHeaderSize {
+			continue
+		}
+		nameSize := int(binary.BigEndian.Uint16(f.Data[18:20]))
+		if nameSize > len(f.Data)-fileInfoHeaderSize {
+			continue
+		}
+
 		var fn hotline.FileNameWithInfo
-		_, err = fn.Write(f.Data)
-		if err != nil {
+		if _, parseErr := fn.Write(f.Data); parseErr != nil {
 			continue
 		}
 		files = append(files, fn)
 	}
 
-	m.program.Send(filesMsg{files: files})
+	m.send(filesMsg{files: files})
 
 	return res, err
 }
@@ -96,95 +97,47 @@ func (m *Model) TranGetMsgs(ctx context.Context, c *hotline.Client, t *hotline.T
 	messageBoardText = strings.ReplaceAll(messageBoardText, "\r", "\n")
 
 	// Send message to Bubble Tea program to update UI
-	m.program.Send(messageBoardMsg{text: messageBoardText})
+	m.send(messageBoardMsg{text: messageBoardText})
 
 	return res, err
 }
 
 func (m *Model) HandleNotifyChangeUser(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	sessionID := getSessionIDFromContext(ctx)
-	session := m.getSessionByID(sessionID)
-	if session == nil {
-		return nil, nil
+	userIDField := t.GetField(hotline.FieldUserID)
+	var userID [2]byte
+	if userIDField != nil {
+		copy(userID[:], userIDField.Data)
 	}
-
+	nameField := t.GetField(hotline.FieldUserName)
+	iconField := t.GetField(hotline.FieldUserIconID)
+	flagsField := t.GetField(hotline.FieldUserFlags)
 	newUser := hotline.User{
-		ID:    [2]byte(t.GetField(hotline.FieldUserID).Data),
-		Name:  string(t.GetField(hotline.FieldUserName).Data),
-		Icon:  t.GetField(hotline.FieldUserIconID).Data,
-		Flags: t.GetField(hotline.FieldUserFlags).Data,
+		ID: userID,
+	}
+	if nameField != nil {
+		newUser.Name = string(nameField.Data)
+	}
+	if iconField != nil {
+		newUser.Icon = append([]byte(nil), iconField.Data...)
+	}
+	if flagsField != nil {
+		newUser.Flags = append([]byte(nil), flagsField.Data...)
 	}
 
-	var oldName string
-	var newUserList []hotline.User
-	updatedUser := false
-
-	for _, u := range session.userList {
-		if newUser.ID == u.ID {
-			oldName = u.Name
-			if u.Name != newUser.Name {
-				m.program.Send(chatMsg{text: fmt.Sprintf(" <<< %s is now known as %s >>>", oldName, newUser.Name)})
-			}
-			u = newUser
-			updatedUser = true
-		}
-		newUserList = append(newUserList, u)
-	}
-
-	if !updatedUser {
-		newUserList = append(newUserList, newUser)
-		// Play sound for user joining
-		if m.soundPlayer != nil {
-			m.soundPlayer.PlayAsync(SoundUserJoin)
-		}
-		// Send join message to chat
-		joinStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
-		timestamp := time.Now().Format("1/2/06 3:04:05 PM")
-		m.program.Send(chatMsg{text: joinStyle.Render(fmt.Sprintf(" <<<   %s has joined   >>>", newUser.Name))})
-		m.program.Send(chatMsg{text: joinStyle.Render(fmt.Sprintf(" <<<   %s    >>>", timestamp))})
-	}
-
-	// Send message to Bubble Tea program to update UI
-	m.program.Send(userListMsg{users: newUserList})
+	m.send(SessionMsg{SessionID: sessionID, Msg: userChangedMsg{user: newUser}})
 
 	return res, err
 }
 
 func (m *Model) HandleNotifyDeleteUser(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	sessionID := getSessionIDFromContext(ctx)
-	session := m.getSessionByID(sessionID)
-	if session == nil {
-		return nil, nil
+	userIDField := t.GetField(hotline.FieldUserID)
+	var userID [2]byte
+	if userIDField != nil {
+		copy(userID[:], userIDField.Data)
 	}
-
-	exitUser := t.GetField(hotline.FieldUserID).Data
-
-	// Find the username before removing
-	var leavingUsername string
-	var newUserList []hotline.User
-	for _, u := range session.userList {
-		if !bytes.Equal(exitUser, u.ID[:]) {
-			newUserList = append(newUserList, u)
-		} else {
-			leavingUsername = u.Name
-		}
-	}
-
-	// Play sound for user leaving
-	if m.soundPlayer != nil {
-		m.soundPlayer.PlayAsync(SoundUserLeave)
-	}
-
-	// Send leave message to chat
-	if leavingUsername != "" {
-		leaveStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
-		timestamp := time.Now().Format("1/2/06 3:04:05 PM")
-		m.program.Send(chatMsg{text: leaveStyle.Render(fmt.Sprintf(" <<<   %s has left   >>>", leavingUsername))})
-		m.program.Send(chatMsg{text: leaveStyle.Render(fmt.Sprintf(" <<<   %s    >>>", timestamp))})
-	}
-
-	// Send message to Bubble Tea program to update UI
-	m.program.Send(userListMsg{users: newUserList})
+	m.send(SessionMsg{SessionID: sessionID, Msg: userDeletedMsg{userID: userID}})
 
 	return res, err
 }
@@ -197,6 +150,14 @@ func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Clie
 	var users []hotline.User
 	for _, field := range t.Fields {
 		if field.Type == hotline.FieldUsernameWithInfo {
+			if len(field.Data) < 8 {
+				return res, fmt.Errorf("unable to read user data: header is %d bytes, want at least 8", len(field.Data))
+			}
+			nameSize := int(binary.BigEndian.Uint16(field.Data[6:8]))
+			if nameSize > len(field.Data)-8 {
+				return res, fmt.Errorf("unable to read user data: name length %d exceeds remaining payload %d", nameSize, len(field.Data)-8)
+			}
+
 			var user hotline.User
 			if _, err := user.Write(field.Data); err != nil {
 				return res, fmt.Errorf("unable to read user data: %w", err)
@@ -206,26 +167,16 @@ func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Clie
 	}
 
 	// Send message to Bubble Tea program to update UI
-	m.program.Send(userListMsg{users: users})
+	m.send(userListMsg{users: users})
 
 	return res, err
 }
 
 func (m *Model) HandleClientChatMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	// Play sound for chat message
-	if m.soundPlayer != nil {
-		m.soundPlayer.PlayAsync(SoundChatMsg)
-	}
-
-	// Terminal bell (independent of sounds)
-	if m.prefs.EnableBell {
-		fmt.Print("\a")
-	}
-
 	chatText := string(t.GetField(hotline.FieldData).Data)
 	chatText = strings.ReplaceAll(chatText, "\r", "")
 	// Send message to Bubble Tea program to update UI
-	m.program.Send(chatMsg{text: chatText})
+	m.send(chatMsg{text: chatText})
 
 	return res, err
 }
@@ -235,22 +186,15 @@ func (m *Model) HandleClientTranUserAccess(ctx context.Context, c *hotline.Clien
 		return nil, nil
 	}
 
-	sessionID := getSessionIDFromContext(ctx)
-	session := m.getSessionByID(sessionID)
-	if session == nil {
-		return nil, nil
+	var access hotline.AccessBitmap
+	accessField := t.GetField(hotline.FieldUserAccess)
+	if accessField != nil {
+		copy(access[:], accessField.Data)
 	}
-
-	copy(session.userAccess[:], t.GetField(hotline.FieldUserAccess).Data)
-	m.logger.Debug("Permissions", "bits", fmt.Sprintf("%b", session.userAccess))
-
-	// Enable/disable keybinding depending on access.
-	if session.serverScreen != nil {
-		session.serverScreen.SetUserAccess(session.userAccess)
-	}
-	if session.messageBoardScreen != nil {
-		session.messageBoardScreen.SetUserAccess(session.userAccess)
-	}
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       userAccessMsg{access: access},
+	})
 
 	return res, err
 }
@@ -264,7 +208,7 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 	agreement = strings.ReplaceAll(agreement, "\r", "\n")
 
 	// Show agreement modal with Agree/Disagree options
-	m.program.Send(agreementMsg{text: agreement})
+	m.send(agreementMsg{text: agreement})
 
 	return res, err
 }
@@ -274,8 +218,8 @@ func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t 
 		return nil, errors.New("login error")
 	}
 
-	// Send server connected message with the name to display
-	m.program.Send(serverConnectedMsg{name: m.pendingServerName})
+	// Send a scoped message; the update loop owns session initialization.
+	m.send(serverConnectedMsg{sessionID: getSessionIDFromContext(ctx)})
 
 	if err := c.Send(hotline.NewTransaction(hotline.TranGetUserNameList, [2]byte{})); err != nil {
 		m.logger.Error("err", "err", err)
@@ -305,7 +249,7 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 	var refNumBytes [4]byte
 	copy(refNumBytes[:], refNumField.Data)
 
-	m.program.Send(downloadReplyMsg{
+	m.send(downloadReplyMsg{
 		txID:         t.ID,
 		refNum:       refNumBytes,
 		transferSize: transferSize,
@@ -321,11 +265,14 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 	}
 
 	refNum := t.GetField(hotline.FieldRefNum).Data
+	if len(refNum) < 4 {
+		return nil, fmt.Errorf("missing reference number in upload response")
+	}
 
 	var refNumBytes [4]byte
 	copy(refNumBytes[:], refNum)
 
-	m.program.Send(uploadReplyMsg{
+	m.send(uploadReplyMsg{
 		txID:   t.ID,
 		refNum: refNumBytes,
 	})
@@ -380,7 +327,7 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 		msg.hasFileSize = true
 	}
 
-	m.program.Send(msg)
+	m.send(msg)
 	return nil, nil
 }
 
@@ -413,7 +360,7 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 	}
 
 	// Send categories to UI
-	m.program.Send(newsCategoriesMsg{categories: categories})
+	m.send(newsCategoriesMsg{categories: categories})
 
 	return res, err
 }
@@ -427,6 +374,9 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 
 	// Get the NewsArtListData field
 	artListField := t.GetField(hotline.FieldNewsArtListData)
+	if err := validateNewsArtListHeader(artListField.Data); err != nil {
+		return res, err
+	}
 
 	// Parse the NewsArtListData using the Write method
 	var artListData hotline.NewsArtListData
@@ -510,9 +460,34 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 	}
 
 	// Send articles to UI
-	m.program.Send(newsArticlesMsg{articles: articles})
+	m.send(newsArticlesMsg{articles: articles})
 
 	return res, err
+}
+
+func validateNewsArtListHeader(data []byte) error {
+	// ID(4), article count(4), name length(1), and description length(1).
+	if len(data) < 10 {
+		return fmt.Errorf("article list header is %d bytes, want at least 10", len(data))
+	}
+
+	offset := 8
+	nameSize := int(data[offset])
+	offset++
+	if nameSize > len(data)-offset {
+		return fmt.Errorf("article list name length %d exceeds remaining payload %d", nameSize, len(data)-offset)
+	}
+	offset += nameSize
+	if offset >= len(data) {
+		return fmt.Errorf("article list is missing its description length")
+	}
+
+	descriptionSize := int(data[offset])
+	offset++
+	if descriptionSize > len(data)-offset {
+		return fmt.Errorf("article list description length %d exceeds remaining payload %d", descriptionSize, len(data)-offset)
+	}
+	return nil
 }
 
 func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
@@ -533,7 +508,7 @@ func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *
 	}
 
 	// Send article to UI
-	m.program.Send(newsArticleDataMsg{article: article})
+	m.send(newsArticleDataMsg{article: article})
 
 	return res, err
 }
@@ -569,9 +544,7 @@ func (m *Model) HandleNewNewsCat(ctx context.Context, c *hotline.Client, t *hotl
 }
 
 func (m *Model) HandleNewMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.soundPlayer != nil {
-		m.soundPlayer.PlayAsync(SoundNewNews)
-	}
+	m.send(newNewsMsg{})
 	return res, err
 }
 
@@ -580,7 +553,10 @@ func (m *Model) HandleTranAgreed(ctx context.Context, c *hotline.Client, t *hotl
 		return nil, nil
 	}
 
-	m.NavigateTo(ScreenServerUI)
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       agreedMsg{},
+	})
 	if err := c.Send(hotline.NewTransaction(hotline.TranGetUserNameList, [2]byte{})); err != nil {
 		m.logger.Error("err", "err", err)
 	}

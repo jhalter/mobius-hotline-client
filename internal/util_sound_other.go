@@ -103,11 +103,11 @@ func (sp *SoundPlayer) loadSound(event SoundEvent, filename string, sampleRate b
 
 // PlayAsync plays a sound asynchronously without blocking
 func (sp *SoundPlayer) PlayAsync(event SoundEvent) {
+	sp.mu.Lock()
 	if !sp.enabled {
+		sp.mu.Unlock()
 		return
 	}
-
-	sp.mu.Lock()
 	buffer, exists := sp.sounds[event]
 	sp.mu.Unlock()
 

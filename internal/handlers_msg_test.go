@@ -1,0 +1,493 @@
+package internal
+
+import (
+	"encoding/binary"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/jhalter/mobius/hotline"
+)
+
+func TestIncomingMessagesBuildSessionScreens(t *testing.T) {
+	m := newTestModel(t)
+	session := newTestSession("one")
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+	session.serverScreen = NewServerScreen(m)
+
+	users := []hotline.User{{ID: [2]byte{0, 1}, Name: "Alice", Flags: []byte{0, 0}}}
+	_, _ = m.Update(userListMsg{users: users})
+	if len(session.userList) != 1 || len(session.serverScreen.userList) != 1 {
+		t.Fatal("user list did not reach session and server screen")
+	}
+	_, _ = m.Update(chatMsg{text: "Alice: hello"})
+	if len(session.serverScreen.chatMessages) != 1 || !strings.Contains(session.serverScreen.chatContent, "hello") {
+		t.Fatalf("chat content = %q", session.serverScreen.chatContent)
+	}
+
+	_, _ = m.Update(messageBoardMsg{text: "Welcome"})
+	if session.messageBoardScreen == nil || m.CurrentScreen() != ScreenMessageBoard {
+		t.Fatal("message board response did not open its screen")
+	}
+	m.NavigateTo(ScreenServerUI)
+
+	_, _ = m.Update(filesMsg{})
+	if session.filesScreen == nil || m.CurrentScreen() != ScreenFiles {
+		t.Fatal("file list response did not open files")
+	}
+	_, _ = m.Update(filesMsg{})
+	if got := len(m.screenHistory); got != 2 {
+		t.Fatalf("repeat file response pushed duplicate screen, history = %#v", m.screenHistory)
+	}
+	m.NavigateTo(ScreenServerUI)
+
+	_, _ = m.Update(newsCategoriesMsg{categories: []newsItem{{name: "General"}}})
+	if session.newsScreen == nil || session.newsScreen.IsViewingCategory() || m.CurrentScreen() != ScreenNews {
+		t.Fatal("news categories did not open bundle view")
+	}
+	_, _ = m.Update(newsArticlesMsg{articles: []newsArticleItem{{id: 1, title: "Post"}}})
+	if !session.newsScreen.IsViewingCategory() || len(session.newsScreen.list.Items()) != 1 {
+		t.Fatal("news articles did not update category view")
+	}
+
+	session.newsScreen.pendingArticleID = 1
+	session.userAccess.Set(hotline.AccessNewsPostArt)
+	article := hotline.NewsArtData{Title: "Post", Poster: "Alice", Data: "Body"}
+	_, _ = m.Update(newsArticleDataMsg{article: article})
+	if session.newsArticleViewScreen == nil || m.CurrentScreen() != ScreenNewsArticleView || session.newsScreen.pendingArticleID != 0 {
+		t.Fatal("article data did not open article view")
+	}
+}
+
+func TestErrorAgreementAndPrivateMessageModals(t *testing.T) {
+	t.Run("error replaces loading", func(t *testing.T) {
+		m := newTestModel(t)
+		m.PushScreen(ScreenLoading)
+		_, _ = m.Update(errorMsg{text: "boom"})
+		if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || m.modalScreen.modalType != ModalTypeError {
+			t.Fatal("error did not replace loading with a modal")
+		}
+	})
+
+	t.Run("agreement replaces loading", func(t *testing.T) {
+		m := newTestModel(t)
+		m.PushScreen(ScreenLoading)
+		_, _ = m.Update(agreementMsg{text: "Terms"})
+		if m.CurrentScreen() != ScreenModal || m.modalScreen.modalType != ModalTypeAgreement {
+			t.Fatal("agreement did not open its modal")
+		}
+	})
+
+	t.Run("private message stack", func(t *testing.T) {
+		m := newTestModel(t)
+		session := newTestSession("one")
+		m.sessions = []*ServerSession{session}
+		m.activeSessionIndex = 0
+
+		_, _ = m.Update(serverMsgMsg{from: "Alice", userID: [2]byte{0, 1}, text: "First", time: "now"})
+		_, _ = m.Update(serverMsgMsg{from: "Bob", userID: [2]byte{0, 2}, text: "Second", time: "later"})
+		if len(session.privateMessages) != 2 || m.CurrentScreen() != ScreenModal || !strings.Contains(m.modalScreen.GetTitle(), "1 of 2") {
+			t.Fatalf("private message state = %#v, title = %q", session.privateMessages, m.modalScreen.GetTitle())
+		}
+
+		_ = m.handleModalCancelledMsg()
+		if len(session.privateMessages) != 1 || m.CurrentScreen() != ScreenModal {
+			t.Fatal("cancelling top private message did not reveal previous message")
+		}
+		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Reply"})
+		if len(session.privateMessages) != 0 || session.composeMessageScreen == nil || m.CurrentScreen() != ScreenComposeMessage {
+			t.Fatal("reply did not open compose screen and pop message")
+		}
+	})
+}
+
+func TestAgreementAndDisconnectModalActions(t *testing.T) {
+	t.Run("agree sends transaction", func(t *testing.T) {
+		m := newTestModel(t)
+		session := newTestSession("one")
+		conn := attachRecordingClient(m, session)
+		m.sessions = []*ServerSession{session}
+		m.activeSessionIndex = 0
+		m.PushScreen(ScreenModal)
+
+		cmd := m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Agree"})
+		if cmd == nil {
+			t.Fatal("agree did not return send command")
+		}
+		_ = cmd()
+		transactions := conn.transactions(t)
+		if len(transactions) != 1 || transactions[0].Type != hotline.TranAgreed || string(transactions[0].GetField(hotline.FieldUserName).Data) != "tester" {
+			t.Fatalf("agreement transactions = %#v", transactions)
+		}
+	})
+
+	t.Run("disagree removes session", func(t *testing.T) {
+		m := newTestModel(t)
+		session := newTestSession("one")
+		m.sessions = []*ServerSession{session}
+		m.activeSessionIndex = 0
+		m.PushScreen(ScreenModal)
+		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Disagree"})
+		if len(m.sessions) != 0 || m.CurrentScreen() != ScreenHome {
+			t.Fatal("disagree did not disconnect final session")
+		}
+	})
+
+	t.Run("disconnect cancel and exit", func(t *testing.T) {
+		m := newTestModel(t)
+		session := newTestSession("one")
+		m.sessions = []*ServerSession{session}
+		m.activeSessionIndex = 0
+		m.PushScreen(ScreenModal)
+		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypeDisconnect, ButtonClicked: "Cancel"})
+		if m.CurrentScreen() != ScreenHome || len(m.sessions) != 1 {
+			t.Fatal("cancel did not preserve session and close modal")
+		}
+		m.PushScreen(ScreenModal)
+		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypeDisconnect, ButtonClicked: "Exit"})
+		if len(m.sessions) != 0 || m.CurrentScreen() != ScreenHome {
+			t.Fatal("exit did not remove session")
+		}
+	})
+}
+
+func TestSettingsAndBookmarkHandlersPersistState(t *testing.T) {
+	m := newTestModel(t)
+	m.cfgPath = filepath.Join(t.TempDir(), "prefs.yaml")
+	m.PushScreen(ScreenSettings)
+	_, _ = m.Update(SettingsSavedMsg{
+		Username:     "Alice",
+		IconID:       128,
+		Tracker:      "tracker.example:5498",
+		DownloadDir:  "/downloads",
+		EnableBell:   true,
+		EnableSounds: false,
+	})
+	if m.prefs.Username != "Alice" || m.prefs.IconID != 128 || m.downloadDir != "/downloads" || m.CurrentScreen() != ScreenHome {
+		t.Fatalf("saved settings = %#v", m.prefs)
+	}
+	data, err := os.ReadFile(m.cfgPath)
+	if err != nil || !strings.Contains(string(data), "Alice") {
+		t.Fatalf("saved preferences data = %q, error = %v", data, err)
+	}
+
+	m.prefs.Bookmarks = []Bookmark{{Name: "One", Addr: "one:5500"}, {Name: "Two", Addr: "two:5500"}}
+	m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: 0, Name: "Updated", Addr: "new:5500", Login: "guest", TLS: true})
+	if m.prefs.Bookmarks[0].Name != "Updated" || !m.prefs.Bookmarks[0].TLS {
+		t.Fatalf("updated bookmark = %#v", m.prefs.Bookmarks[0])
+	}
+	m.handleJoinServerBookmarkCreatedMsg(JoinServerBookmarkCreatedMsg{Name: "Three", Addr: "three:5500"})
+	if len(m.prefs.Bookmarks) != 3 {
+		t.Fatalf("bookmark count = %d, want 3", len(m.prefs.Bookmarks))
+	}
+	_, _ = m.handleBookmarkDeletedMsg(BookmarkDeletedMsg{Bookmark: m.prefs.Bookmarks[1]})
+	if len(m.prefs.Bookmarks) != 2 || m.prefs.Bookmarks[1].Name != "Three" {
+		t.Fatalf("bookmarks after delete = %#v", m.prefs.Bookmarks)
+	}
+
+	m.PushScreen(ScreenSettings)
+	_, _ = m.handleSettingsCancelledMsg(SettingsCancelledMsg{})
+	if m.CurrentScreen() != ScreenHome {
+		t.Fatal("settings cancellation did not return home")
+	}
+	m.NavigateTo(ScreenBookmarks)
+	_, _ = m.handleBookmarkCancelledMsg(BookmarkCancelledMsg{})
+	if m.CurrentScreen() != ScreenHome {
+		t.Fatal("bookmark cancellation did not return home")
+	}
+}
+
+func TestServerAndNewsHandlersSendExpectedTransactions(t *testing.T) {
+	m := newTestModel(t)
+	session := newTestSession("one")
+	conn := attachRecordingClient(m, session)
+	session.newsScreen = NewNewsScreen(m)
+	session.newsScreen.SetPath([]string{"General"})
+	session.filesScreen = NewFilesScreen(m)
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+	m.screenHistory = []Screen{ScreenServerUI, ScreenNews}
+
+	m.handleServerSendChatMsg(ServerSendChatMsg{Text: "hello"})
+	m.handleServerOpenNewsMsg()
+	m.handleServerOpenMessageBoardMsg()
+	m.handleServerOpenFilesMsg()
+	m.handleServerOpenAccountsMsg()
+	m.handleNewsNavigateToCategoryMsg(NewsNavigateToCategoryMsg{Path: []string{"General"}})
+	m.handleNewsNavigateToBundleMsg(NewsNavigateToBundleMsg{Path: []string{"Top"}})
+	m.handleNewsNavigateToBundleMsg(NewsNavigateToBundleMsg{})
+	m.handleNewsRequestArticleMsg(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 42})
+
+	session.newsScreen.SetPath([]string{"General"})
+	m.handleNewsArticlePostedMsg(NewsArticlePostedMsg{Path: []string{"General"}, ParentID: 1, Subject: "Subject", Body: "Body"})
+	m.screenHistory = []Screen{ScreenServerUI, ScreenNewsBundleForm}
+	m.handleNewsBundleCreatedMsg(NewsBundleCreatedMsg{Path: []string{"Top"}, Name: "Bundle"})
+	m.screenHistory = []Screen{ScreenServerUI, ScreenNewsCategoryForm}
+	m.handleNewsCategoryCreatedMsg(NewsCategoryCreatedMsg{Path: []string{"Top"}, Name: "Category"})
+	m.screenHistory = []Screen{ScreenServerUI, ScreenLegacyNewsPost}
+	m.handleLegacyNewsPostedMsg(LegacyNewsPostedMsg{Content: "Legacy"})
+
+	types := transactionTypes(conn.transactions(t))
+	want := []hotline.TranType{
+		hotline.TranChatSend,
+		hotline.TranGetNewsCatNameList,
+		hotline.TranGetMsgs,
+		hotline.TranGetFileNameList,
+		hotline.TranListUsers,
+		hotline.TranGetNewsArtNameList,
+		hotline.TranGetNewsCatNameList,
+		hotline.TranGetNewsCatNameList,
+		hotline.TranGetNewsArtData,
+		hotline.TranPostNewsArt,
+		hotline.TranGetNewsArtNameList,
+		hotline.TranNewNewsFldr,
+		hotline.TranGetNewsCatNameList,
+		hotline.TranNewNewsCat,
+		hotline.TranGetNewsCatNameList,
+		hotline.TranOldPostNews,
+		hotline.TranGetMsgs,
+	}
+	if !reflect.DeepEqual(types, want) {
+		t.Fatalf("transaction types = %v, want %v", types, want)
+	}
+}
+
+func TestFileHandlersPrepareAndSendTransactions(t *testing.T) {
+	m := newTestModel(t)
+	session := newTestSession("one")
+	conn := attachRecordingClient(m, session)
+	session.filesScreen = NewFilesScreen(m)
+	session.filesScreen.SetFilePath([]string{"Uploads"})
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+	m.screenHistory = []Screen{ScreenServerUI, ScreenFiles}
+
+	downloadCmd := m.handleFilesDownloadMsg(FilesDownloadMsg{FileName: "file.bin", FilePath: []string{"Uploads"}})
+	result := runCommandAs[transferRequestResultMsg](t, downloadCmd)
+	if result.err != nil || result.sessionID != session.ID || len(session.pendingDownloads) != 1 || len(m.taskManager.GetActive()) != 1 {
+		t.Fatalf("download result = %#v", result)
+	}
+	m.handleFilesGetInfoMsg(FilesGetInfoMsg{FileName: "file.bin", FilePath: []string{"Uploads"}})
+	m.handleFilesNavigateMsg(FilesNavigateMsg{Path: []string{"Other"}})
+	if !reflect.DeepEqual(session.filesScreen.GetFilePath(), []string{"Other"}) {
+		t.Fatalf("files screen path = %q", session.filesScreen.GetFilePath())
+	}
+
+	types := transactionTypes(conn.transactions(t))
+	want := []hotline.TranType{hotline.TranDownloadFile, hotline.TranGetFileInfo, hotline.TranGetFileNameList}
+	if !reflect.DeepEqual(types, want) {
+		t.Fatalf("transaction types = %v, want %v", types, want)
+	}
+
+	cmd := m.handleFilesUploadMsg()
+	if cmd == nil || m.filePickerScreen == nil || m.CurrentScreen() != ScreenFilePicker {
+		t.Fatal("upload did not open file picker")
+	}
+}
+
+func TestFilePickerSelectionCoversFileDirectoryAndErrors(t *testing.T) {
+	t.Run("file", func(t *testing.T) {
+		m := newTestModel(t)
+		session := newTestSession("one")
+		session.filesScreen = NewFilesScreen(m)
+		session.filesScreen.SetFilePath([]string{"Uploads"})
+		m.sessions = []*ServerSession{session}
+		m.activeSessionIndex = 0
+		m.PushScreen(ScreenFilePicker)
+		path := filepath.Join(t.TempDir(), "upload.txt")
+		if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
+			t.Fatalf("write upload: %v", err)
+		}
+		got := runCommandAs[fileUploadPreparedMsg](t, m.handleFilePickerFileSelectedMsg(FilePickerFileSelectedMsg{Path: path}))
+		if got.err != nil || got.sessionID != session.ID || got.fileName != "upload.txt" || got.fileSize != 5 || !reflect.DeepEqual(got.filePath, []string{"Uploads"}) {
+			t.Fatalf("prepared upload = %#v", got)
+		}
+	})
+
+	t.Run("directory and missing file", func(t *testing.T) {
+		m := newTestModel(t)
+		session := newTestSession("one")
+		m.sessions = []*ServerSession{session}
+		m.activeSessionIndex = 0
+		m.PushScreen(ScreenFilePicker)
+		dir := t.TempDir()
+		got := runCommandAs[fileUploadPreparedMsg](t, m.handleFilePickerFileSelectedMsg(FilePickerFileSelectedMsg{Path: dir}))
+		if got.err == nil || !strings.Contains(got.err.Error(), "folder uploads") {
+			t.Fatalf("directory error = %v", got.err)
+		}
+		m.PushScreen(ScreenFilePicker)
+		got = runCommandAs[fileUploadPreparedMsg](t, m.handleFilePickerFileSelectedMsg(FilePickerFileSelectedMsg{Path: filepath.Join(dir, "missing")}))
+		if got.err == nil || !strings.Contains(got.err.Error(), "failed to access") {
+			t.Fatalf("missing file error = %v", got.err)
+		}
+	})
+
+	t.Run("no active session", func(t *testing.T) {
+		m := newTestModel(t)
+		m.PushScreen(ScreenFilePicker)
+		got := runCommandAs[errorMsg](t, m.handleFilePickerFileSelectedMsg(FilePickerFileSelectedMsg{Path: "ignored"}))
+		if !strings.Contains(got.text, "No active") {
+			t.Fatalf("error = %q", got.text)
+		}
+	})
+}
+
+func TestTransferAndAccountHandlersWithoutSessionsReturnErrors(t *testing.T) {
+	m := newTestModel(t)
+	if cmd := m.handleFilesDownloadMsg(FilesDownloadMsg{}); cmd != nil {
+		t.Fatal("download returned command without session")
+	}
+	if cmd := m.handleNewsPostArticleMsg(NewsPostArticleMsg{}); cmd != nil {
+		t.Fatal("news post returned command without session")
+	}
+	if cmd := m.handleMessageBoardPostRequestedMsg(); cmd != nil {
+		t.Fatal("message board post returned command without session")
+	}
+	_, cmd := m.handleAccountsSaveMsg(AccountsSaveMsg{})
+	if got := runCommandAs[errorMsg](t, cmd); !strings.Contains(got.text, "No active") {
+		t.Fatalf("account save error = %q", got.text)
+	}
+	_, cmd = m.handleAccountsDeleteMsg(AccountsDeleteMsg{})
+	if got := runCommandAs[errorMsg](t, cmd); !strings.Contains(got.text, "No active") {
+		t.Fatalf("account delete error = %q", got.text)
+	}
+
+	wantErr := errors.New("prepare failed")
+	_, cmd = m.handleFileUploadPreparedMsg(fileUploadPreparedMsg{err: wantErr})
+	if got := runCommandAs[errorMsg](t, cmd); got.text != wantErr.Error() {
+		t.Fatalf("prepare error = %q", got.text)
+	}
+	_, cmd = m.handleFileUploadPreparedMsg(fileUploadPreparedMsg{sessionID: "missing"})
+	if got := runCommandAs[errorMsg](t, cmd); !strings.Contains(got.text, "no longer connected") {
+		t.Fatalf("missing session error = %q", got.text)
+	}
+}
+
+func TestModelGlobalKeysAndDisconnectMessages(t *testing.T) {
+	t.Run("global keys", func(t *testing.T) {
+		m := newTestModel(t)
+		one := newTestSession("one")
+		two := newTestSession("two")
+		m.sessions = []*ServerSession{one, two}
+		m.activeSessionIndex = 0
+
+		_, _ = m.Update(specialKey(tea.KeyF2))
+		if m.activeSessionIndex != 1 {
+			t.Fatalf("F2 active index = %d, want 1", m.activeSessionIndex)
+		}
+		_, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyTab, Mod: tea.ModCtrl}))
+		if m.activeSessionIndex != 0 {
+			t.Fatalf("ctrl+tab active index = %d, want 0", m.activeSessionIndex)
+		}
+		_, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyTab, Mod: tea.ModCtrl | tea.ModShift}))
+		if m.activeSessionIndex != 1 {
+			t.Fatalf("ctrl+shift+tab active index = %d, want 1", m.activeSessionIndex)
+		}
+		_, _ = m.Update(ctrlKey('l'))
+		if m.logsScreen == nil || m.CurrentScreen() != ScreenLogs {
+			t.Fatal("ctrl+l did not open logs")
+		}
+		m.NavigateTo(ScreenHome)
+		_, _ = m.Update(ctrlKey('k'))
+		if m.quickMenuScreen == nil || m.CurrentScreen() != ScreenQuickMenu {
+			t.Fatal("ctrl+k did not open quick menu")
+		}
+		_, cmd := m.Update(ctrlKey('q'))
+		if cmd == nil {
+			t.Fatal("ctrl+q did not quit")
+		}
+	})
+
+	t.Run("unexpected disconnect", func(t *testing.T) {
+		m := newTestModel(t)
+		session := newTestSession("one")
+		m.sessions = []*ServerSession{session}
+		m.activeSessionIndex = 0
+		_, cmd := m.Update(disconnectSessionMsg{sessionID: session.ID})
+		if len(m.sessions) != 0 || m.activeSessionIndex != -1 || m.CurrentScreen() != ScreenHome {
+			t.Fatal("disconnect did not remove final session")
+		}
+		if got := runCommandAs[errorMsg](t, cmd); !strings.Contains(got.text, "closed") {
+			t.Fatalf("disconnect error = %q", got.text)
+		}
+	})
+
+	t.Run("initiated disconnect is silent", func(t *testing.T) {
+		m := newTestModel(t)
+		session := newTestSession("one")
+		session.clientDisconnecting = true
+		m.sessions = []*ServerSession{session}
+		m.activeSessionIndex = 0
+		_, cmd := m.Update(disconnectSessionMsg{sessionID: session.ID})
+		if cmd != nil {
+			t.Fatal("client-initiated disconnect returned an error")
+		}
+	})
+}
+
+func TestConnectionFailureAndMaximumSessions(t *testing.T) {
+	m := newTestModel(t)
+	m.PushScreen(ScreenLoading)
+	_, _ = m.Update(serverConnectionAttemptMsg{err: errors.New("dial failed")})
+	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || !strings.Contains(m.modalScreen.GetTitle(), "Connection") {
+		t.Fatal("connection failure did not open error modal")
+	}
+
+	m = newTestModel(t)
+	for i := 0; i < MaxSessions; i++ {
+		m.sessions = append(m.sessions, newTestSession(string(rune('a'+i))))
+	}
+	cmd := m.handleJoinServerConnectMsg(JoinServerConnectMsg{})
+	got := runCommandAs[serverConnectionAttemptMsg](t, cmd)
+	if got.err == nil || !strings.Contains(got.err.Error(), "maximum") {
+		t.Fatalf("max sessions error = %v", got.err)
+	}
+}
+
+func TestFileInfoAndTaskWidgetViews(t *testing.T) {
+	m := newTestModel(t)
+	_, _ = m.handleFileInfoMsg(fileInfoMsg{
+		fileName:          "readme.txt",
+		fileTypeString:    "TEXT",
+		fileCreatorString: "ttxt",
+		createDate:        hotline.NewTime(time.Now()),
+		modifyDate:        hotline.NewTime(time.Now()),
+		comment:           "Notes",
+		fileSize:          4096,
+		hasFileSize:       true,
+	})
+	if m.modalScreen == nil || m.CurrentScreen() != ScreenModal || !strings.Contains(m.modalScreen.content, "readme.txt") || !strings.Contains(m.modalScreen.content, "4096 bytes") {
+		t.Fatalf("file info modal content = %q", m.modalScreen.content)
+	}
+
+	m.taskManager.Add(&Task{ID: "pending", FileName: "pending.bin", Status: TaskPending})
+	if view := m.renderTaskWidget(); !strings.Contains(view, "pending.bin") {
+		t.Fatalf("task widget = %q", view)
+	}
+	task := m.taskManager.Get("pending")
+	task.Status = TaskActive
+	task.TotalBytes = 100
+	task.TransferredBytes = 50
+	task.Speed = 1024
+	if view := m.renderTaskWidget(); !strings.Contains(view, "50%") || !strings.Contains(view, "1.0 KB/s") {
+		t.Fatalf("active task widget = %q", view)
+	}
+}
+
+func transactionTypes(transactions []hotline.Transaction) []hotline.TranType {
+	types := make([]hotline.TranType, len(transactions))
+	for i, transaction := range transactions {
+		types[i] = transaction.Type
+	}
+	return types
+}
+
+func uint32Field(transaction hotline.Transaction, fieldType hotline.FieldType) uint32 {
+	return binary.BigEndian.Uint32(transaction.GetField(fieldType).Data)
+}

@@ -3,6 +3,8 @@ package internal
 import (
 	"encoding/binary"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/google/uuid"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -78,26 +81,121 @@ func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	chatMessage := msg.(chatMsg)
+	if m.soundPlayer != nil {
+		m.soundPlayer.PlayAsync(SoundChatMsg)
+	}
+	if m.prefs.EnableBell {
+		fmt.Print("\a")
+	}
+	m.addChatMessage(session, chatMessage.text)
 
+	return m, nil
+}
+
+func (m *Model) handleNewNewsMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.soundPlayer != nil {
+		m.soundPlayer.PlayAsync(SoundNewNews)
+	}
+	return m, nil
+}
+
+func (m *Model) addChatMessage(session *ServerSession, text string) {
 	var formattedMsg string
 
 	// Check if this is a system message (already styled, starts with <<<)
-	if strings.Contains(chatMessage.text, "<<<") {
+	if strings.Contains(text, "<<<") {
 		// System messages are already styled, use as-is
-		formattedMsg = chatMessage.text
+		formattedMsg = text
 	} else {
 		// Use regex to extract username (everything up to and including first colon)
 		re := regexp.MustCompile(`^[^:]*:`)
-		match := re.FindString(chatMessage.text)
+		match := re.FindString(text)
 
 		// Apply bold styling to username
-		message := strings.TrimPrefix(chatMessage.text, match)
+		message := strings.TrimPrefix(text, match)
 		formattedMsg = style.UsernameStyle.Render(match) + message
 	}
 
 	// Add to server screen if it exists
 	if session.serverScreen != nil {
 		session.serverScreen.AddChatMessage(formattedMsg)
+	}
+}
+
+// handleSessionMsg applies transaction results to their originating session on
+// the Bubble Tea update loop.
+func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
+	session := m.getSessionByID(msg.SessionID)
+	if session == nil {
+		return m, nil
+	}
+
+	switch sessionUpdate := msg.Msg.(type) {
+	case userChangedMsg:
+		newUser := sessionUpdate.user
+		updated := false
+		newUserList := make([]hotline.User, 0, len(session.userList)+1)
+		for _, user := range session.userList {
+			if user.ID == newUser.ID {
+				if user.Name != newUser.Name {
+					m.addChatMessage(session, fmt.Sprintf(" <<< %s is now known as %s >>>", user.Name, newUser.Name))
+				}
+				user = newUser
+				updated = true
+			}
+			newUserList = append(newUserList, user)
+		}
+		if !updated {
+			newUserList = append(newUserList, newUser)
+			if m.soundPlayer != nil {
+				m.soundPlayer.PlayAsync(SoundUserJoin)
+			}
+			joinStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
+			m.addChatMessage(session, joinStyle.Render(fmt.Sprintf(" <<<   %s has joined   >>>", newUser.Name)))
+			m.addChatMessage(session, joinStyle.Render(fmt.Sprintf(" <<<   %s    >>>", time.Now().Format("1/2/06 3:04:05 PM"))))
+		}
+		session.userList = newUserList
+		if session.serverScreen != nil {
+			session.serverScreen.SetUserList(newUserList)
+		}
+
+	case userDeletedMsg:
+		newUserList := make([]hotline.User, 0, len(session.userList))
+		leavingUsername := ""
+		for _, user := range session.userList {
+			if user.ID == sessionUpdate.userID {
+				leavingUsername = user.Name
+				continue
+			}
+			newUserList = append(newUserList, user)
+		}
+		if leavingUsername != "" {
+			if m.soundPlayer != nil {
+				m.soundPlayer.PlayAsync(SoundUserLeave)
+			}
+			leaveStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
+			m.addChatMessage(session, leaveStyle.Render(fmt.Sprintf(" <<<   %s has left   >>>", leavingUsername)))
+			m.addChatMessage(session, leaveStyle.Render(fmt.Sprintf(" <<<   %s    >>>", time.Now().Format("1/2/06 3:04:05 PM"))))
+		}
+		session.userList = newUserList
+		if session.serverScreen != nil {
+			session.serverScreen.SetUserList(newUserList)
+		}
+
+	case userAccessMsg:
+		session.userAccess = sessionUpdate.access
+		m.logger.Debug("Permissions", "bits", fmt.Sprintf("%b", session.userAccess))
+		if session.serverScreen != nil {
+			session.serverScreen.SetUserAccess(session.userAccess)
+		}
+		if session.messageBoardScreen != nil {
+			session.messageBoardScreen.SetUserAccess(session.userAccess)
+		}
+
+	case agreedMsg:
+		if session == m.activeSession() {
+			m.NavigateTo(ScreenServerUI)
+		}
 	}
 
 	return m, nil
@@ -134,7 +232,9 @@ func (m *Model) handleMessageBoardMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	errorMessage := msg.(errorMsg)
 	m.logger.Error("Received error message", "text", errorMessage.text)
-	m.soundPlayer.PlayAsync(SoundError)
+	if m.soundPlayer != nil {
+		m.soundPlayer.PlayAsync(SoundError)
+	}
 	// Pop loading screen if it's active, so error modal replaces it properly
 	if m.CurrentScreen() == ScreenLoading {
 		m.PopScreen()
@@ -151,6 +251,9 @@ func (m *Model) handleServerMsgMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	serverMessage := msg.(serverMsgMsg)
+	if m.soundPlayer != nil {
+		m.soundPlayer.PlayAsync(SoundServerMsg)
+	}
 
 	// Add to private message stack
 	pm := PrivateMessage{
@@ -190,29 +293,33 @@ func (m *Model) handleAgreementMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Pop loading screen if it's active
-	if m.CurrentScreen() == ScreenLoading {
-		m.PopScreen()
-	}
-
-	session := m.activeSession()
+	serverConnected := msg.(serverConnectedMsg)
+	session := m.getSessionByID(serverConnected.sessionID)
 	if session == nil {
 		return m, nil
 	}
+	isActive := session == m.activeSession()
 
-	serverConnected := msg.(serverConnectedMsg)
-	session.serverName = serverConnected.name
-	session.DisplayName = serverConnected.name
+	// Pop loading screen if it's active
+	if isActive && m.CurrentScreen() == ScreenLoading {
+		m.PopScreen()
+	}
+
+	session.serverName = session.DisplayName
 
 	// Create and initialize ServerScreen for this session
 	session.serverScreen = NewServerScreen(m)
-	session.serverScreen.SetServerName(serverConnected.name)
+	session.serverScreen.SetServerName(session.DisplayName)
 	session.serverScreen.SetSize(m.width, m.height)
 	session.serverScreen.SetUserAccess(session.userAccess)
 	session.serverScreen.FocusChatInput()
 
-	m.NavigateTo(ScreenServerUI)
-	m.soundPlayer.PlayAsync(SoundLoggedIn)
+	if isActive {
+		m.NavigateTo(ScreenServerUI)
+		if m.soundPlayer != nil {
+			m.soundPlayer.PlayAsync(SoundLoggedIn)
+		}
+	}
 
 	// Add initial join message to chat viewport
 	joinStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
@@ -241,6 +348,7 @@ func (m *Model) handleTrackerServerSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd)
 	// Create join server screen with tracker server details
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(
+		string(srv.Name),
 		srv.Addr(),
 		hotline.GuestAccount,
 		"",
@@ -248,7 +356,6 @@ func (m *Model) handleTrackerServerSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd)
 		ScreenTracker,
 		m,
 	)
-	m.pendingServerName = string(srv.Name)
 	m.ReplaceScreen(ScreenJoinServer)
 
 	return m, cmd
@@ -299,6 +406,7 @@ func (m *Model) handleBookmarkSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Create join server screen with bookmark details
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(
+		bm.Name,
 		bm.Addr,
 		bm.Login,
 		bm.Password,
@@ -306,7 +414,6 @@ func (m *Model) handleBookmarkSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		ScreenBookmarks,
 		m,
 	)
-	m.pendingServerName = bm.Name
 	m.ReplaceScreen(ScreenJoinServer)
 
 	return m, cmd
@@ -341,17 +448,30 @@ func (m *Model) handleBookmarkCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 // JoinServerScreen message handlers
 
 func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
+	if len(m.sessions) >= MaxSessions {
+		return func() tea.Msg {
+			return serverConnectionAttemptMsg{err: fmt.Errorf("maximum of %d server connections reached", MaxSessions)}
+		}
+	}
+
 	// Save bookmark if requested
 	if msg.Save {
 		m.prefs.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
 		_ = m.savePreferences()
 	}
 
-	// Store the address for display (used as fallback if no name was set)
-	m.pendingServerAddr = msg.Addr
-	// If no server name was set (e.g., connecting directly), use the address as the name
-	if m.pendingServerName == "" {
-		m.pendingServerName = msg.Addr
+	displayName := msg.Name
+	if displayName == "" {
+		displayName = msg.Addr
+	}
+	request := serverConnectionRequest{
+		displayName: displayName,
+		addr:        msg.Addr,
+		login:       msg.Login,
+		password:    msg.Password,
+		useTLS:      msg.TLS,
+		username:    m.prefs.Username,
+		icon:        append([]byte(nil), m.prefs.IconBytes()...),
 	}
 
 	// Show loading screen while connecting
@@ -361,8 +481,7 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 
 	// Connect to server asynchronously
 	connectCmd := func() tea.Msg {
-		err := m.joinServer(msg.Addr, msg.Login, msg.Password, msg.TLS)
-		return serverConnectionAttemptMsg{err: err}
+		return m.connectServer(request)
 	}
 
 	return tea.Batch(loadingCmd, connectCmd)
@@ -379,8 +498,21 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 		m.PushScreen(ScreenModal)
 		return m, m.modalScreen.Init()
 	}
+	if attemptMsg.session == nil {
+		return m, func() tea.Msg { return errorMsg{text: "Connection completed without a session"} }
+	}
+
+	// Commands only construct connected sessions. The update loop owns adding the
+	// session and selecting it.
+	m.sessions = append(m.sessions, attemptMsg.session)
+	m.activeSessionIndex = len(m.sessions) - 1
+
 	// Connection succeeded - keep loading screen until serverConnectedMsg arrives
-	return m, nil
+	return m, m.waitForSessionDisconnect(
+		attemptMsg.session.ID,
+		attemptMsg.session.hlClient,
+		attemptMsg.session.connectionCtx,
+	)
 }
 
 func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg) {
@@ -712,16 +844,95 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if task != nil {
 		task.Status = taskStatusMessage.status
 		task.Error = taskStatusMessage.err
+		if taskStatusMessage.path != "" {
+			task.LocalPath = taskStatusMessage.path
+		}
 		if taskStatusMessage.status == TaskCompleted || taskStatusMessage.status == TaskFailed {
 			task.EndTime = time.Now()
 			// Remove progress model when task completes
 			delete(m.taskProgress, taskStatusMessage.taskID)
-			if taskStatusMessage.status == TaskCompleted {
+			if taskStatusMessage.status == TaskCompleted && m.soundPlayer != nil {
 				m.soundPlayer.PlayAsync(SoundTransferComplete)
 			}
 		}
 	}
 	return m, nil
+}
+
+func (m *Model) handleTransferRequestResultMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	result := msg.(transferRequestResultMsg)
+	if result.err == nil {
+		return m, nil
+	}
+
+	if session := m.getSessionByID(result.sessionID); session != nil {
+		if result.upload {
+			delete(session.pendingUploads, result.txID)
+		} else {
+			delete(session.pendingDownloads, result.txID)
+		}
+	}
+	if task := m.taskManager.Get(result.taskID); task != nil {
+		task.Status = TaskFailed
+		task.Error = result.err
+		task.EndTime = time.Now()
+	}
+
+	return m, func() tea.Msg { return errorMsg{text: result.err.Error()} }
+}
+
+func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	prepared := msg.(fileUploadPreparedMsg)
+	if prepared.err != nil {
+		return m, func() tea.Msg { return errorMsg{text: prepared.err.Error()} }
+	}
+
+	session := m.getSessionByID(prepared.sessionID)
+	if session == nil {
+		return m, func() tea.Msg { return errorMsg{text: "Upload session is no longer connected"} }
+	}
+
+	task := &Task{
+		ID:         uuid.New().String(),
+		FileName:   prepared.fileName,
+		FilePath:   append([]string(nil), prepared.filePath...),
+		Status:     TaskPending,
+		TotalBytes: prepared.fileSize,
+		StartTime:  time.Now(),
+		LocalPath:  prepared.localPath,
+	}
+	m.taskManager.Add(task)
+
+	sizeBytes := make([]byte, 4)
+	binary.BigEndian.PutUint32(sizeBytes, uint32(prepared.fileSize))
+	fields := []hotline.Field{
+		hotline.NewField(hotline.FieldFileName, []byte(prepared.fileName)),
+		hotline.NewField(hotline.FieldTransferSize, sizeBytes),
+	}
+	if len(prepared.filePath) > 0 {
+		pathBytes := hotline.EncodeFilePath(strings.Join(prepared.filePath, "/"))
+		fields = append(fields, hotline.NewField(hotline.FieldFilePath, pathBytes))
+	}
+	t := hotline.NewTransaction(hotline.TranUploadFile, [2]byte{}, fields...)
+	session.pendingUploads[t.ID] = task.ID
+
+	client := session.hlClient
+	sessionID := session.ID
+	taskID := task.ID
+	return m, func() tea.Msg {
+		err := client.Send(t)
+		if err != nil {
+			m.logger.Error("Failed to send upload transaction", "err", err)
+			err = fmt.Errorf("failed to initiate upload: %w", err)
+		}
+		return transferRequestResultMsg{
+			sessionID: sessionID,
+			taskID:    taskID,
+			txID:      t.ID,
+			upload:    true,
+			err:       err,
+		}
+	}
 }
 
 func (m *Model) handleDownloadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -738,8 +949,13 @@ func (m *Model) handleDownloadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		task.TotalBytes = int64(downloadReply.transferSize)
 		task.Status = TaskActive
 
-		// Launch file transfer in background
-		go m.performFileTransfer(session, task, downloadReply.refNum, downloadReply.transferSize)
+		serverAddr := session.hlClient.Connection.RemoteAddr().String()
+		downloadDir := m.downloadDir
+		taskID := task.ID
+		fileName := task.FileName
+		return m, func() tea.Msg {
+			return m.performFileTransfer(serverAddr, downloadDir, taskID, fileName, downloadReply.refNum, downloadReply.transferSize)
+		}
 	}
 	return m, nil
 }
@@ -763,10 +979,11 @@ func (m *Model) handleUploadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	task.Status = TaskActive
 
-	// Start file transfer in goroutine
-	go m.performFileUpload(session, task, uploadReply.refNum)
-
-	return m, nil
+	serverAddr := session.hlClient.Connection.RemoteAddr().String()
+	localPath := task.LocalPath
+	return m, func() tea.Msg {
+		return m.performFileUpload(serverAddr, taskID, localPath, uploadReply.refNum)
+	}
 }
 
 // News form screen handlers
@@ -1072,8 +1289,12 @@ func (m *Model) handleAccountEditCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) 
 
 func (m *Model) handleAccountsSaveMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	saveMsg := msg.(AccountsSaveMsg)
+	session := m.activeSession()
+	if session == nil {
+		return m, func() tea.Msg { return errorMsg{text: "No active server connection"} }
+	}
 	m.PopScreen()
-	return m, m.submitAccountChanges(saveMsg)
+	return m, m.submitAccountChanges(session.hlClient, saveMsg)
 }
 
 func (m *Model) handleAccountSaveSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1084,8 +1305,12 @@ func (m *Model) handleAccountSaveSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) handleAccountsDeleteMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	deleteMsg := msg.(AccountsDeleteMsg)
+	session := m.activeSession()
+	if session == nil {
+		return m, func() tea.Msg { return errorMsg{text: "No active server connection"} }
+	}
 	m.PopScreen()
-	return m, m.deleteAccount(deleteMsg.Login)
+	return m, m.deleteAccount(session.hlClient, deleteMsg.Login)
 }
 
 func (m *Model) handleAccountDeleteSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1095,12 +1320,13 @@ func (m *Model) handleAccountDeleteSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) 
 }
 
 func (m *Model) refreshAccountList() tea.Cmd {
+	session := m.activeSession()
+	if session == nil {
+		return nil
+	}
+	client := session.hlClient
 	return func() tea.Msg {
-		session := m.activeSession()
-		if session == nil {
-			return nil
-		}
-		session.hlClient.Send(hotline.NewTransaction(hotline.TranListUsers, [2]byte{}))
+		client.Send(hotline.NewTransaction(hotline.TranListUsers, [2]byte{}))
 		return nil
 	}
 }
@@ -1114,8 +1340,44 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 	}
 	// Pop back to previous screen
 	m.PopScreen()
-	// Initiate download
-	return session.filesScreen.InitiateDownload(msg.FileName, msg.FilePath)
+
+	filePath := append([]string(nil), msg.FilePath...)
+	task := &Task{
+		ID:        uuid.New().String(),
+		FileName:  msg.FileName,
+		FilePath:  filePath,
+		Status:    TaskPending,
+		StartTime: time.Now(),
+	}
+	m.taskManager.Add(task)
+
+	t := hotline.NewTransaction(
+		hotline.TranDownloadFile,
+		[2]byte{},
+		hotline.NewField(hotline.FieldFileName, []byte(msg.FileName)),
+	)
+	if len(filePath) > 0 {
+		pathStr := strings.Join(filePath, "/")
+		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(pathStr)))
+	}
+
+	session.pendingDownloads[t.ID] = task.ID
+	sessionID := session.ID
+	client := session.hlClient
+	taskID := task.ID
+	return func() tea.Msg {
+		err := client.Send(t)
+		if err != nil {
+			m.logger.Error("Error sending download transaction", "err", err)
+			err = fmt.Errorf("failed to initiate download: %w", err)
+		}
+		return transferRequestResultMsg{
+			sessionID: sessionID,
+			taskID:    taskID,
+			txID:      t.ID,
+			err:       err,
+		}
+	}
 }
 
 func (m *Model) handleFilesGetInfoMsg(msg FilesGetInfoMsg) {
@@ -1209,13 +1471,40 @@ func (m *Model) handleHomeSettingsMsg() tea.Cmd {
 // FilePickerScreen message handlers
 
 func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) tea.Cmd {
+	session := m.activeSession()
+	if session == nil {
+		m.PopScreen()
+		return func() tea.Msg { return errorMsg{text: "No active server connection"} }
+	}
+
 	// Remember location for next time
 	if m.filePickerScreen != nil {
 		m.lastPickerLocation = m.filePickerScreen.GetLastLocation()
 	}
+	var filePath []string
+	if session.filesScreen != nil {
+		filePath = append([]string(nil), session.filesScreen.GetFilePath()...)
+	}
+	sessionID := session.ID
+	localPath := msg.Path
 	m.PopScreen()
-	// Initiate upload
-	return m.initiateFileUpload(msg.Path)
+
+	return func() tea.Msg {
+		fileInfo, err := os.Stat(localPath)
+		if err != nil {
+			return fileUploadPreparedMsg{err: fmt.Errorf("failed to access file: %w", err)}
+		}
+		if fileInfo.IsDir() {
+			return fileUploadPreparedMsg{err: fmt.Errorf("folder uploads not yet supported")}
+		}
+		return fileUploadPreparedMsg{
+			sessionID: sessionID,
+			localPath: localPath,
+			filePath:  filePath,
+			fileName:  filepath.Base(localPath),
+			fileSize:  fileInfo.Size(),
+		}
+	}
 }
 
 func (m *Model) handleFilePickerCancelledMsg() {

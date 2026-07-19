@@ -211,7 +211,7 @@ func NewJoinServerScreen(m *Model) (*JoinServerScreen, tea.Cmd) {
 }
 
 // NewJoinServerScreenForConnect creates a new screen pre-populated for connecting
-func NewJoinServerScreenForConnect(serverAddr, login, password string, useTLS bool, backPage Screen, m *Model) (*JoinServerScreen, tea.Cmd) {
+func NewJoinServerScreenForConnect(displayName, serverAddr, login, password string, useTLS bool, backPage Screen, m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen := &JoinServerScreen{
 		mode:                 JoinServerModeConnect,
 		editingBookmarkIndex: -1,
@@ -221,6 +221,7 @@ func NewJoinServerScreenForConnect(serverAddr, login, password string, useTLS bo
 		model:                m,
 		help:                 style.NewHelp(),
 		keys:                 newJoinServerKeyMap(),
+		name:                 displayName,
 		server:               serverAddr,
 		login:                login,
 		password:             password,
@@ -414,9 +415,4 @@ func (s *JoinServerScreen) View() tea.View {
 func (s *JoinServerScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-}
-
-// SetPendingServerName sets the server name to display when connection succeeds
-func (s *JoinServerScreen) SetPendingServerName(name string) {
-	s.model.pendingServerName = name
 }

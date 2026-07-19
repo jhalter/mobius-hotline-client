@@ -23,6 +23,8 @@ type chatMsg struct {
 	text string
 }
 
+type newNewsMsg struct{}
+
 type userListMsg struct {
 	users []hotline.User
 }
@@ -59,13 +61,33 @@ type trackerListMsg struct {
 }
 
 type serverConnectedMsg struct {
-	name string
+	sessionID string
 }
 
 // serverConnectionAttemptMsg is sent after joinServer() completes (success or failure)
 type serverConnectionAttemptMsg struct {
-	err error
+	session *ServerSession
+	err     error
 }
+
+// userChangedMsg carries a parsed user update from a connection worker. The
+// enclosing SessionMsg identifies the session whose state must be updated.
+type userChangedMsg struct {
+	user hotline.User
+}
+
+// userDeletedMsg carries a parsed user removal from a connection worker.
+type userDeletedMsg struct {
+	userID [2]byte
+}
+
+// userAccessMsg carries permissions parsed by a connection worker.
+type userAccessMsg struct {
+	access hotline.AccessBitmap
+}
+
+// agreedMsg signals that a session completed the agreement transaction.
+type agreedMsg struct{}
 
 type filesMsg struct {
 	files []hotline.FileNameWithInfo
@@ -83,6 +105,28 @@ type taskStatusMsg struct {
 	taskID string
 	status TaskStatus
 	err    error
+	path   string
+}
+
+// transferRequestResultMsg reports whether a download/upload request was sent.
+// Pending-map and task mutations are applied by Model.Update.
+type transferRequestResultMsg struct {
+	sessionID string
+	taskID    string
+	txID      [4]byte
+	upload    bool
+	err       error
+}
+
+// fileUploadPreparedMsg contains immutable file metadata gathered by a worker.
+// Model.Update creates the task and transaction after receiving this message.
+type fileUploadPreparedMsg struct {
+	sessionID string
+	localPath string
+	filePath  []string
+	fileName  string
+	fileSize  int64
+	err       error
 }
 
 type downloadReplyMsg struct {

@@ -319,6 +319,10 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 		if field.Type != hotline.FieldData {
 			continue
 		}
+		if len(field.Data) < 2 {
+			m.logger.Warn("Skipping malformed account data", "size", len(field.Data))
+			continue
+		}
 
 		var acct accountItem
 		acct.index = i
@@ -358,12 +362,12 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 		accounts = append(accounts, acct)
 	}
 
-	m.program.Send(accountListMsg{accounts: accounts})
+	m.send(accountListMsg{accounts: accounts})
 	return res, err
 }
 
 // submitAccountChanges submits account updates to the server
-func (m *Model) submitAccountChanges(msg AccountsSaveMsg) tea.Cmd {
+func (m *Model) submitAccountChanges(client *hotline.Client, msg AccountsSaveMsg) tea.Cmd {
 	return func() tea.Msg {
 		// Build sub-fields
 		subFields := []hotline.Field{
@@ -397,12 +401,8 @@ func (m *Model) submitAccountChanges(msg AccountsSaveMsg) tea.Cmd {
 			fieldData = append(fieldData, b...)
 		}
 
-		// Send transaction
-		session := m.activeSession()
-		if session == nil {
-			return errorMsg{text: "No active server connection"}
-		}
-		if err := session.hlClient.Send(hotline.NewTransaction(
+		// Send transaction using the client captured by Model.Update.
+		if err := client.Send(hotline.NewTransaction(
 			hotline.TranUpdateUser,
 			[2]byte{},
 			hotline.NewField(hotline.FieldData, fieldData),
@@ -418,13 +418,9 @@ func (m *Model) submitAccountChanges(msg AccountsSaveMsg) tea.Cmd {
 }
 
 // deleteAccount deletes the specified account from the server
-func (m *Model) deleteAccount(login string) tea.Cmd {
+func (m *Model) deleteAccount(client *hotline.Client, login string) tea.Cmd {
 	return func() tea.Msg {
-		session := m.activeSession()
-		if session == nil {
-			return errorMsg{text: "No active server connection"}
-		}
-		if err := session.hlClient.Send(hotline.NewTransaction(
+		if err := client.Send(hotline.NewTransaction(
 			hotline.TranDeleteUser,
 			[2]byte{},
 			hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte(login))),
