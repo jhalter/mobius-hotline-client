@@ -141,7 +141,7 @@ func TestNotificationHandlersAcceptMissingAndTruncatedFields(t *testing.T) {
 			hotline.NewField(hotline.FieldData, []byte("hello")),
 			hotline.NewField(hotline.FieldUserID, []byte{7}),
 		}})
-		if got := onlyMessage(t, collector.all()).(serverMsgMsg).userID; got != ([2]byte{}) {
+		if got := onlyMessage(t, collector.all()).(SessionMsg).Msg.(serverMsgMsg).userID; got != ([2]byte{}) {
 			t.Fatalf("truncated server-message user ID = %v, want zero", got)
 		}
 	})

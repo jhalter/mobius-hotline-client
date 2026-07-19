@@ -78,35 +78,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		// Tab switching shortcuts (F1 through F9, F10 for 10th)
 		case "f1":
-			m.switchToSession(0)
-			return m, nil
+			return m, m.switchToSession(0)
 		case "f2":
-			m.switchToSession(1)
-			return m, nil
+			return m, m.switchToSession(1)
 		case "f3":
-			m.switchToSession(2)
-			return m, nil
+			return m, m.switchToSession(2)
 		case "f4":
-			m.switchToSession(3)
-			return m, nil
+			return m, m.switchToSession(3)
 		case "f5":
-			m.switchToSession(4)
-			return m, nil
+			return m, m.switchToSession(4)
 		case "f6":
-			m.switchToSession(5)
-			return m, nil
+			return m, m.switchToSession(5)
 		case "f7":
-			m.switchToSession(6)
-			return m, nil
+			return m, m.switchToSession(6)
 		case "f8":
-			m.switchToSession(7)
-			return m, nil
+			return m, m.switchToSession(7)
 		case "f9":
-			m.switchToSession(8)
-			return m, nil
+			return m, m.switchToSession(8)
 		case "f10":
-			m.switchToSession(9)
-			return m, nil
+			return m, m.switchToSession(9)
 		case "ctrl+k":
 			// Show quick menu only when NOT on a server screen (which uses ctrl+n for News)
 			m.quickMenuScreen = NewQuickMenuScreen(m)
@@ -114,11 +104,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 
 		case "ctrl+tab":
-			m.switchToNextSession()
-			return m, nil
+			return m, m.switchToNextSession()
 		case "ctrl+shift+tab":
-			m.switchToPreviousSession()
-			return m, nil
+			return m, m.switchToPreviousSession()
 		}
 	}
 
@@ -129,6 +117,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		wasVisibleAgreementOrigin := m.isAgreementModalForSession(session.ID)
+		wasVisiblePrivateMessageOrigin := m.isShowingPrivateMessageModalForSession(session.ID)
 
 		// Only show error if client didn't initiate disconnect
 		var cmd tea.Cmd
@@ -144,24 +133,36 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if sessionIndex >= 0 {
 			m.removeSession(sessionIndex)
 		}
+		if wasVisiblePrivateMessageOrigin {
+			m.PopScreen()
+		}
 
 		// A session can disappear while its agreement is on screen. Reuse the
 		// same modal history entry for the next pending agreement instead of
 		// leaving a modal whose origin no longer exists.
-		var agreementCmd tea.Cmd
+		var deferredModalCmd tea.Cmd
 		if wasVisibleAgreementOrigin {
-			agreementCmd = m.advanceAgreementModal()
+			deferredModalCmd = m.advanceAgreementModal()
 		}
 
 		// If no more sessions, navigate to home
 		if len(m.sessions) == 0 {
 			m.NavigateTo(ScreenHome)
 		}
+		if wasVisibleAgreementOrigin && !m.isShowingAgreementModal() {
+			deferredModalCmd = m.showNextDeferredModal()
+		}
+		if wasVisiblePrivateMessageOrigin {
+			deferredModalCmd = m.showNextDeferredModal()
+		}
 
 		// Do not replace an unresolved agreement with a generic disconnect
 		// error. The agreement queue remains the active interaction.
 		if m.isShowingAgreementModal() {
-			return m, agreementCmd
+			return m, deferredModalCmd
+		}
+		if wasVisibleAgreementOrigin || wasVisiblePrivateMessageOrigin {
+			return m, tea.Batch(deferredModalCmd, cmd)
 		}
 
 		return m, cmd

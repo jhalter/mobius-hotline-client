@@ -8,7 +8,7 @@ import (
 )
 
 func (m *Model) handleNewNewsMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if m.soundPlayer != nil {
+	if m.activeSession() != nil && m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundNewNews)
 	}
 	return m, nil

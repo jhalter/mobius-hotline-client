@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -23,7 +24,13 @@ var logLevels = map[string]log.Level{
 }
 
 func main() {
-	configPath := flag.String("config", defaultConfigPath(), "Path to config file")
+	defaultPath, err := defaultConfigPath()
+	if err != nil {
+		reportFatalError(os.Stderr, "could not determine default config path", err)
+		os.Exit(1)
+	}
+
+	configPath := flag.String("config", defaultPath, "Path to config file")
 	logLevel := flag.String("log-level", "info", "Log level (debug, info)")
 
 	flag.Parse()
@@ -49,20 +56,36 @@ func main() {
 	logger := slog.New(logHandler)
 	logger.Info("Started Mobius client", "Version", version)
 
-	model := internal.NewModel(*configPath, logger, db)
+	model, err := internal.NewModel(*configPath, logger, db)
+	if err != nil {
+		logger.Error("Unable to initialize application", "err", err)
+		reportFatalError(os.Stderr, "unable to initialize application", err)
+		os.Exit(1)
+	}
 	if err := model.Start(); err != nil {
 		logger.Error("Application error", "err", err)
+		reportFatalError(os.Stderr, "application error", err)
 		os.Exit(1)
 	}
 }
 
-func defaultConfigPath() string {
-	home, err := os.UserHomeDir()
+func defaultConfigPath() (string, error) {
+	return defaultConfigPathWithHome(os.UserHomeDir)
+}
+
+func defaultConfigPathWithHome(homeDirectory func() (string, error)) (string, error) {
+	home, err := homeDirectory()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: could not determine home directory: %v\n", err)
-		os.Exit(1)
+		return "", fmt.Errorf("determine home directory: %w", err)
 	}
-	return filepath.Join(home, ".mobius-client-config.yaml")
+	if home == "" {
+		return "", fmt.Errorf("determine home directory: empty path")
+	}
+	return filepath.Join(home, ".mobius-client-config.yaml"), nil
+}
+
+func reportFatalError(writer io.Writer, message string, err error) {
+	_, _ = fmt.Fprintf(writer, "Error: %s: %v\n", message, err)
 }
 
 func createDefaultConfig(path string) error {

@@ -2,9 +2,11 @@ package internal
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
-	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
@@ -58,7 +60,9 @@ type Model struct {
 	preferencesWriter func(string, Settings) error
 	logger            *slog.Logger
 	debugBuffer       *DebugBuffer
-	soundPlayer       *SoundPlayer
+	soundPlayer       soundOutput
+	bell              func()
+	bannerPicker      bannerPickerFunc
 	networkDial       dialContextFunc
 
 	msgHandlers        map[reflect.Type]msgHandler
@@ -76,6 +80,7 @@ type Model struct {
 	activeSessionIndex int              // Index of currently active session (-1 = no session)
 	agreementQueue     []string         // Session IDs in agreement arrival order
 	nextAgreementToken uint64           // Monotonic identity for stale modal actions
+	deferredModals     []deferredGlobalModal
 
 	// Global/pre-connection screens
 	homeScreen       *HomeScreen
@@ -99,27 +104,57 @@ type Model struct {
 	taskProgress map[string]progress.Model // task ID -> progress model
 }
 
-func NewModel(cfgPath string, logger *slog.Logger, db *DebugBuffer) *Model {
-	prefs, err := readConfig(cfgPath)
-	if err != nil {
-		logger.Error(fmt.Sprintf("unable to read config file %s\n", cfgPath))
-		os.Exit(1)
+func NewModel(cfgPath string, logger *slog.Logger, db *DebugBuffer) (*Model, error) {
+	return newModelWithDependencies(cfgPath, logger, db, defaultModelDependencies())
+}
+
+func newModelWithDependencies(
+	cfgPath string,
+	logger *slog.Logger,
+	db *DebugBuffer,
+	dependencies modelDependencies,
+) (*Model, error) {
+	if err := validateModelDependencies(dependencies); err != nil {
+		return nil, err
+	}
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if db == nil {
+		db = &DebugBuffer{}
 	}
 
-	// Initialize download directory
+	prefs, err := dependencies.loadConfig(cfgPath)
+	if err != nil {
+		return nil, fmt.Errorf("load config %q: %w", cfgPath, err)
+	}
+	if prefs == nil {
+		return nil, fmt.Errorf("load config %q: no settings returned", cfgPath)
+	}
+
+	home, err := dependencies.homeDirectory()
+	if err != nil {
+		return nil, fmt.Errorf("determine home directory: %w", err)
+	}
+	if strings.TrimSpace(home) == "" {
+		return nil, fmt.Errorf("determine home directory: empty path")
+	}
+
+	welcomeBanner, err := dependencies.pickBanner()
+	if err != nil {
+		return nil, fmt.Errorf("pick welcome banner: %w", err)
+	}
+
 	downloadDir := prefs.DownloadDir
 	if downloadDir == "" {
-		home, _ := os.UserHomeDir()
-		downloadDir = home + "/Downloads/Hotline"
+		downloadDir = filepath.Join(home, "Downloads", "Hotline")
 	}
 
-	// Initialize last picker location
-	startDir, _ := os.UserHomeDir()
-
-	// Initialize sound player
-	soundPlayer, err := NewSoundPlayer(prefs.EnableSounds)
-	if err != nil {
-		logger.Error("Failed to initialize sound player", "err", err)
+	soundPlayer, soundErr := dependencies.newSound(prefs.EnableSounds)
+	if soundErr != nil {
+		logger.Warn("Failed to initialize sound player", "err", soundErr)
+	} else if soundPlayer == nil {
+		return nil, fmt.Errorf("initialize sound player: no output or error returned")
 	}
 
 	return &Model{
@@ -130,13 +165,33 @@ func NewModel(cfgPath string, logger *slog.Logger, db *DebugBuffer) *Model {
 		logger:             logger,
 		debugBuffer:        db,
 		soundPlayer:        soundPlayer,
-		welcomeBanner:      randomBanner(), // Load banner once at startup
+		bell:               dependencies.bell,
+		bannerPicker:       dependencies.pickBanner,
+		welcomeBanner:      welcomeBanner,
 		sessions:           make([]*ServerSession, 0, MaxSessions),
-		activeSessionIndex: -1, // No active session initially
+		activeSessionIndex: -1,
+		agreementQueue:     make([]string, 0, MaxSessions),
 		taskManager:        NewTaskManager(),
 		downloadDir:        downloadDir,
-		lastPickerLocation: startDir,
+		lastPickerLocation: home,
 		taskProgress:       make(map[string]progress.Model),
 		screenHistory:      []Screen{ScreenHome},
+	}, nil
+}
+
+func validateModelDependencies(dependencies modelDependencies) error {
+	switch {
+	case dependencies.loadConfig == nil:
+		return fmt.Errorf("model dependency loadConfig is required")
+	case dependencies.homeDirectory == nil:
+		return fmt.Errorf("model dependency homeDirectory is required")
+	case dependencies.newSound == nil:
+		return fmt.Errorf("model dependency newSound is required")
+	case dependencies.pickBanner == nil:
+		return fmt.Errorf("model dependency pickBanner is required")
+	case dependencies.bell == nil:
+		return fmt.Errorf("model dependency bell is required")
+	default:
+		return nil
 	}
 }

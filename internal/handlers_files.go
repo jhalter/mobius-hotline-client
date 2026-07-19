@@ -66,11 +66,7 @@ func (m *Model) handleFileInfoMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		contentBuilder.WriteString(fmt.Sprintf("%s\n%s\n", labelStyle.Render("Comment:"), fileInfoMessage.comment))
 	}
 
-	// Display modal
-	m.modalScreen = NewModalScreen(ModalTypeGeneric, "File Information", contentBuilder.String(), []string{"Close"}, m)
-	m.PushScreen(ScreenModal)
-
-	return m, m.modalScreen.Init()
+	return m, m.showOrDeferGlobalModal(ModalTypeGeneric, "File Information", contentBuilder.String(), []string{"Close"})
 }
 
 func (m *Model) handleServerOpenFilesMsg() {

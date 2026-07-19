@@ -142,15 +142,20 @@ func TestHandleDownloadFileEmitsParsedReply(t *testing.T) {
 func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 	t.Run("server message", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "server-message-session")
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldData, []byte("hello\rworld")),
 			hotline.NewField(hotline.FieldUserName, []byte("Alice")),
 			hotline.NewField(hotline.FieldUserID, []byte{0, 7}),
 		}}
-		if _, err := m.HandleTranServerMsg(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleTranServerMsg(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleTranServerMsg() error = %v", err)
 		}
-		got := onlyMessage(t, collector.all()).(serverMsgMsg)
+		scoped := onlyMessage(t, collector.all()).(SessionMsg)
+		if scoped.SessionID != "server-message-session" {
+			t.Fatalf("server message session = %q", scoped.SessionID)
+		}
+		got := scoped.Msg.(serverMsgMsg)
 		if got.from != "Alice" || got.userID != ([2]byte{0, 7}) || got.text != "hello\nworld" || got.time == "" {
 			t.Fatalf("serverMsgMsg = %#v", got)
 		}
@@ -171,13 +176,18 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 
 	t.Run("chat", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "chat-session")
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldData, []byte("one\rtwo")),
 		}}
-		if _, err := m.HandleClientChatMsg(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleClientChatMsg(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleClientChatMsg() error = %v", err)
 		}
-		if got := onlyMessage(t, collector.all()).(chatMsg).text; got != "onetwo" {
+		scoped := onlyMessage(t, collector.all()).(SessionMsg)
+		if scoped.SessionID != "chat-session" {
+			t.Fatalf("chat session = %q", scoped.SessionID)
+		}
+		if got := scoped.Msg.(chatMsg).text; got != "onetwo" {
 			t.Fatalf("chat text = %q, want onetwo", got)
 		}
 	})
@@ -271,11 +281,16 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 
 	t.Run("new news", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
-		if _, err := m.HandleNewMsg(context.Background(), nil, &hotline.Transaction{}); err != nil {
+		ctx := context.WithValue(context.Background(), sessionIDKey, "news-session")
+		if _, err := m.HandleNewMsg(ctx, nil, &hotline.Transaction{}); err != nil {
 			t.Fatalf("HandleNewMsg() error = %v", err)
 		}
-		if _, ok := onlyMessage(t, collector.all()).(newNewsMsg); !ok {
-			t.Fatalf("emitted %T, want newNewsMsg", collector.all()[0])
+		scoped := onlyMessage(t, collector.all()).(SessionMsg)
+		if scoped.SessionID != "news-session" {
+			t.Fatalf("news session = %q", scoped.SessionID)
+		}
+		if _, ok := scoped.Msg.(newNewsMsg); !ok {
+			t.Fatalf("emitted %T, want newNewsMsg", scoped.Msg)
 		}
 	})
 }

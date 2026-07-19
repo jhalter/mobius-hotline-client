@@ -98,6 +98,7 @@ func TestHomeRootRoutesActionsAndNavigation(t *testing.T) {
 
 	t.Run("refresh banner", func(t *testing.T) {
 		m := newTestModel(t)
+		m.bannerPicker = func() (string, error) { return "fresh banner", nil }
 		m.welcomeBanner = "stale sentinel"
 		m.homeScreen.welcomeBanner = m.welcomeBanner
 		_, cmd := m.Update(HomeRefreshBannerMsg{})

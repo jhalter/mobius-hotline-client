@@ -88,28 +88,13 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 		m.logger.Error("Error sending private message", "err", err)
 	}
 
-	// Check if there are more pending private messages
-	if len(session.privateMessages) > 0 {
-		m.updatePrivateMessageModal()
-		m.ReplaceScreen(ScreenModal)
-		return m.modalScreen.Init()
-	}
-
 	m.PopScreen()
-	return nil
+	return m.showNextDeferredModal()
 }
 
 func (m *Model) handleComposeMessageCancelledMsg() tea.Cmd {
-	session := m.activeSession()
-	// Check if there are more pending private messages
-	if session != nil && len(session.privateMessages) > 0 {
-		m.updatePrivateMessageModal()
-		m.ReplaceScreen(ScreenModal)
-		return m.modalScreen.Init()
-	}
-
 	m.PopScreen()
-	return nil
+	return m.showNextDeferredModal()
 }
 
 func (m *Model) handleServerOpenTasksMsg() {

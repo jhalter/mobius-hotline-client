@@ -17,17 +17,22 @@ func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
+	m.reduceChatMessage(session, msg.(chatMsg))
+	return m, nil
+}
 
-	chatMessage := msg.(chatMsg)
+func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) {
+	m.addChatMessage(session, msg.text)
+	if session != m.activeSession() {
+		session.hasUnreadActivity = true
+		return
+	}
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundChatMsg)
 	}
 	if m.prefs.EnableBell {
-		fmt.Print("\a")
+		m.ringBell()
 	}
-	m.addChatMessage(session, chatMessage.text)
-
-	return m, nil
 }
 
 func (m *Model) addChatMessage(session *ServerSession, text string) {
@@ -62,6 +67,21 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch sessionUpdate := msg.Msg.(type) {
+	case chatMsg:
+		m.reduceChatMessage(session, sessionUpdate)
+
+	case newNewsMsg:
+		if session == m.activeSession() {
+			if m.soundPlayer != nil {
+				m.soundPlayer.PlayAsync(SoundNewNews)
+			}
+		} else {
+			session.hasUnreadActivity = true
+		}
+
+	case serverMsgMsg:
+		return m, m.reducePrivateMessage(session, sessionUpdate)
+
 	case userChangedMsg:
 		newUser := sessionUpdate.user
 		updated := false
@@ -78,8 +98,10 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		}
 		if !updated {
 			newUserList = append(newUserList, newUser)
-			if m.soundPlayer != nil {
+			if session == m.activeSession() && m.soundPlayer != nil {
 				m.soundPlayer.PlayAsync(SoundUserJoin)
+			} else if session != m.activeSession() {
+				session.hasUnreadActivity = true
 			}
 			joinStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
 			m.addChatMessage(session, joinStyle.Render(fmt.Sprintf(" <<<   %s has joined   >>>", newUser.Name)))
@@ -101,8 +123,10 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 			newUserList = append(newUserList, user)
 		}
 		if leavingUsername != "" {
-			if m.soundPlayer != nil {
+			if session == m.activeSession() && m.soundPlayer != nil {
 				m.soundPlayer.PlayAsync(SoundUserLeave)
+			} else if session != m.activeSession() {
+				session.hasUnreadActivity = true
 			}
 			leaveStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
 			m.addChatMessage(session, leaveStyle.Render(fmt.Sprintf(" <<<   %s has left   >>>", leavingUsername)))
@@ -164,6 +188,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		if session == m.activeSession() && !m.isShowingAgreementModal() {
 			m.NavigateTo(ScreenServerUI)
 		}
+		if !m.isShowingAgreementModal() {
+			return m, m.showNextDeferredModal()
+		}
 	}
 
 	return m, nil
@@ -202,9 +229,7 @@ func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.CurrentScreen() == ScreenLoading {
 		m.PopScreen()
 	}
-	m.modalScreen = NewModalScreen(ModalTypeError, "⚠️  Error", errorMessage.text, []string{"Close"}, m)
-	m.PushScreen(ScreenModal)
-	return m, m.modalScreen.Init()
+	return m, m.showOrDeferGlobalModal(ModalTypeError, "⚠️  Error", errorMessage.text, []string{"Close"})
 }
 
 func (m *Model) handleServerMsgMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -212,12 +237,10 @@ func (m *Model) handleServerMsgMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
+	return m, m.reducePrivateMessage(session, msg.(serverMsgMsg))
+}
 
-	serverMessage := msg.(serverMsgMsg)
-	if m.soundPlayer != nil {
-		m.soundPlayer.PlayAsync(SoundServerMsg)
-	}
-
+func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serverMsgMsg) tea.Cmd {
 	// Add to private message stack
 	pm := PrivateMessage{
 		From:   serverMessage.from,
@@ -226,16 +249,17 @@ func (m *Model) handleServerMsgMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		Time:   serverMessage.time,
 	}
 	session.privateMessages = append(session.privateMessages, pm)
-
-	// Update or create the PM modal
-	m.updatePrivateMessageModal()
-
-	// Only push screen if not already showing a PM modal
-	if !m.isShowingPrivateMessageModal() {
-		m.PushScreen(ScreenModal)
+	if session != m.activeSession() {
+		session.hasUnreadActivity = true
+		if m.isShowingPrivateMessageModalForSession(session.ID) {
+			return m.showPrivateMessageModal(session)
+		}
+		return nil
 	}
-
-	return m, m.modalScreen.Init()
+	if m.soundPlayer != nil {
+		m.soundPlayer.PlayAsync(SoundServerMsg)
+	}
+	return m.showPrivateMessageModal(session)
 }
 
 func (m *Model) handleAgreementMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

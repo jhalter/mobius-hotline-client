@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jhalter/mobius-hotline-client/internal"
@@ -15,8 +18,46 @@ func TestDefaultConfigPathUsesUserHome(t *testing.T) {
 		t.Fatalf("UserHomeDir() error = %v", err)
 	}
 	want := filepath.Join(home, ".mobius-client-config.yaml")
-	if got := defaultConfigPath(); got != want {
+	got, err := defaultConfigPath()
+	if err != nil {
+		t.Fatalf("defaultConfigPath() error = %v", err)
+	}
+	if got != want {
 		t.Fatalf("defaultConfigPath() = %q, want %q", got, want)
+	}
+}
+
+func TestDefaultConfigPathReturnsHomeError(t *testing.T) {
+	wantErr := errors.New("home unavailable")
+	got, err := defaultConfigPathWithHome(func() (string, error) {
+		return "", wantErr
+	})
+	if got != "" || !errors.Is(err, wantErr) {
+		t.Fatalf("defaultConfigPathWithHome() = %q, %v", got, err)
+	}
+	if !strings.Contains(err.Error(), "home directory") {
+		t.Fatalf("home error = %q", err)
+	}
+}
+
+func TestDefaultConfigPathRejectsEmptyHome(t *testing.T) {
+	got, err := defaultConfigPathWithHome(func() (string, error) {
+		return "", nil
+	})
+	if got != "" || err == nil || !strings.Contains(err.Error(), "empty path") {
+		t.Fatalf("defaultConfigPathWithHome() = %q, %v", got, err)
+	}
+}
+
+func TestReportFatalErrorWritesSuppliedWriter(t *testing.T) {
+	var output bytes.Buffer
+	wantErr := errors.New("startup failed")
+
+	reportFatalError(&output, "unable to initialize application", wantErr)
+
+	got := output.String()
+	if !strings.Contains(got, "unable to initialize application") || !strings.Contains(got, wantErr.Error()) || !strings.HasSuffix(got, "\n") {
+		t.Fatalf("fatal report = %q", got)
 	}
 }
 

@@ -134,34 +134,34 @@ func (m *Model) getSessionIndex(id string) int {
 }
 
 // switchToSession switches to the session at the given index
-func (m *Model) switchToSession(index int) {
+func (m *Model) switchToSession(index int) tea.Cmd {
 	if index < 0 || index >= len(m.sessions) {
-		return
+		return nil
 	}
 	m.activeSessionIndex = index
 	// Clear unread indicator for the session we're switching to
 	m.sessions[index].hasUnreadActivity = false
+	return m.showNextDeferredModal()
 }
 
 // switchToNextSession cycles to the next session
-func (m *Model) switchToNextSession() {
+func (m *Model) switchToNextSession() tea.Cmd {
 	if len(m.sessions) == 0 {
-		return
+		return nil
 	}
-	m.activeSessionIndex = (m.activeSessionIndex + 1) % len(m.sessions)
-	m.sessions[m.activeSessionIndex].hasUnreadActivity = false
+	return m.switchToSession((m.activeSessionIndex + 1) % len(m.sessions))
 }
 
 // switchToPreviousSession cycles to the previous session
-func (m *Model) switchToPreviousSession() {
+func (m *Model) switchToPreviousSession() tea.Cmd {
 	if len(m.sessions) == 0 {
-		return
+		return nil
 	}
-	m.activeSessionIndex--
-	if m.activeSessionIndex < 0 {
-		m.activeSessionIndex = len(m.sessions) - 1
+	index := m.activeSessionIndex - 1
+	if index < 0 {
+		index = len(m.sessions) - 1
 	}
-	m.sessions[m.activeSessionIndex].hasUnreadActivity = false
+	return m.switchToSession(index)
 }
 
 // removeSession removes the session at the given index and adjusts activeSessionIndex

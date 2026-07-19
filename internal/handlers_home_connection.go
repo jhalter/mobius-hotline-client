@@ -180,17 +180,16 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 
 func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	attemptMsg := msg.(serverConnectionAttemptMsg)
-	if attemptMsg.err != nil {
-		// Connection failed - pop loading screen and show error
-		if m.CurrentScreen() == ScreenLoading {
-			m.PopScreen()
+	if attemptMsg.err != nil || attemptMsg.session == nil {
+		errorText := "Connection completed without a session"
+		if attemptMsg.err != nil {
+			errorText = attemptMsg.err.Error()
 		}
-		m.modalScreen = NewModalScreen(ModalTypeError, "Connection Error", attemptMsg.err.Error(), []string{"OK"}, m)
-		m.PushScreen(ScreenModal)
-		return m, m.modalScreen.Init()
-	}
-	if attemptMsg.session == nil {
-		return m, func() tea.Msg { return errorMsg{text: "Connection completed without a session"} }
+		// The loading screen may be immediately visible or underneath another
+		// modal that arrived while the connection attempt was in flight. Retire
+		// exactly one loading frame before showing or queueing the failure.
+		m.retireConnectionLoadingScreen()
+		return m, m.showOrDeferGlobalModal(ModalTypeError, "Connection Error", errorText, []string{"OK"})
 	}
 
 	// Commands only construct connected sessions. The update loop owns adding the
@@ -204,6 +203,19 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 		attemptMsg.session.hlClient,
 		attemptMsg.session.connectionCtx,
 	)
+}
+
+func (m *Model) retireConnectionLoadingScreen() {
+	for index := len(m.screenHistory) - 1; index >= 0; index-- {
+		if m.screenHistory[index] != ScreenLoading {
+			continue
+		}
+		m.screenHistory = append(m.screenHistory[:index], m.screenHistory[index+1:]...)
+		if len(m.screenHistory) == 0 {
+			m.screenHistory = []Screen{ScreenHome}
+		}
+		return
+	}
 }
 
 func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg) tea.Cmd {

@@ -54,8 +54,11 @@ func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *h
 		copy(userID[:], userIDField.Data[:2])
 	}
 
-	// Send message to Bubble Tea program to update UI
-	m.send(serverMsgMsg{from: from, userID: userID, text: msg, time: now})
+	// Send message to Bubble Tea program to update the originating session.
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       serverMsgMsg{from: from, userID: userID, text: msg, time: now},
+	})
 
 	return res, err
 }
@@ -175,8 +178,11 @@ func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Clie
 func (m *Model) HandleClientChatMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	chatText := string(t.GetField(hotline.FieldData).Data)
 	chatText = strings.ReplaceAll(chatText, "\r", "")
-	// Send message to Bubble Tea program to update UI
-	m.send(chatMsg{text: chatText})
+	// Send message to Bubble Tea program to update the originating session.
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       chatMsg{text: chatText},
+	})
 
 	return res, err
 }
@@ -583,7 +589,7 @@ func (m *Model) HandleNewNewsCat(ctx context.Context, c *hotline.Client, t *hotl
 }
 
 func (m *Model) HandleNewMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	m.send(newNewsMsg{})
+	m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: newNewsMsg{}})
 	return res, err
 }
 

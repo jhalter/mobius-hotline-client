@@ -7,10 +7,50 @@ import (
 	"github.com/jhalter/mobius/hotline"
 )
 
+type deferredGlobalModal struct {
+	modalType ModalType
+	title     string
+	content   string
+	buttons   []string
+}
+
+func (m *Model) showOrDeferGlobalModal(modalType ModalType, title, content string, buttons []string) tea.Cmd {
+	notice := deferredGlobalModal{
+		modalType: modalType,
+		title:     title,
+		content:   content,
+		buttons:   append([]string(nil), buttons...),
+	}
+	if m.CurrentScreen() == ScreenModal {
+		m.deferredModals = append(m.deferredModals, notice)
+		return nil
+	}
+	return m.showDeferredGlobalModal(notice)
+}
+
+func (m *Model) showDeferredGlobalModal(notice deferredGlobalModal) tea.Cmd {
+	m.modalScreen = NewModalScreen(notice.modalType, notice.title, notice.content, notice.buttons, m)
+	m.PushScreen(ScreenModal)
+	return m.modalScreen.Init()
+}
+
+func (m *Model) showNextDeferredGlobalModal() tea.Cmd {
+	if m.CurrentScreen() == ScreenModal || len(m.deferredModals) == 0 {
+		return nil
+	}
+	notice := m.deferredModals[0]
+	m.deferredModals = m.deferredModals[1:]
+	return m.showDeferredGlobalModal(notice)
+}
+
 // updatePrivateMessageModal creates or updates the modal for the current PM stack
 // Shows the top message with count indicator if multiple messages are pending
 func (m *Model) updatePrivateMessageModal() {
 	session := m.activeSession()
+	m.updatePrivateMessageModalForSession(session)
+}
+
+func (m *Model) updatePrivateMessageModalForSession(session *ServerSession) {
 	if session == nil || len(session.privateMessages) == 0 {
 		return
 	}
@@ -27,6 +67,7 @@ func (m *Model) updatePrivateMessageModal() {
 	content := current.Text + "\n\nAt " + current.Time
 
 	m.modalScreen = NewModalScreen(ModalTypePrivateMessage, title, content, []string{"Close", "Reply"}, m)
+	m.modalScreen.bindSession(session.ID)
 }
 
 // isShowingPrivateMessageModal returns true if the current screen is a PM modal
@@ -36,9 +77,48 @@ func (m *Model) isShowingPrivateMessageModal() bool {
 		m.modalScreen.modalType == ModalTypePrivateMessage
 }
 
+func (m *Model) isShowingPrivateMessageModalForSession(sessionID string) bool {
+	return m.isShowingPrivateMessageModal() && m.modalScreen.sessionID == sessionID
+}
+
+func (m *Model) showPrivateMessageModal(session *ServerSession) tea.Cmd {
+	if session == nil || len(session.privateMessages) == 0 {
+		return nil
+	}
+	if m.CurrentScreen() == ScreenModal {
+		if !m.isShowingPrivateMessageModalForSession(session.ID) {
+			return nil
+		}
+		m.updatePrivateMessageModalForSession(session)
+		return m.modalScreen.Init()
+	}
+	m.updatePrivateMessageModalForSession(session)
+	m.PushScreen(ScreenModal)
+	return m.modalScreen.Init()
+}
+
+func (m *Model) showPendingPrivateMessageForActiveSession() tea.Cmd {
+	return m.showPrivateMessageModal(m.activeSession())
+}
+
+func (m *Model) showNextDeferredModal() tea.Cmd {
+	if m.CurrentScreen() == ScreenModal {
+		return nil
+	}
+	cmd := m.showNextPendingAgreement()
+	if m.CurrentScreen() == ScreenModal {
+		return cmd
+	}
+	cmd = m.showNextDeferredGlobalModal()
+	if m.CurrentScreen() == ScreenModal {
+		return cmd
+	}
+	return m.showPendingPrivateMessageForActiveSession()
+}
+
 // handleModalCancelledMsgHandler wraps handleModalCancelledMsg for the msgHandler signature
 func (m *Model) handleModalCancelledMsgHandler(msg tea.Msg) (tea.Model, tea.Cmd) {
-	return m, m.handleModalCancelledMsg()
+	return m, m.handleModalCancelledMsgForSession(msg.(ModalCancelledMsg))
 }
 
 // handleModalButtonClickedMsgHandler wraps handleModalButtonClickedMsg for the msgHandler signature
@@ -48,6 +128,14 @@ func (m *Model) handleModalButtonClickedMsgHandler(msg tea.Msg) (tea.Model, tea.
 
 // handleModalCancelledMsg handles when the modal is cancelled (ESC pressed)
 func (m *Model) handleModalCancelledMsg() tea.Cmd {
+	sessionID := ""
+	if m.modalScreen != nil {
+		sessionID = m.modalScreen.sessionID
+	}
+	return m.handleModalCancelledMsgForSession(ModalCancelledMsg{SessionID: sessionID})
+}
+
+func (m *Model) handleModalCancelledMsgForSession(msg ModalCancelledMsg) tea.Cmd {
 	// Agreements are not dismissible without an explicit decision. Keeping the
 	// modal open also prevents a pending agreement from becoming hidden with no
 	// event available to present it again.
@@ -55,20 +143,29 @@ func (m *Model) handleModalCancelledMsg() tea.Cmd {
 		return nil
 	}
 
-	// If this is a PM modal, pop from the PM stack
-	if session := m.activeSession(); session != nil && m.isShowingPrivateMessageModal() && len(session.privateMessages) > 0 {
-		session.privateMessages = session.privateMessages[:len(session.privateMessages)-1]
-
-		// Check if there are more PMs pending
-		if len(session.privateMessages) > 0 {
-			m.updatePrivateMessageModal()
-			cmd := m.modalScreen.Init()
-			return cmd
+	// If this is a PM modal, pop from its originating session's PM stack.
+	if m.isShowingPrivateMessageModal() {
+		if m.modalScreen.sessionID != "" && msg.SessionID != m.modalScreen.sessionID {
+			return nil
 		}
+		session := m.activeSession()
+		if m.modalScreen.sessionID != "" {
+			session = m.getSessionByID(m.modalScreen.sessionID)
+		}
+		if session == nil {
+			m.PopScreen()
+			return m.showNextDeferredModal()
+		}
+		if len(session.privateMessages) == 0 {
+			return nil
+		}
+		session.privateMessages = session.privateMessages[:len(session.privateMessages)-1]
 	}
 
+	// Relinquish the shared modal slot after every dismissal. Agreements and
+	// queued global notices take priority over any remaining active-session PM.
 	m.PopScreen()
-	return m.showNextPendingAgreement()
+	return m.showNextDeferredModal()
 }
 
 // handleLoadingCancelledMsgHandler handles when the loading screen is cancelled (ESC pressed)
@@ -162,7 +259,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 		} else if !m.isShowingAgreementModal() {
 			m.NavigateTo(ScreenServerUI)
 		}
-		return nil
+		return m.showNextDeferredModal()
 
 	case ModalTypeDisconnect:
 		if session == nil {
@@ -182,16 +279,24 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			} else {
 				m.NavigateTo(ScreenServerUI)
 			}
-			return m.showNextPendingAgreement()
+			return m.showNextDeferredModal()
 		}
 		// Cancel - return to previous screen
 		m.PopScreen()
-		return m.showNextPendingAgreement()
+		return m.showNextDeferredModal()
 
 	case ModalTypePrivateMessage:
+		if m.isShowingPrivateMessageModal() && m.modalScreen.sessionID != "" {
+			if msg.SessionID != m.modalScreen.sessionID {
+				return nil
+			}
+			session = m.getSessionByID(msg.SessionID)
+		} else if msg.SessionID != "" {
+			return nil
+		}
 		if session == nil {
 			m.PopScreen()
-			return nil
+			return m.showNextDeferredModal()
 		}
 		// Get and pop current message from stack
 		if len(session.privateMessages) > 0 {
@@ -199,6 +304,9 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			session.privateMessages = session.privateMessages[:len(session.privateMessages)-1]
 
 			if msg.ButtonClicked == "Reply" {
+				if index := m.getSessionIndex(session.ID); index >= 0 {
+					_ = m.switchToSession(index)
+				}
 				// Reply button clicked - open compose screen with current message data
 				var cmd tea.Cmd
 				session.composeMessageScreen, cmd = NewComposeMessageScreen(
@@ -212,18 +320,15 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			}
 		}
 
-		// Close button: check if more PMs pending
-		if len(session.privateMessages) > 0 {
-			m.updatePrivateMessageModal()
-			cmd := m.modalScreen.Init()
-			return cmd
-		}
+		// Relinquish the shared modal slot after every dismissal. The unified
+		// selector will redisplay a remaining active-session PM after any pending
+		// agreement or global notice.
 		m.PopScreen()
-		return m.showNextPendingAgreement()
+		return m.showNextDeferredModal()
 
 	default:
 		// Generic modal (errors, file info, etc.) - return to previous screen
 		m.PopScreen()
-		return m.showNextPendingAgreement()
+		return m.showNextDeferredModal()
 	}
 }

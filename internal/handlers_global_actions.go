@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"fmt"
 	"reflect"
 
 	tea "charm.land/bubbletea/v2"
@@ -85,7 +86,12 @@ func (m *Model) handleHomeQuitAction(tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleHomeRefreshBannerAction(tea.Msg) (tea.Model, tea.Cmd) {
-	banner := randomBanner()
+	banner, err := m.nextBanner()
+	if err != nil {
+		return m, func() tea.Msg {
+			return errorMsg{text: fmt.Sprintf("Failed to refresh banner: %v", err)}
+		}
+	}
 	if m.homeScreen != nil {
 		m.homeScreen.welcomeBanner = banner
 	}

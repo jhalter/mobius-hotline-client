@@ -129,6 +129,53 @@ type messageCollector struct {
 	msgs []tea.Msg
 }
 
+type recordingSoundOutput struct {
+	mu             sync.Mutex
+	events         []SoundEvent
+	enabledChanges []bool
+}
+
+func (r *recordingSoundOutput) PlayAsync(event SoundEvent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, event)
+}
+
+func (r *recordingSoundOutput) SetEnabled(enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.enabledChanges = append(r.enabledChanges, enabled)
+}
+
+func (r *recordingSoundOutput) eventSnapshot() []SoundEvent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]SoundEvent(nil), r.events...)
+}
+
+func (r *recordingSoundOutput) enabledSnapshot() []bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]bool(nil), r.enabledChanges...)
+}
+
+type recordingBell struct {
+	mu    sync.Mutex
+	count int
+}
+
+func (r *recordingBell) ring() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.count++
+}
+
+func (r *recordingBell) calls() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.count
+}
+
 func (c *messageCollector) send(msg tea.Msg) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

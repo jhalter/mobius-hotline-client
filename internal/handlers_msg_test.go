@@ -100,7 +100,7 @@ func TestErrorAgreementAndPrivateMessageModals(t *testing.T) {
 		if len(session.privateMessages) != 1 || m.CurrentScreen() != ScreenModal {
 			t.Fatal("cancelling top private message did not reveal previous message")
 		}
-		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Reply"})
+		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Reply", SessionID: session.ID})
 		if len(session.privateMessages) != 0 || session.composeMessageScreen == nil || m.CurrentScreen() != ScreenComposeMessage {
 			t.Fatal("reply did not open compose screen and pop message")
 		}

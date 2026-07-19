@@ -202,11 +202,11 @@ func TestPrivateMessageModalCloseAndCancelDrainStack(t *testing.T) {
 		m.PushScreen(ScreenModal)
 		m.updatePrivateMessageModal()
 
-		cmd := m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Close"})
+		cmd := m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Close", SessionID: session.ID})
 		if cmd == nil || len(session.privateMessages) != 1 || m.CurrentScreen() != ScreenModal || !strings.Contains(m.modalScreen.GetTitle(), "Alice") {
 			t.Fatalf("first close = cmd %v, messages %#v, screen %v, title %q", cmd != nil, session.privateMessages, m.CurrentScreen(), m.modalScreen.GetTitle())
 		}
-		cmd = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Close"})
+		cmd = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Close", SessionID: session.ID})
 		if cmd != nil || len(session.privateMessages) != 0 || m.CurrentScreen() != ScreenHome {
 			t.Fatalf("last close = cmd %v, messages %#v, screen %v", cmd != nil, session.privateMessages, m.CurrentScreen())
 		}
@@ -427,7 +427,10 @@ func TestNewModelLoadsConfigurationOnNoOpSoundPlatforms(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	m := NewModel(path, logger, &DebugBuffer{})
+	m, err := NewModel(path, logger, &DebugBuffer{})
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
 	if m.prefs.Username != "Alice" || m.downloadDir != "/configured/downloads" || m.activeSessionIndex != -1 || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("new model state = %#v", m)
 	}

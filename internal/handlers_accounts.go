@@ -77,9 +77,8 @@ func (m *Model) handleAccountsSaveMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleAccountSaveSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.modalScreen = NewModalScreen(ModalTypeGeneric, "Account Saved", "", []string{"Close"}, m)
-	m.PushScreen(ScreenModal)
-	return m, tea.Batch(m.modalScreen.Init(), m.refreshAccountList())
+	modalCmd := m.showOrDeferGlobalModal(ModalTypeGeneric, "Account Saved", "", []string{"Close"})
+	return m, tea.Batch(modalCmd, m.refreshAccountList())
 }
 
 func (m *Model) handleAccountsDeleteMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -93,9 +92,8 @@ func (m *Model) handleAccountsDeleteMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleAccountDeleteSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.modalScreen = NewModalScreen(ModalTypeGeneric, "Account Deleted", "", []string{"Close"}, m)
-	m.PushScreen(ScreenModal)
-	return m, tea.Batch(m.modalScreen.Init(), m.refreshAccountList())
+	modalCmd := m.showOrDeferGlobalModal(ModalTypeGeneric, "Account Deleted", "", []string{"Close"})
+	return m, tea.Batch(modalCmd, m.refreshAccountList())
 }
 
 func (m *Model) refreshAccountList() tea.Cmd {

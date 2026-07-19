@@ -20,7 +20,9 @@ const (
 )
 
 // Messages sent from ModalScreen to parent
-type ModalCancelledMsg struct{}
+type ModalCancelledMsg struct {
+	SessionID string
+}
 
 type ModalButtonClickedMsg struct {
 	Title          string    // Modal title for context
@@ -152,7 +154,8 @@ func (s *ModalScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 func (s *ModalScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
-		return s, func() tea.Msg { return ModalCancelledMsg{} }
+		sessionID := s.sessionID
+		return s, func() tea.Msg { return ModalCancelledMsg{SessionID: sessionID} }
 	}
 
 	// Pass to form component
@@ -256,6 +259,10 @@ func (s *ModalScreen) GetTitle() string {
 func (s *ModalScreen) bindAgreement(sessionID string, token uint64) {
 	s.sessionID = sessionID
 	s.agreementToken = token
+}
+
+func (s *ModalScreen) bindSession(sessionID string) {
+	s.sessionID = sessionID
 }
 
 func (s *ModalScreen) setAgreementError(text string) tea.Cmd {

@@ -219,14 +219,13 @@ func TestConnectionAttemptIsInstalledByUpdate(t *testing.T) {
 
 func TestConnectionAttemptWithoutSessionReturnsErrorMessage(t *testing.T) {
 	m := newTestModel(t)
+	m.PushScreen(ScreenLoading)
 
 	_, cmd := m.Update(serverConnectionAttemptMsg{})
-	if cmd == nil {
-		t.Fatal("missing session did not return an error command")
-	}
-	got, ok := cmd().(errorMsg)
-	if !ok || got.text != "Connection completed without a session" {
-		t.Fatalf("command returned %#v", got)
+	if cmd == nil || m.CurrentScreen() != ScreenModal || m.modalScreen == nil || m.modalScreen.GetTitle() != "Connection Error" ||
+		m.modalScreen.content != "Connection completed without a session" || countScreen(m.screenHistory, ScreenLoading) != 0 ||
+		countScreen(m.screenHistory, ScreenModal) != 1 {
+		t.Fatalf("missing-session connection result: cmd=%v modal=%#v history=%v", cmd != nil, m.modalScreen, m.screenHistory)
 	}
 }
 
