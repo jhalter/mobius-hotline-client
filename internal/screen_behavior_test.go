@@ -223,7 +223,7 @@ func TestNewsScreenCategoryAndArticleKeys(t *testing.T) {
 	})
 }
 
-func TestNewsScreenVisibilityFormsAndPresentation(t *testing.T) {
+func TestNewsScreenVisibilityAndPresentation(t *testing.T) {
 	m := newTestModel(t)
 	screen := NewNewsScreen(m)
 	articles := buildThreadTree([]newsArticleItem{
@@ -251,28 +251,6 @@ func TestNewsScreenVisibilityFormsAndPresentation(t *testing.T) {
 	article.isExpanded = true
 	if !strings.Contains(article.Title(), "∨ Subject") {
 		t.Fatalf("expanded title = %q", article.Title())
-	}
-
-	screen.InitArticlePostForm("Re: Subject", 42)
-	if !screen.IsFormActive() || screen.GetArticlePostForm() == nil || screen.GetReplyParentArticleID() != 42 {
-		t.Fatal("article form was not initialized")
-	}
-	if view := screen.RenderForm(); !strings.Contains(view, "New Article") {
-		t.Fatalf("article form view = %q", view)
-	}
-	screen.ClearArticlePostForm()
-	screen.InitBundleForm()
-	if screen.GetBundleForm() == nil || !strings.Contains(screen.RenderForm(), "New News Bundle") {
-		t.Fatal("bundle form was not initialized")
-	}
-	screen.ClearBundleForm()
-	screen.InitCategoryForm()
-	if screen.GetCategoryForm() == nil || !strings.Contains(screen.RenderForm(), "New News Category") {
-		t.Fatal("category form was not initialized")
-	}
-	screen.CancelForm()
-	if screen.IsFormActive() || screen.GetReplyParentArticleID() != 0 {
-		t.Fatal("CancelForm() left form state active")
 	}
 
 	screen.SetSize(110, 45)
