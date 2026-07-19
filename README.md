@@ -64,7 +64,7 @@ mobius-hotline-client -config ./mobius-client-config.yaml
 
 The test suite covers Bubble Tea state reduction and navigation, session-scoped
 server messages, protocol parsing (including malformed-input fuzz seeds), file
-transfer helpers, task management, and key screen behaviors. CI enforces a 50%
+transfer helpers, task management, and key screen behaviors. CI enforces a 75%
 total statement-coverage baseline so coverage cannot silently return to zero.
 
 Run the normal suite locally:

@@ -223,6 +223,10 @@ func (s *NewsArticleViewScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, te
 		return s, func() tea.Msg { return NewsArticleViewCancelledMsg{} }
 
 	case "ctrl+r":
+		if !s.keys.Reply.Enabled() {
+			return s, nil
+		}
+
 		// Create subject with "Re: " prefix if not already present
 		subject := s.title
 		if !strings.HasPrefix(subject, "Re: ") {

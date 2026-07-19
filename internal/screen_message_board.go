@@ -86,7 +86,7 @@ func NewMessageBoardScreen(content string, m *Model) *MessageBoardScreen {
 	return &MessageBoardScreen{
 		viewport: vp,
 		width:    m.width,
-		height:   m.height - 10,
+		height:   m.height,
 		model:    m,
 		help:     style.NewHelp(),
 		keys:     keys,
@@ -165,6 +165,9 @@ func (s *MessageBoardScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.C
 		return s, func() tea.Msg { return MessageBoardCancelledMsg{} }
 
 	case "ctrl+p":
+		if !key.Matches(msg, s.keys.Post) {
+			return s, nil
+		}
 		return s, func() tea.Msg { return MessageBoardPostRequestedMsg{} }
 	}
 

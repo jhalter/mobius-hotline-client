@@ -38,7 +38,7 @@ jobs:
         run: |
           total="$(go tool cover -func=coverage.out | awk '/^total:/ {gsub(/%/, "", $3); print $3}')"
           echo "Total statement coverage: ${total}%"
-          awk -v total="$total" 'BEGIN { if (total + 0 < 50.0) exit 1 }'
+          awk -v total="$total" 'BEGIN { if (total + 0 < 75.0) exit 1 }'
 
       - name: Vet
         run: go vet ./...

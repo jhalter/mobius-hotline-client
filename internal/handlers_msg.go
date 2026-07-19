@@ -225,6 +225,7 @@ func (m *Model) handleMessageBoardMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	messageBoardMessage := msg.(messageBoardMsg)
 	session.messageBoardScreen = NewMessageBoardScreen(messageBoardMessage.text, m)
+	session.messageBoardScreen.SetUserAccess(session.userAccess)
 	m.PushScreen(ScreenMessageBoard)
 	return m, nil
 }

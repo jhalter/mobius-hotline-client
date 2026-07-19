@@ -71,8 +71,10 @@ func (s *ModalScreen) initForm() {
 	var confirmField *huh.Confirm
 	if len(s.buttons) == 1 {
 		// Single button modal - just shows one button (always returns true)
+		confirmed := true
 		confirmField = huh.NewConfirm().
 			Key("confirm").
+			Value(&confirmed).
 			Affirmative(s.buttons[0]).
 			Negative("")
 	} else if len(s.buttons) >= 2 {
