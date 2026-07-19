@@ -1,0 +1,200 @@
+package internal
+
+import (
+	"encoding/binary"
+	"fmt"
+	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/progress"
+	tea "charm.land/bubbletea/v2"
+	"github.com/google/uuid"
+	"github.com/jhalter/mobius/hotline"
+)
+
+func (m *Model) handleTaskProgressMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	taskProgressMessage := msg.(taskProgressMsg)
+	task := m.taskManager.Get(taskProgressMessage.taskID)
+	if task != nil {
+		now := time.Now()
+
+		// Calculate speed if we have previous data
+		if !task.LastUpdate.IsZero() {
+			duration := now.Sub(task.LastUpdate).Seconds()
+			if duration > 0 {
+				bytesSinceLast := taskProgressMessage.bytes - task.LastBytes
+				task.Speed = float64(bytesSinceLast) / duration
+			}
+		}
+
+		task.TransferredBytes = taskProgressMessage.bytes
+		task.LastBytes = taskProgressMessage.bytes
+		task.LastUpdate = now
+
+		// Update or create progress model for active tasks
+		if task.Status == TaskActive {
+			prog, exists := m.taskProgress[taskProgressMessage.taskID]
+			if !exists {
+				prog = progress.New(progress.WithDefaultBlend(), progress.WithWidth(20))
+				m.taskProgress[taskProgressMessage.taskID] = prog
+			}
+
+			percent := 0.0
+			if task.TotalBytes > 0 {
+				percent = float64(task.TransferredBytes) / float64(task.TotalBytes)
+			}
+			cmd := prog.SetPercent(percent)
+			m.taskProgress[taskProgressMessage.taskID] = prog
+			return m, cmd // Return progress animation command
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	taskStatusMessage := msg.(taskStatusMsg)
+	task := m.taskManager.Get(taskStatusMessage.taskID)
+	if task != nil {
+		task.Status = taskStatusMessage.status
+		task.Error = taskStatusMessage.err
+		if taskStatusMessage.path != "" {
+			task.LocalPath = taskStatusMessage.path
+		}
+		if taskStatusMessage.status == TaskCompleted || taskStatusMessage.status == TaskFailed {
+			task.EndTime = time.Now()
+			// Remove progress model when task completes
+			delete(m.taskProgress, taskStatusMessage.taskID)
+			if taskStatusMessage.status == TaskCompleted && m.soundPlayer != nil {
+				m.soundPlayer.PlayAsync(SoundTransferComplete)
+			}
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) handleTransferRequestResultMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	result := msg.(transferRequestResultMsg)
+	if result.err == nil {
+		return m, nil
+	}
+
+	if session := m.getSessionByID(result.sessionID); session != nil {
+		if result.upload {
+			delete(session.pendingUploads, result.txID)
+		} else {
+			delete(session.pendingDownloads, result.txID)
+		}
+	}
+	if task := m.taskManager.Get(result.taskID); task != nil {
+		task.Status = TaskFailed
+		task.Error = result.err
+		task.EndTime = time.Now()
+	}
+
+	return m, func() tea.Msg { return errorMsg{text: result.err.Error()} }
+}
+
+func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	prepared := msg.(fileUploadPreparedMsg)
+	if prepared.err != nil {
+		return m, func() tea.Msg { return errorMsg{text: prepared.err.Error()} }
+	}
+
+	session := m.getSessionByID(prepared.sessionID)
+	if session == nil {
+		return m, func() tea.Msg { return errorMsg{text: "Upload session is no longer connected"} }
+	}
+
+	task := &Task{
+		ID:         uuid.New().String(),
+		FileName:   prepared.fileName,
+		FilePath:   append([]string(nil), prepared.filePath...),
+		Status:     TaskPending,
+		TotalBytes: prepared.fileSize,
+		StartTime:  time.Now(),
+		LocalPath:  prepared.localPath,
+	}
+	m.taskManager.Add(task)
+
+	sizeBytes := make([]byte, 4)
+	binary.BigEndian.PutUint32(sizeBytes, uint32(prepared.fileSize))
+	fields := []hotline.Field{
+		hotline.NewField(hotline.FieldFileName, []byte(prepared.fileName)),
+		hotline.NewField(hotline.FieldTransferSize, sizeBytes),
+	}
+	if len(prepared.filePath) > 0 {
+		pathBytes := hotline.EncodeFilePath(strings.Join(prepared.filePath, "/"))
+		fields = append(fields, hotline.NewField(hotline.FieldFilePath, pathBytes))
+	}
+	t := hotline.NewTransaction(hotline.TranUploadFile, [2]byte{}, fields...)
+	session.pendingUploads[t.ID] = task.ID
+
+	client := session.hlClient
+	sessionID := session.ID
+	taskID := task.ID
+	return m, func() tea.Msg {
+		err := client.Send(t)
+		if err != nil {
+			m.logger.Error("Failed to send upload transaction", "err", err)
+			err = fmt.Errorf("failed to initiate upload: %w", err)
+		}
+		return transferRequestResultMsg{
+			sessionID: sessionID,
+			taskID:    taskID,
+			txID:      t.ID,
+			upload:    true,
+			err:       err,
+		}
+	}
+}
+
+func (m *Model) handleDownloadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	session := m.activeSession()
+	if session == nil {
+		return m, nil
+	}
+	downloadReply := msg.(downloadReplyMsg)
+	taskID := session.pendingDownloads[downloadReply.txID]
+	delete(session.pendingDownloads, downloadReply.txID)
+
+	task := m.taskManager.Get(taskID)
+	if task != nil {
+		task.TotalBytes = int64(downloadReply.transferSize)
+		task.Status = TaskActive
+
+		serverAddr := session.hlClient.Connection.RemoteAddr().String()
+		downloadDir := m.downloadDir
+		taskID := task.ID
+		fileName := task.FileName
+		return m, func() tea.Msg {
+			return m.performFileTransfer(serverAddr, downloadDir, taskID, fileName, downloadReply.refNum, downloadReply.transferSize)
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) handleUploadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	session := m.activeSession()
+	if session == nil {
+		return m, nil
+	}
+	uploadReply := msg.(uploadReplyMsg)
+	taskID, ok := session.pendingUploads[uploadReply.txID]
+	if !ok {
+		return m, nil
+	}
+	delete(session.pendingUploads, uploadReply.txID)
+
+	task := m.taskManager.Get(taskID)
+	if task == nil {
+		return m, nil
+	}
+
+	task.Status = TaskActive
+
+	serverAddr := session.hlClient.Connection.RemoteAddr().String()
+	localPath := task.LocalPath
+	return m, func() tea.Msg {
+		return m.performFileUpload(serverAddr, taskID, localPath, uploadReply.refNum)
+	}
+}

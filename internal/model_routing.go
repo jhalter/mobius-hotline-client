@@ -1,0 +1,203 @@
+package internal
+
+import tea "charm.land/bubbletea/v2"
+
+// send queues a message for the Bubble Tea update loop. messageSink is a
+// lightweight test seam; production code uses the running program.
+func (m *Model) send(msg tea.Msg) {
+	if m.messageSink != nil {
+		m.messageSink(msg)
+		return
+	}
+	if m.program != nil {
+		m.program.Send(msg)
+	}
+}
+
+// CurrentScreen returns the current screen, or ScreenHome if history is empty
+func (m *Model) CurrentScreen() Screen {
+	if len(m.screenHistory) == 0 {
+		return ScreenHome
+	}
+	return m.screenHistory[len(m.screenHistory)-1]
+}
+
+// PreviousScreen returns the previous screen, or ScreenHome if insufficient history
+func (m *Model) PreviousScreen() Screen {
+	if len(m.screenHistory) < 2 {
+		return ScreenHome
+	}
+	return m.screenHistory[len(m.screenHistory)-2]
+}
+
+// PushScreen adds a new screen to history (modal/overlay pattern)
+func (m *Model) PushScreen(screen Screen) {
+	m.screenHistory = append(m.screenHistory, screen)
+	// Also update session's screen history for server-specific screens
+	if session := m.activeSession(); session != nil && isServerScreen(screen) {
+		session.PushScreen(screen)
+	}
+}
+
+// PopScreen removes current screen and returns to previous
+// Returns the screen we're now on
+func (m *Model) PopScreen() Screen {
+	if len(m.screenHistory) <= 1 {
+		m.screenHistory = []Screen{ScreenHome}
+		return ScreenHome
+	}
+	popped := m.screenHistory[len(m.screenHistory)-1]
+	m.screenHistory = m.screenHistory[:len(m.screenHistory)-1]
+	// Also update session's screen history for server-specific screens
+	if session := m.activeSession(); session != nil && isServerScreen(popped) {
+		session.PopScreen()
+	}
+	return m.screenHistory[len(m.screenHistory)-1]
+}
+
+// ReplaceScreen replaces the current screen without adding to history
+// Used when switching between peer screens (e.g., News -> MessageBoard from ServerUI)
+func (m *Model) ReplaceScreen(screen Screen) {
+	if len(m.screenHistory) == 0 {
+		m.screenHistory = []Screen{screen}
+	} else {
+		m.screenHistory[len(m.screenHistory)-1] = screen
+	}
+	// Also update session's screen history for server-specific screens
+	if session := m.activeSession(); session != nil && isServerScreen(screen) {
+		session.ReplaceScreen(screen)
+	}
+}
+
+// NavigateTo clears history and jumps to a screen (hard navigation)
+// Used for disconnect, logout, or other full resets
+func (m *Model) NavigateTo(screen Screen) {
+	m.screenHistory = []Screen{screen}
+	// Also update session's screen history for server-specific screens
+	if session := m.activeSession(); session != nil && isServerScreen(screen) {
+		session.NavigateTo(screen)
+	}
+}
+
+// activeSession returns the currently active server session, or nil if none
+func (m *Model) activeSession() *ServerSession {
+	if m.activeSessionIndex < 0 || m.activeSessionIndex >= len(m.sessions) {
+		return nil
+	}
+	return m.sessions[m.activeSessionIndex]
+}
+
+// getSessionByID returns the session with the given ID, or nil if not found
+func (m *Model) getSessionByID(id string) *ServerSession {
+	for _, s := range m.sessions {
+		if s.ID == id {
+			return s
+		}
+	}
+	return nil
+}
+
+// getSessionIndex returns the index of the session with the given ID, or -1 if not found
+func (m *Model) getSessionIndex(id string) int {
+	for i, s := range m.sessions {
+		if s.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// switchToSession switches to the session at the given index
+func (m *Model) switchToSession(index int) {
+	if index < 0 || index >= len(m.sessions) {
+		return
+	}
+	m.activeSessionIndex = index
+	// Clear unread indicator for the session we're switching to
+	m.sessions[index].hasUnreadActivity = false
+}
+
+// switchToNextSession cycles to the next session
+func (m *Model) switchToNextSession() {
+	if len(m.sessions) == 0 {
+		return
+	}
+	m.activeSessionIndex = (m.activeSessionIndex + 1) % len(m.sessions)
+	m.sessions[m.activeSessionIndex].hasUnreadActivity = false
+}
+
+// switchToPreviousSession cycles to the previous session
+func (m *Model) switchToPreviousSession() {
+	if len(m.sessions) == 0 {
+		return
+	}
+	m.activeSessionIndex--
+	if m.activeSessionIndex < 0 {
+		m.activeSessionIndex = len(m.sessions) - 1
+	}
+	m.sessions[m.activeSessionIndex].hasUnreadActivity = false
+}
+
+// removeSession removes the session at the given index and adjusts activeSessionIndex
+func (m *Model) removeSession(index int) {
+	if index < 0 || index >= len(m.sessions) {
+		return
+	}
+
+	// Clean up the session
+	m.sessions[index].Disconnect()
+
+	// Remove from slice
+	m.sessions = append(m.sessions[:index], m.sessions[index+1:]...)
+
+	// Adjust active index
+	if len(m.sessions) == 0 {
+		m.activeSessionIndex = -1
+	} else if m.activeSessionIndex >= len(m.sessions) {
+		m.activeSessionIndex = len(m.sessions) - 1
+	} else if m.activeSessionIndex > index {
+		m.activeSessionIndex--
+	}
+}
+
+// hasActiveSessions returns true if there is at least one active session
+func (m *Model) hasActiveSessions() bool {
+	return len(m.sessions) > 0
+}
+
+// currentScreen returns the current screen as a ScreenModel interface
+func (m *Model) currentScreen() ScreenModel {
+	screen := m.CurrentScreen()
+
+	// Check if this is a server-specific screen that belongs to the active session
+	if session := m.activeSession(); session != nil && isServerScreen(screen) {
+		return session.currentScreenModel()
+	}
+
+	// Global/pre-connection screens
+	switch screen {
+	case ScreenHome:
+		return m.homeScreen
+	case ScreenJoinServer:
+		return m.joinServerScreen
+	case ScreenTracker:
+		return m.trackerScreen
+	case ScreenBookmarks:
+		return m.bookmarkScreen
+	case ScreenSettings:
+		return m.settingsScreen
+	case ScreenTasks:
+		return m.tasksScreen
+	case ScreenLogs:
+		return m.logsScreen
+	case ScreenFilePicker:
+		return m.filePickerScreen
+	case ScreenModal:
+		return m.modalScreen
+	case ScreenLoading:
+		return m.loadingScreen
+	case ScreenQuickMenu:
+		return m.quickMenuScreen
+	}
+	return nil
+}

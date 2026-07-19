@@ -1,10 +1,12 @@
 # Screen Architecture
 
 Mobius uses Bubble Tea v2 (`charm.land/bubbletea/v2`) and the Elm
-model-update-view pattern. Screen code lives in [`internal/`](../internal/),
-with the root model and routing in
-[`internal/model.go`](../internal/model.go) and per-server state in
-[`internal/session.go`](../internal/session.go).
+model-update-view pattern. Screen code lives in [`internal/`](../internal/).
+Root declarations live in [`internal/model.go`](../internal/model.go), the
+Bubble Tea lifecycle in
+[`internal/model_runtime.go`](../internal/model_runtime.go), routing in
+[`internal/model_routing.go`](../internal/model_routing.go), and per-server
+state in [`internal/session.go`](../internal/session.go).
 
 ## Core screen interface
 
@@ -120,9 +122,10 @@ active session's current screen model.
 5. Forward an otherwise-unhandled message to the current `ScreenModel`.
 
 This is a hybrid routing model. Network results and cross-screen actions commonly
-use registered handlers in [`internal/handlers_msg.go`](../internal/handlers_msg.go).
-Screen-specific actions that are not registered reach the active screen, whose
-`Update` method may call a parent handler directly.
+use registered handlers grouped by domain in `internal/handlers_*.go`;
+[`internal/handlers_msg.go`](../internal/handlers_msg.go) contains the small
+handler registry. Screen-specific actions that are not registered reach the
+active screen, whose `Update` method may call a parent handler directly.
 
 `Model.View` obtains the current `tea.View`, adds the server tab bar when
 appropriate, applies the global foreground/background colors, and enables the
@@ -216,9 +219,10 @@ server's news workflow independently.
 5. Decide whether the screen is global or session-owned. Add its pointer to
    `Model` or `ServerSession`, then update `currentScreen` or
    `currentScreenModel`, resizing, and `isServerScreen` as appropriate.
-6. Route cross-screen messages through `Model.Init` and a handler in
-   `internal/handlers_msg.go`; leave purely screen-local messages with the
-   screen.
+6. Route cross-screen messages through `Model.Init` in
+   [`internal/model_runtime.go`](../internal/model_runtime.go) and a focused
+   `internal/handlers_<domain>.go` module; leave purely screen-local messages
+   with the screen.
 7. Keep I/O in commands and reduce their typed results on the Bubble Tea update
    loop.
 8. Add reducer, key-transition, sizing, view, and malformed-input tests where

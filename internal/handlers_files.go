@@ -1,0 +1,229 @@
+package internal
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/google/uuid"
+	"github.com/jhalter/mobius/hotline"
+)
+
+func (m *Model) handleFilesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	session := m.activeSession()
+	if session == nil {
+		return m, nil
+	}
+	filesMessage := msg.(filesMsg)
+
+	// Create screen if needed
+	if session.filesScreen == nil {
+		session.filesScreen = NewFilesScreen(m)
+	}
+
+	// Update files in screen
+	session.filesScreen.SetFiles(filesMessage.files)
+
+	// Only push if not already in Files screen
+	// This preserves the correct screen to return to when closing Files
+	if m.CurrentScreen() != ScreenFiles {
+		m.PushScreen(ScreenFiles)
+	}
+	return m, nil
+}
+
+func (m *Model) handleFileInfoMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	fileInfoMessage := msg.(fileInfoMsg)
+	// Format file info for display
+	var contentBuilder strings.Builder
+	labelStyle := lipgloss.NewStyle().Bold(true)
+
+	contentBuilder.WriteString(fmt.Sprintf("%s %s\n\n", labelStyle.Render("File:"), fileInfoMessage.fileName))
+
+	if fileInfoMessage.fileTypeString != "" {
+		contentBuilder.WriteString(fmt.Sprintf("%s     %s\n", labelStyle.Render("Type:"), fileInfoMessage.fileTypeString))
+	}
+	if fileInfoMessage.fileCreatorString != "" {
+		contentBuilder.WriteString(fmt.Sprintf("%s  %s\n", labelStyle.Render("Creator:"), fileInfoMessage.fileCreatorString))
+	}
+	if fileInfoMessage.fileTypeString != "" || fileInfoMessage.fileCreatorString != "" {
+		contentBuilder.WriteString("\n")
+	}
+
+	contentBuilder.WriteString(fmt.Sprintf("%s  %s\n", labelStyle.Render("Created:"), fileInfoMessage.createDate.Format("Jan 2, 2006 3:04 PM")))
+	contentBuilder.WriteString(fmt.Sprintf("%s %s\n\n", labelStyle.Render("Modified:"), fileInfoMessage.modifyDate.Format("Jan 2, 2006 3:04 PM")))
+
+	if fileInfoMessage.hasFileSize {
+		sizeKB := float64(fileInfoMessage.fileSize) / 1024.0
+		contentBuilder.WriteString(fmt.Sprintf("%s     %.2f KB (%d bytes)\n\n", labelStyle.Render("Size:"), sizeKB, fileInfoMessage.fileSize))
+	}
+
+	if fileInfoMessage.comment != "" {
+		contentBuilder.WriteString(fmt.Sprintf("%s\n%s\n", labelStyle.Render("Comment:"), fileInfoMessage.comment))
+	}
+
+	// Display modal
+	m.modalScreen = NewModalScreen(ModalTypeGeneric, "File Information", contentBuilder.String(), []string{"Close"}, m)
+	m.PushScreen(ScreenModal)
+
+	return m, m.modalScreen.Init()
+}
+
+func (m *Model) handleServerOpenFilesMsg() {
+	session := m.activeSession()
+	if session == nil {
+		return
+	}
+	// Create fresh files screen
+	session.filesScreen = NewFilesScreen(m)
+	// Request file list (handler will push screen when response arrives)
+	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{})); err != nil {
+		m.logger.Error("Error requesting files", "err", err)
+	}
+}
+
+// FilesScreen message handlers
+
+func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
+	session := m.activeSession()
+	if session == nil {
+		return nil
+	}
+	// Pop back to previous screen
+	m.PopScreen()
+
+	filePath := append([]string(nil), msg.FilePath...)
+	task := &Task{
+		ID:        uuid.New().String(),
+		FileName:  msg.FileName,
+		FilePath:  filePath,
+		Status:    TaskPending,
+		StartTime: time.Now(),
+	}
+	m.taskManager.Add(task)
+
+	t := hotline.NewTransaction(
+		hotline.TranDownloadFile,
+		[2]byte{},
+		hotline.NewField(hotline.FieldFileName, []byte(msg.FileName)),
+	)
+	if len(filePath) > 0 {
+		pathStr := strings.Join(filePath, "/")
+		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(pathStr)))
+	}
+
+	session.pendingDownloads[t.ID] = task.ID
+	sessionID := session.ID
+	client := session.hlClient
+	taskID := task.ID
+	return func() tea.Msg {
+		err := client.Send(t)
+		if err != nil {
+			m.logger.Error("Error sending download transaction", "err", err)
+			err = fmt.Errorf("failed to initiate download: %w", err)
+		}
+		return transferRequestResultMsg{
+			sessionID: sessionID,
+			taskID:    taskID,
+			txID:      t.ID,
+			err:       err,
+		}
+	}
+}
+
+func (m *Model) handleFilesGetInfoMsg(msg FilesGetInfoMsg) {
+	session := m.activeSession()
+	if session == nil {
+		return
+	}
+	// Create transaction with file name
+	t := hotline.NewTransaction(
+		hotline.TranGetFileInfo,
+		[2]byte{},
+		hotline.NewField(hotline.FieldFileName, []byte(msg.FileName)),
+	)
+
+	// Add file path if in subdirectory
+	if len(msg.FilePath) > 0 {
+		pathStr := strings.Join(msg.FilePath, "/")
+		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(pathStr)))
+	}
+
+	if err := session.hlClient.Send(t); err != nil {
+		m.logger.Error("Error sending file info request", "err", err)
+	}
+}
+
+func (m *Model) handleFilesUploadMsg() tea.Cmd {
+	// Create file picker screen
+	m.filePickerScreen = NewFilePickerScreen(m.lastPickerLocation, m)
+	m.PushScreen(ScreenFilePicker)
+	return m.filePickerScreen.Init()
+}
+
+func (m *Model) handleFilesNavigateMsg(msg FilesNavigateMsg) {
+	session := m.activeSession()
+	if session == nil {
+		return
+	}
+	// Update files screen path
+	if session.filesScreen != nil {
+		session.filesScreen.SetFilePath(msg.Path)
+	}
+	// Request new file list for this path
+	f := hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(strings.Join(msg.Path, "/")))
+	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{}, f)); err != nil {
+		m.logger.Error("Error requesting file list", "err", err)
+	}
+}
+
+// FilePickerScreen message handlers
+
+func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) tea.Cmd {
+	session := m.activeSession()
+	if session == nil {
+		m.PopScreen()
+		return func() tea.Msg { return errorMsg{text: "No active server connection"} }
+	}
+
+	// Remember location for next time
+	if m.filePickerScreen != nil {
+		m.lastPickerLocation = m.filePickerScreen.GetLastLocation()
+	}
+	var filePath []string
+	if session.filesScreen != nil {
+		filePath = append([]string(nil), session.filesScreen.GetFilePath()...)
+	}
+	sessionID := session.ID
+	localPath := msg.Path
+	m.PopScreen()
+
+	return func() tea.Msg {
+		fileInfo, err := os.Stat(localPath)
+		if err != nil {
+			return fileUploadPreparedMsg{err: fmt.Errorf("failed to access file: %w", err)}
+		}
+		if fileInfo.IsDir() {
+			return fileUploadPreparedMsg{err: fmt.Errorf("folder uploads not yet supported")}
+		}
+		return fileUploadPreparedMsg{
+			sessionID: sessionID,
+			localPath: localPath,
+			filePath:  filePath,
+			fileName:  filepath.Base(localPath),
+			fileSize:  fileInfo.Size(),
+		}
+	}
+}
+
+func (m *Model) handleFilePickerCancelledMsg() {
+	// Remember location for next time
+	if m.filePickerScreen != nil {
+		m.lastPickerLocation = m.filePickerScreen.GetLastLocation()
+	}
+	m.PopScreen()
+}
