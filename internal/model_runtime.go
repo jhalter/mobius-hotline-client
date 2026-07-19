@@ -118,6 +118,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		wasVisibleAgreementOrigin := m.isAgreementModalForSession(session.ID)
 		wasVisiblePrivateMessageOrigin := m.isShowingPrivateMessageModalForSession(session.ID)
+		wasVisibleSessionModalOrigin := m.isShowingDeferredSessionModalForSession(session.ID)
 
 		// Only show error if client didn't initiate disconnect
 		var cmd tea.Cmd
@@ -133,7 +134,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if sessionIndex >= 0 {
 			m.removeSession(sessionIndex)
 		}
-		if wasVisiblePrivateMessageOrigin {
+		if wasVisiblePrivateMessageOrigin || wasVisibleSessionModalOrigin {
 			m.PopScreen()
 		}
 
@@ -152,7 +153,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if wasVisibleAgreementOrigin && !m.isShowingAgreementModal() {
 			deferredModalCmd = m.showNextDeferredModal()
 		}
-		if wasVisiblePrivateMessageOrigin {
+		if wasVisiblePrivateMessageOrigin || wasVisibleSessionModalOrigin {
 			deferredModalCmd = m.showNextDeferredModal()
 		}
 
@@ -161,7 +162,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.isShowingAgreementModal() {
 			return m, deferredModalCmd
 		}
-		if wasVisibleAgreementOrigin || wasVisiblePrivateMessageOrigin {
+		if wasVisibleAgreementOrigin || wasVisiblePrivateMessageOrigin || wasVisibleSessionModalOrigin {
 			return m, tea.Batch(deferredModalCmd, cmd)
 		}
 

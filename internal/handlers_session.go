@@ -82,6 +82,34 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case serverMsgMsg:
 		return m, m.reducePrivateMessage(session, sessionUpdate)
 
+	case userListMsg:
+		m.reduceUserList(session, sessionUpdate)
+
+	case errorMsg:
+		return m, m.reduceSessionError(session, sessionUpdate)
+
+	case filesMsg:
+		m.reduceFilesMessage(session, sessionUpdate)
+
+	case fileInfoMsg:
+		notice := m.reduceFileInfoMessage(session, sessionUpdate)
+		return m, m.showOrDeferSessionModal(session, notice.modalType, notice.title, notice.content, notice.buttons)
+
+	case messageBoardMsg:
+		m.reduceMessageBoardMessage(session, sessionUpdate)
+
+	case newsCategoriesMsg:
+		m.reduceNewsCategoriesMessage(session, sessionUpdate)
+
+	case newsArticlesMsg:
+		m.reduceNewsArticlesMessage(session, sessionUpdate)
+
+	case newsArticleDataMsg:
+		m.reduceNewsArticleDataMessage(session, sessionUpdate)
+
+	case accountListMsg:
+		m.reduceAccountListMessage(session, sessionUpdate)
+
 	case userChangedMsg:
 		newUser := sessionUpdate.user
 		updated := false
@@ -202,15 +230,17 @@ func (m *Model) handleUserListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	userListMessage := msg.(userListMsg)
-	session.userList = userListMessage.users
+	m.reduceUserList(session, msg.(userListMsg))
+	return m, nil
+}
+
+func (m *Model) reduceUserList(session *ServerSession, msg userListMsg) {
+	session.userList = msg.users
 
 	// Update server screen if it exists
 	if session.serverScreen != nil {
-		session.serverScreen.SetUserList(userListMessage.users)
+		session.serverScreen.SetUserList(msg.users)
 	}
-
-	return m, nil
 }
 
 func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -230,6 +260,24 @@ func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.PopScreen()
 	}
 	return m, m.showOrDeferGlobalModal(ModalTypeError, "⚠️  Error", errorMessage.text, []string{"Close"})
+}
+
+func (m *Model) reduceSessionError(session *ServerSession, errorMessage errorMsg) tea.Cmd {
+	m.logger.Error("Received session error message", "sessionID", session.ID, "text", errorMessage.text)
+	if session != m.activeSession() {
+		return m.showOrDeferSessionModal(session, ModalTypeError, "⚠️  Error", errorMessage.text, []string{"Close"})
+	}
+	if m.soundPlayer != nil {
+		m.soundPlayer.PlayAsync(SoundError)
+	}
+	if m.isAgreementModalForSession(session.ID) {
+		m.modalScreen.setAgreementNotice(errorMessage.text)
+		return nil
+	}
+	if m.CurrentScreen() == ScreenLoading {
+		m.PopScreen()
+	}
+	return m.showOrDeferSessionModal(session, ModalTypeError, "⚠️  Error", errorMessage.text, []string{"Close"})
 }
 
 func (m *Model) handleServerMsgMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

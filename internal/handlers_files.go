@@ -18,7 +18,14 @@ func (m *Model) handleFilesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	filesMessage := msg.(filesMsg)
+	m.reduceFilesMessage(session, msg.(filesMsg))
+	return m, nil
+}
+
+func (m *Model) reduceFilesMessage(session *ServerSession, filesMessage filesMsg) {
+	if session == nil {
+		return
+	}
 
 	// Create screen if needed
 	if session.filesScreen == nil {
@@ -28,16 +35,48 @@ func (m *Model) handleFilesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Update files in screen
 	session.filesScreen.SetFiles(filesMessage.files)
 
-	// Only push if not already in Files screen
-	// This preserves the correct screen to return to when closing Files
-	if m.CurrentScreen() != ScreenFiles {
-		m.PushScreen(ScreenFiles)
+	m.routeSessionResponseScreen(session, ScreenFiles)
+}
+
+// routeSessionResponseScreen makes a transaction result available in its
+// owner's history without allowing a background session (or a global modal)
+// to redirect the root model.
+func (m *Model) routeSessionResponseScreen(session *ServerSession, screen Screen) {
+	if session == nil {
+		return
 	}
-	return m, nil
+	if session == m.activeSession() && isServerScreen(m.CurrentScreen()) {
+		if session.CurrentScreen() != screen {
+			m.PushScreen(screen)
+		}
+		return
+	}
+	if session.CurrentScreen() != screen {
+		session.PushScreen(screen)
+	}
+	if session != m.activeSession() {
+		session.hasUnreadActivity = true
+	}
 }
 
 func (m *Model) handleFileInfoMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	fileInfoMessage := msg.(fileInfoMsg)
+	notice := fileInfoModal(msg.(fileInfoMsg))
+	return m, m.showOrDeferGlobalModal(notice.modalType, notice.title, notice.content, notice.buttons)
+}
+
+// reduceFileInfoMessage prepares a file-information notice for the originating
+// session without presenting a global modal. Session-aware routing can use the
+// returned descriptor to defer the notice until its owner is active.
+func (m *Model) reduceFileInfoMessage(session *ServerSession, msg fileInfoMsg) deferredGlobalModal {
+	if session != nil && session != m.activeSession() {
+		session.hasUnreadActivity = true
+	}
+	return fileInfoModal(msg)
+}
+
+// fileInfoModal is deliberately pure so transaction routing can format a file
+// response without mutating whichever session happens to be active.
+func fileInfoModal(fileInfoMessage fileInfoMsg) deferredGlobalModal {
 	// Format file info for display
 	var contentBuilder strings.Builder
 	labelStyle := lipgloss.NewStyle().Bold(true)
@@ -66,7 +105,12 @@ func (m *Model) handleFileInfoMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		contentBuilder.WriteString(fmt.Sprintf("%s\n%s\n", labelStyle.Render("Comment:"), fileInfoMessage.comment))
 	}
 
-	return m, m.showOrDeferGlobalModal(ModalTypeGeneric, "File Information", contentBuilder.String(), []string{"Close"})
+	return deferredGlobalModal{
+		modalType: ModalTypeGeneric,
+		title:     "File Information",
+		content:   contentBuilder.String(),
+		buttons:   []string{"Close"},
+	}
 }
 
 func (m *Model) handleServerOpenFilesMsg() {

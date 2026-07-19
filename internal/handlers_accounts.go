@@ -12,17 +12,35 @@ func (m *Model) handleAccountListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	accountListMessage := msg.(accountListMsg)
+	m.reduceAccountListMessage(session, msg.(accountListMsg))
+	return m, nil
+}
 
-	// If accounts screen is currently visible (or modal on top), just refresh it
-	if (m.CurrentScreen() == ScreenAccounts || m.CurrentScreen() == ScreenModal) && session.accountsScreen != nil {
-		session.accountsScreen.UpdateAccounts(accountListMessage.accounts)
-		return m, nil
+func (m *Model) reduceAccountListMessage(session *ServerSession, accountListMessage accountListMsg) {
+	if session == nil {
+		return
 	}
 
-	session.accountsScreen = NewAccountsScreen(accountListMessage.accounts, session.userAccess, m)
-	m.PushScreen(ScreenAccounts)
-	return m, nil
+	if session == m.activeSession() {
+		// Refresh the session-owned screen in place even when the root history is
+		// showing a global overlay or only its generic server marker.
+		if session.CurrentScreen() == ScreenAccounts && session.accountsScreen != nil {
+			session.accountsScreen.UpdateAccounts(accountListMessage.accounts)
+			return
+		}
+
+		session.accountsScreen = NewAccountsScreen(accountListMessage.accounts, session.userAccess, m)
+		m.routeSessionResponseScreen(session, ScreenAccounts)
+		return
+	}
+
+	if session.accountsScreen != nil && session.CurrentScreen() == ScreenAccounts {
+		session.accountsScreen.UpdateAccounts(accountListMessage.accounts)
+	} else {
+		session.accountsScreen = NewAccountsScreen(accountListMessage.accounts, session.userAccess, m)
+		m.routeSessionResponseScreen(session, ScreenAccounts)
+	}
+	session.hasUnreadActivity = true
 }
 
 func (m *Model) handleServerOpenAccountsMsg() {

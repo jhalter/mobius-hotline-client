@@ -24,71 +24,75 @@ func TestKeepAliveIsANoOp(t *testing.T) {
 func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 	tests := []struct {
 		name    string
-		handle  func(*Model, *hotline.Transaction) error
+		handle  func(*Model, context.Context, *hotline.Transaction) error
 		wantErr bool
 	}{
-		{name: "files", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleGetFileNameList(context.Background(), nil, tx)
+		{name: "files", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleGetFileNameList(ctx, nil, tx)
 			return err
 		}},
-		{name: "message board", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.TranGetMsgs(context.Background(), nil, tx)
+		{name: "message board", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.TranGetMsgs(ctx, nil, tx)
 			return err
 		}},
-		{name: "users", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleClientGetUserNameList(context.Background(), nil, tx)
+		{name: "users", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleClientGetUserNameList(ctx, nil, tx)
 			return err
 		}},
-		{name: "access", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleClientTranUserAccess(context.Background(), nil, tx)
+		{name: "accounts", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleListUsers(ctx, nil, tx)
 			return err
 		}},
-		{name: "agreement", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleClientTranShowAgreement(context.Background(), nil, tx)
+		{name: "access", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleClientTranUserAccess(ctx, nil, tx)
 			return err
 		}},
-		{name: "login", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleClientTranLogin(context.Background(), nil, tx)
+		{name: "agreement", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleClientTranShowAgreement(ctx, nil, tx)
+			return err
+		}},
+		{name: "login", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleClientTranLogin(ctx, nil, tx)
 			return err
 		}, wantErr: true},
-		{name: "download", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleDownloadFile(context.Background(), nil, tx)
+		{name: "download", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleDownloadFile(ctx, nil, tx)
 			return err
 		}},
-		{name: "upload", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleUploadFile(context.Background(), nil, tx)
+		{name: "upload", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleUploadFile(ctx, nil, tx)
 			return err
 		}},
-		{name: "file info", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleGetFileInfo(context.Background(), nil, tx)
+		{name: "file info", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleGetFileInfo(ctx, nil, tx)
 			return err
 		}},
-		{name: "news categories", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleGetNewsCatNameList(context.Background(), nil, tx)
+		{name: "news categories", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleGetNewsCatNameList(ctx, nil, tx)
 			return err
 		}},
-		{name: "news articles", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleGetNewsArtNameList(context.Background(), nil, tx)
+		{name: "news articles", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleGetNewsArtNameList(ctx, nil, tx)
 			return err
 		}},
-		{name: "news article data", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleGetNewsArtData(context.Background(), nil, tx)
+		{name: "news article data", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleGetNewsArtData(ctx, nil, tx)
 			return err
 		}},
-		{name: "post article", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandlePostNewsArt(context.Background(), nil, tx)
+		{name: "post article", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandlePostNewsArt(ctx, nil, tx)
 			return err
 		}},
-		{name: "new folder", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleNewNewsFldr(context.Background(), nil, tx)
+		{name: "new folder", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleNewNewsFldr(ctx, nil, tx)
 			return err
 		}},
-		{name: "new category", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleNewNewsCat(context.Background(), nil, tx)
+		{name: "new category", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleNewNewsCat(ctx, nil, tx)
 			return err
 		}},
-		{name: "agreed", handle: func(m *Model, tx *hotline.Transaction) error {
-			_, err := m.HandleTranAgreed(context.Background(), nil, tx)
+		{name: "agreed", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleTranAgreed(ctx, nil, tx)
 			return err
 		}},
 	}
@@ -96,8 +100,9 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, collector := newProtocolTestModel(t)
+			ctx := context.WithValue(context.Background(), sessionIDKey, "error-session")
 			tx := transactionError("server rejected request")
-			err := tt.handle(m, tx)
+			err := tt.handle(m, ctx, tx)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("handler error = %v, want error %v", err, tt.wantErr)
 			}
@@ -105,8 +110,9 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 			if len(messages) != 1 {
 				t.Fatalf("handler emitted %d messages, want one error", len(messages))
 			}
-			if got, ok := messages[0].(errorMsg); !ok || got.text != "server rejected request" {
-				t.Fatalf("handler emitted %#v, want server error", messages[0])
+			got, ok := onlyScopedMessage(t, messages, "error-session").(errorMsg)
+			if !ok || got.text != "server rejected request" {
+				t.Fatalf("handler emitted %#v, want scoped server error", messages[0])
 			}
 		})
 	}
@@ -114,21 +120,26 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 
 func TestFileListHandlerParsesValidAndSkipsUnrelatedRecords(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
+	ctx := context.WithValue(context.Background(), sessionIDKey, "file-list-origin")
 	data := make([]byte, 20+len("readme.txt"))
 	copy(data[0:4], "TEXT")
 	copy(data[4:8], "ttxt")
 	binary.BigEndian.PutUint32(data[8:12], 8192)
 	binary.BigEndian.PutUint16(data[18:20], uint16(len("readme.txt")))
 	copy(data[20:], "readme.txt")
+	unrelated := append([]byte(nil), data...)
+	copy(unrelated[20:], "bogus.dat")
 	tx := &hotline.Transaction{Fields: []hotline.Field{
-		hotline.NewField(hotline.FieldData, []byte("ignored")),
+		// This payload is deliberately long enough and shaped like a valid file
+		// record. Its field type alone must keep it out of the parsed list.
+		hotline.NewField(hotline.FieldData, unrelated),
 		hotline.NewField(hotline.FieldFileNameWithInfo, data),
 	}}
 
-	if _, err := m.HandleGetFileNameList(context.Background(), nil, tx); err != nil {
+	if _, err := m.HandleGetFileNameList(ctx, nil, tx); err != nil {
 		t.Fatalf("HandleGetFileNameList() error = %v", err)
 	}
-	got := onlyMessage(t, collector.all()).(filesMsg)
+	got := onlyScopedMessage(t, collector.all(), "file-list-origin").(filesMsg)
 	if len(got.files) != 1 || string(got.files[0].Name) != "readme.txt" || got.files[0].Type != ([4]byte{'T', 'E', 'X', 'T'}) || binary.BigEndian.Uint32(got.files[0].FileSize[:]) != 8192 {
 		t.Fatalf("files = %#v", got.files)
 	}
@@ -183,6 +194,7 @@ func TestNotificationHandlersAcceptMissingAndTruncatedFields(t *testing.T) {
 func TestFileInfoAndNewsArticleHandlersAcceptShortOptionalFields(t *testing.T) {
 	t.Run("file info", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "short-file-origin")
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldFileName, []byte("short")),
 			hotline.NewField(hotline.FieldFileType, []byte{'T', 'E', 'X'}),
@@ -191,10 +203,10 @@ func TestFileInfoAndNewsArticleHandlersAcceptShortOptionalFields(t *testing.T) {
 			hotline.NewField(hotline.FieldFileComment, nil),
 			hotline.NewField(hotline.FieldFileSize, make([]byte, 3)),
 		}}
-		if _, err := m.HandleGetFileInfo(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleGetFileInfo(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleGetFileInfo() error = %v", err)
 		}
-		got := onlyMessage(t, collector.all()).(fileInfoMsg)
+		got := onlyScopedMessage(t, collector.all(), "short-file-origin").(fileInfoMsg)
 		if got.fileName != "short" || got.fileType != ([4]byte{}) || got.createDate != ([8]byte{}) || got.modifyDate != ([8]byte{}) || got.comment != "" || got.hasFileSize {
 			t.Fatalf("short file info = %#v", got)
 		}
@@ -202,14 +214,15 @@ func TestFileInfoAndNewsArticleHandlersAcceptShortOptionalFields(t *testing.T) {
 
 	t.Run("article date", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "short-article-origin")
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldNewsArtTitle, []byte("Title")),
 			hotline.NewField(hotline.FieldNewsArtDate, make([]byte, 7)),
 		}}
-		if _, err := m.HandleGetNewsArtData(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleGetNewsArtData(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleGetNewsArtData() error = %v", err)
 		}
-		if got := onlyMessage(t, collector.all()).(newsArticleDataMsg).article; got.Title != "Title" || got.Date != ([8]byte{}) {
+		if got := onlyScopedMessage(t, collector.all(), "short-article-origin").(newsArticleDataMsg).article; got.Title != "Title" || got.Date != ([8]byte{}) {
 			t.Fatalf("article = %#v", got)
 		}
 	})
@@ -230,13 +243,14 @@ func TestNewsCategoryHandlerSkipsMalformedRecords(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, collector := newProtocolTestModel(t)
+			ctx := context.WithValue(context.Background(), sessionIDKey, "malformed-category-origin")
 			tx := &hotline.Transaction{Fields: []hotline.Field{
 				hotline.NewField(hotline.FieldNewsCatListData15, tt.data),
 			}}
-			if _, err := m.HandleGetNewsCatNameList(context.Background(), nil, tx); err != nil {
+			if _, err := m.HandleGetNewsCatNameList(ctx, nil, tx); err != nil {
 				t.Fatalf("HandleGetNewsCatNameList() error = %v", err)
 			}
-			if got := onlyMessage(t, collector.all()).(newsCategoriesMsg); len(got.categories) != 0 {
+			if got := onlyScopedMessage(t, collector.all(), "malformed-category-origin").(newsCategoriesMsg); len(got.categories) != 0 {
 				t.Fatalf("malformed record produced categories: %#v", got.categories)
 			}
 		})
@@ -269,16 +283,17 @@ func TestNewsArticleListStopsCleanlyAtEveryTruncatedRecordBoundary(t *testing.T)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, collector := newProtocolTestModel(t)
+			ctx := context.WithValue(context.Background(), sessionIDKey, "truncated-article-origin")
 			payload := make([]byte, 10)
 			binary.BigEndian.PutUint32(payload[4:8], 1)
 			payload = append(payload, tt.record...)
 			tx := &hotline.Transaction{Fields: []hotline.Field{
 				hotline.NewField(hotline.FieldNewsArtListData, payload),
 			}}
-			if _, err := m.HandleGetNewsArtNameList(context.Background(), nil, tx); err != nil {
+			if _, err := m.HandleGetNewsArtNameList(ctx, nil, tx); err != nil {
 				t.Fatalf("HandleGetNewsArtNameList() error = %v", err)
 			}
-			if got := onlyMessage(t, collector.all()).(newsArticlesMsg); len(got.articles) != 0 {
+			if got := onlyScopedMessage(t, collector.all(), "truncated-article-origin").(newsArticlesMsg); len(got.articles) != 0 {
 				t.Fatalf("truncated record produced articles: %#v", got.articles)
 			}
 		})

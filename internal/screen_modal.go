@@ -21,7 +21,8 @@ const (
 
 // Messages sent from ModalScreen to parent
 type ModalCancelledMsg struct {
-	SessionID string
+	SessionID  string
+	ModalToken uint64
 }
 
 type ModalButtonClickedMsg struct {
@@ -30,6 +31,7 @@ type ModalButtonClickedMsg struct {
 	Type           ModalType // Modal type for proper handling
 	SessionID      string    // Originating session for session-bound modals
 	AgreementToken uint64    // Identity of the agreement that produced this action
+	ModalToken     uint64    // Identity of the modal presentation that produced this action
 }
 
 // ModalScreen encapsulates the modal dialog component
@@ -47,6 +49,7 @@ type ModalScreen struct {
 	buttons        []string
 	sessionID      string
 	agreementToken uint64
+	modalToken     uint64
 	errorText      string
 }
 
@@ -56,13 +59,15 @@ func NewModalScreen(modalType ModalType, title, content string, buttons []string
 		buttons = []string{"OK"}
 	}
 
+	m.nextModalToken++
 	s := &ModalScreen{
-		modalType: modalType,
-		title:     title,
-		content:   content,
-		buttons:   buttons,
-		width:     m.width,
-		height:    m.height,
+		modalType:  modalType,
+		title:      title,
+		content:    content,
+		buttons:    buttons,
+		width:      m.width,
+		height:     m.height,
+		modalToken: m.nextModalToken,
 	}
 
 	s.initForm()
@@ -155,7 +160,8 @@ func (s *ModalScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		sessionID := s.sessionID
-		return s, func() tea.Msg { return ModalCancelledMsg{SessionID: sessionID} }
+		modalToken := s.modalToken
+		return s, func() tea.Msg { return ModalCancelledMsg{SessionID: sessionID, ModalToken: modalToken} }
 	}
 
 	// Pass to form component
@@ -195,6 +201,7 @@ func (s *ModalScreen) handleFormComplete() tea.Cmd {
 			Type:           s.modalType,
 			SessionID:      s.sessionID,
 			AgreementToken: s.agreementToken,
+			ModalToken:     s.modalToken,
 		}
 	}
 }

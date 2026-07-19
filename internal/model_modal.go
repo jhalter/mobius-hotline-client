@@ -12,6 +12,7 @@ type deferredGlobalModal struct {
 	title     string
 	content   string
 	buttons   []string
+	sessionID string
 }
 
 func (m *Model) showOrDeferGlobalModal(modalType ModalType, title, content string, buttons []string) tea.Cmd {
@@ -30,6 +31,9 @@ func (m *Model) showOrDeferGlobalModal(modalType ModalType, title, content strin
 
 func (m *Model) showDeferredGlobalModal(notice deferredGlobalModal) tea.Cmd {
 	m.modalScreen = NewModalScreen(notice.modalType, notice.title, notice.content, notice.buttons, m)
+	if notice.sessionID != "" {
+		m.modalScreen.bindSession(notice.sessionID)
+	}
 	m.PushScreen(ScreenModal)
 	return m.modalScreen.Init()
 }
@@ -41,6 +45,48 @@ func (m *Model) showNextDeferredGlobalModal() tea.Cmd {
 	notice := m.deferredModals[0]
 	m.deferredModals = m.deferredModals[1:]
 	return m.showDeferredGlobalModal(notice)
+}
+
+func (m *Model) showOrDeferSessionModal(session *ServerSession, modalType ModalType, title, content string, buttons []string) tea.Cmd {
+	if session == nil {
+		return nil
+	}
+	notice := deferredGlobalModal{
+		modalType: modalType,
+		title:     title,
+		content:   content,
+		buttons:   append([]string(nil), buttons...),
+		sessionID: session.ID,
+	}
+	if session != m.activeSession() || m.CurrentScreen() == ScreenModal {
+		session.deferredModals = append(session.deferredModals, notice)
+		if session != m.activeSession() {
+			session.hasUnreadActivity = true
+		}
+		return nil
+	}
+	return m.showDeferredGlobalModal(notice)
+}
+
+func (m *Model) showNextDeferredSessionModal() tea.Cmd {
+	if m.CurrentScreen() == ScreenModal {
+		return nil
+	}
+	session := m.activeSession()
+	if session == nil || len(session.deferredModals) == 0 {
+		return nil
+	}
+	notice := session.deferredModals[0]
+	session.deferredModals = session.deferredModals[1:]
+	return m.showDeferredGlobalModal(notice)
+}
+
+func (m *Model) isShowingDeferredSessionModalForSession(sessionID string) bool {
+	return m.CurrentScreen() == ScreenModal &&
+		m.modalScreen != nil &&
+		m.modalScreen.sessionID == sessionID &&
+		m.modalScreen.modalType != ModalTypeAgreement &&
+		m.modalScreen.modalType != ModalTypePrivateMessage
 }
 
 // updatePrivateMessageModal creates or updates the modal for the current PM stack
@@ -113,6 +159,10 @@ func (m *Model) showNextDeferredModal() tea.Cmd {
 	if m.CurrentScreen() == ScreenModal {
 		return cmd
 	}
+	cmd = m.showNextDeferredSessionModal()
+	if m.CurrentScreen() == ScreenModal {
+		return cmd
+	}
 	return m.showPendingPrivateMessageForActiveSession()
 }
 
@@ -129,17 +179,25 @@ func (m *Model) handleModalButtonClickedMsgHandler(msg tea.Msg) (tea.Model, tea.
 // handleModalCancelledMsg handles when the modal is cancelled (ESC pressed)
 func (m *Model) handleModalCancelledMsg() tea.Cmd {
 	sessionID := ""
+	modalToken := uint64(0)
 	if m.modalScreen != nil {
 		sessionID = m.modalScreen.sessionID
+		modalToken = m.modalScreen.modalToken
 	}
-	return m.handleModalCancelledMsgForSession(ModalCancelledMsg{SessionID: sessionID})
+	return m.handleModalCancelledMsgForSession(ModalCancelledMsg{SessionID: sessionID, ModalToken: modalToken})
 }
 
 func (m *Model) handleModalCancelledMsgForSession(msg ModalCancelledMsg) tea.Cmd {
+	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || msg.ModalToken != m.modalScreen.modalToken {
+		return nil
+	}
 	// Agreements are not dismissible without an explicit decision. Keeping the
 	// modal open also prevents a pending agreement from becoming hidden with no
 	// event available to present it again.
 	if m.isShowingAgreementModal() {
+		return nil
+	}
+	if msg.SessionID != m.modalScreen.sessionID {
 		return nil
 	}
 
@@ -176,6 +234,15 @@ func (m *Model) handleLoadingCancelledMsgHandler(msg tea.Msg) (tea.Model, tea.Cm
 
 // handleModalButtonClickedMsg handles modal button clicks
 func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
+	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || msg.ModalToken != m.modalScreen.modalToken {
+		return nil
+	}
+	if msg.Type != m.modalScreen.modalType {
+		return nil
+	}
+	if msg.SessionID != m.modalScreen.sessionID {
+		return nil
+	}
 	session := m.activeSession()
 
 	// Handle different modal types

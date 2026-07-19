@@ -74,11 +74,19 @@ func TestTransactionErrorsAreEmittedUnlessIgnored(t *testing.T) {
 				},
 			}
 
-			if !m.checkTransactionError(tx) {
+			ctx := context.WithValue(context.Background(), sessionIDKey, "error-origin")
+			if !m.checkTransactionError(ctx, tx) {
 				t.Fatal("checkTransactionError() = false, want true")
 			}
-			if got := len(collector.all()); got != tt.wantCount {
+			messages := collector.all()
+			if got := len(messages); got != tt.wantCount {
 				t.Fatalf("emitted %d messages, want %d", got, tt.wantCount)
+			}
+			if tt.wantCount == 1 {
+				got, ok := onlyScopedMessage(t, messages, "error-origin").(errorMsg)
+				if !ok || got.text != tt.message {
+					t.Fatalf("scoped error = %#v, want %q", got, tt.message)
+				}
 			}
 		})
 	}
@@ -163,13 +171,14 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 
 	t.Run("message board", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "message-board-session")
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldData, []byte("one\rtwo")),
 		}}
-		if _, err := m.TranGetMsgs(context.Background(), nil, tx); err != nil {
+		if _, err := m.TranGetMsgs(ctx, nil, tx); err != nil {
 			t.Fatalf("TranGetMsgs() error = %v", err)
 		}
-		if got := onlyMessage(t, collector.all()).(messageBoardMsg).text; got != "one\ntwo" {
+		if got := onlyScopedMessage(t, collector.all(), "message-board-session").(messageBoardMsg).text; got != "one\ntwo" {
 			t.Fatalf("message board text = %q, want one\\ntwo", got)
 		}
 	})
@@ -240,6 +249,7 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 
 	t.Run("file info", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "file-info-session")
 		size := make([]byte, 4)
 		binary.BigEndian.PutUint32(size, 4096)
 		tx := &hotline.Transaction{Fields: []hotline.Field{
@@ -252,10 +262,10 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 			hotline.NewField(hotline.FieldFileComment, []byte("notes")),
 			hotline.NewField(hotline.FieldFileSize, size),
 		}}
-		if _, err := m.HandleGetFileInfo(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleGetFileInfo(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleGetFileInfo() error = %v", err)
 		}
-		got := onlyMessage(t, collector.all()).(fileInfoMsg)
+		got := onlyScopedMessage(t, collector.all(), "file-info-session").(fileInfoMsg)
 		if got.fileName != "readme.txt" || got.fileTypeString != "TEXT" || got.fileCreatorString != "ttxt" || got.fileType != ([4]byte{'T', 'E', 'X', 'T'}) || got.comment != "notes" || !got.hasFileSize || got.fileSize != 4096 {
 			t.Fatalf("fileInfoMsg = %#v", got)
 		}
@@ -263,6 +273,7 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 
 	t.Run("news article", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "article-session")
 		date := []byte{0, 1, 2, 3, 4, 5, 6, 7}
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldNewsArtTitle, []byte("Title")),
@@ -270,10 +281,10 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 			hotline.NewField(hotline.FieldNewsArtData, []byte("one\rtwo")),
 			hotline.NewField(hotline.FieldNewsArtDate, date),
 		}}
-		if _, err := m.HandleGetNewsArtData(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleGetNewsArtData(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleGetNewsArtData() error = %v", err)
 		}
-		got := onlyMessage(t, collector.all()).(newsArticleDataMsg).article
+		got := onlyScopedMessage(t, collector.all(), "article-session").(newsArticleDataMsg).article
 		if got.Title != "Title" || got.Poster != "Alice" || got.Data != "one\ntwo" || got.Date != ([8]byte{0, 1, 2, 3, 4, 5, 6, 7}) {
 			t.Fatalf("article = %#v", got)
 		}
@@ -298,13 +309,14 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 func TestNewsListHandlersEmitValidEmptyLists(t *testing.T) {
 	t.Run("articles", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "article-list-session")
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldNewsArtListData, []byte{0, 0, 0, 1, 0, 0, 0, 0, 0, 0}),
 		}}
-		if _, err := m.HandleGetNewsArtNameList(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleGetNewsArtNameList(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleGetNewsArtNameList() error = %v", err)
 		}
-		got := onlyMessage(t, collector.all()).(newsArticlesMsg)
+		got := onlyScopedMessage(t, collector.all(), "article-list-session").(newsArticlesMsg)
 		if len(got.articles) != 0 {
 			t.Fatalf("articles = %#v, want empty", got.articles)
 		}
@@ -312,15 +324,16 @@ func TestNewsListHandlersEmitValidEmptyLists(t *testing.T) {
 
 	t.Run("bundle", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "bundle-list-session")
 		data := []byte{hotline.NewsBundle[0], hotline.NewsBundle[1], 0, 0, 7}
 		data = append(data, []byte("General")...)
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldNewsCatListData15, data),
 		}}
-		if _, err := m.HandleGetNewsCatNameList(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleGetNewsCatNameList(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleGetNewsCatNameList() error = %v", err)
 		}
-		got := onlyMessage(t, collector.all()).(newsCategoriesMsg)
+		got := onlyScopedMessage(t, collector.all(), "bundle-list-session").(newsCategoriesMsg)
 		if len(got.categories) != 1 || got.categories[0].name != "General" || !got.categories[0].isBundle {
 			t.Fatalf("categories = %#v", got.categories)
 		}
@@ -329,6 +342,7 @@ func TestNewsListHandlersEmitValidEmptyLists(t *testing.T) {
 
 func TestNewsArticleListParsesThreadMetadata(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
+	ctx := context.WithValue(context.Background(), sessionIDKey, "thread-list-session")
 	header := []byte{0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
 	record := make([]byte, 0, 40)
 	id := make([]byte, 4)
@@ -348,10 +362,10 @@ func TestNewsArticleListParsesThreadMetadata(t *testing.T) {
 	tx := &hotline.Transaction{Fields: []hotline.Field{
 		hotline.NewField(hotline.FieldNewsArtListData, append(header, record...)),
 	}}
-	if _, err := m.HandleGetNewsArtNameList(context.Background(), nil, tx); err != nil {
+	if _, err := m.HandleGetNewsArtNameList(ctx, nil, tx); err != nil {
 		t.Fatalf("HandleGetNewsArtNameList() error = %v", err)
 	}
-	got := onlyMessage(t, collector.all()).(newsArticlesMsg)
+	got := onlyScopedMessage(t, collector.all(), "thread-list-session").(newsArticlesMsg)
 	if len(got.articles) != 1 {
 		t.Fatalf("articles = %#v, want one", got.articles)
 	}
@@ -394,6 +408,7 @@ func TestLoginAndAgreementCallbacksEmitScopedStateAndRefreshUsers(t *testing.T) 
 
 func TestNewsCategoryParserHandlesCategoryRecords(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
+	ctx := context.WithValue(context.Background(), sessionIDKey, "category-list-session")
 	data := []byte{hotline.NewsCategory[0], hotline.NewsCategory[1], 0, 0}
 	data = append(data, make([]byte, 24)...)
 	data = append(data, byte(len("General")))
@@ -402,10 +417,10 @@ func TestNewsCategoryParserHandlesCategoryRecords(t *testing.T) {
 		hotline.NewField(hotline.FieldNewsCatListData15, data),
 	}}
 
-	if _, err := m.HandleGetNewsCatNameList(context.Background(), nil, tx); err != nil {
+	if _, err := m.HandleGetNewsCatNameList(ctx, nil, tx); err != nil {
 		t.Fatalf("HandleGetNewsCatNameList() error = %v", err)
 	}
-	got := onlyMessage(t, collector.all()).(newsCategoriesMsg)
+	got := onlyScopedMessage(t, collector.all(), "category-list-session").(newsCategoriesMsg)
 	if len(got.categories) != 1 || got.categories[0].name != "General" || got.categories[0].isBundle {
 		t.Fatalf("categories = %#v", got.categories)
 	}
@@ -437,6 +452,7 @@ func TestHandleUploadFileEmitsParsedReply(t *testing.T) {
 
 func TestHandleListUsersParsesAccountFields(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
+	ctx := context.WithValue(context.Background(), sessionIDKey, "account-list-session")
 	login := hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte("guest")))
 	name := hotline.NewField(hotline.FieldUserName, []byte("Guest User"))
 	access := hotline.NewField(hotline.FieldUserAccess, []byte{1, 2, 3, 4, 5, 6, 7, 8})
@@ -453,10 +469,10 @@ func TestHandleListUsersParsesAccountFields(t *testing.T) {
 		hotline.NewField(hotline.FieldData, payload),
 	}}
 
-	if _, err := m.HandleListUsers(context.Background(), nil, tx); err != nil {
+	if _, err := m.HandleListUsers(ctx, nil, tx); err != nil {
 		t.Fatalf("HandleListUsers() error = %v", err)
 	}
-	got := onlyMessage(t, collector.all()).(accountListMsg)
+	got := onlyScopedMessage(t, collector.all(), "account-list-session").(accountListMsg)
 	if len(got.accounts) != 1 {
 		t.Fatalf("accounts = %#v, want one", got.accounts)
 	}
@@ -492,11 +508,12 @@ func TestUserListParserEmitsValidRecords(t *testing.T) {
 		hotline.NewField(hotline.FieldUsernameWithInfo, data),
 	}}
 
-	if _, err := m.HandleClientGetUserNameList(context.Background(), nil, tx); err != nil {
+	ctx := context.WithValue(context.Background(), sessionIDKey, "user-list-session")
+	if _, err := m.HandleClientGetUserNameList(ctx, nil, tx); err != nil {
 		t.Fatalf("HandleClientGetUserNameList() error = %v", err)
 	}
 	messages := collector.all()
-	got, ok := onlyMessage(t, messages).(userListMsg)
+	got, ok := onlyScopedMessage(t, messages, "user-list-session").(userListMsg)
 	if !ok {
 		t.Fatalf("emitted %T, want userListMsg", messages[0])
 	}
@@ -515,13 +532,14 @@ func TestFileListParserSkipsTruncatedNames(t *testing.T) {
 	tx := &hotline.Transaction{Fields: []hotline.Field{
 		hotline.NewField(hotline.FieldFileNameWithInfo, data),
 	}}
-	if _, err := m.HandleGetFileNameList(context.Background(), nil, tx); err != nil {
+	ctx := context.WithValue(context.Background(), sessionIDKey, "file-list-session")
+	if _, err := m.HandleGetFileNameList(ctx, nil, tx); err != nil {
 		t.Fatalf("HandleGetFileNameList() error = %v", err)
 	}
 
-	got, ok := onlyMessage(t, collector.all()).(filesMsg)
+	got, ok := onlyScopedMessage(t, collector.all(), "file-list-session").(filesMsg)
 	if !ok {
-		t.Fatalf("emitted %T, want filesMsg", onlyMessage(t, collector.all()))
+		t.Fatalf("emitted %T, want filesMsg", onlyScopedMessage(t, collector.all(), "file-list-session"))
 	}
 	if len(got.files) != 0 {
 		t.Fatalf("parsed %d malformed file records, want 0", len(got.files))
@@ -614,6 +632,19 @@ func onlyMessage(t *testing.T, messages []tea.Msg) tea.Msg {
 		t.Fatalf("got %d messages, want 1", len(messages))
 	}
 	return messages[0]
+}
+
+func onlyScopedMessage(t *testing.T, messages []tea.Msg, wantSessionID string) tea.Msg {
+	t.Helper()
+	message := onlyMessage(t, messages)
+	scoped, ok := message.(SessionMsg)
+	if !ok {
+		t.Fatalf("emitted %T, want SessionMsg", message)
+	}
+	if scoped.SessionID != wantSessionID {
+		t.Fatalf("SessionID = %q, want %q", scoped.SessionID, wantSessionID)
+	}
+	return scoped.Msg
 }
 
 func newProtocolTestModel(t *testing.T) (*Model, *messageCollector) {

@@ -184,7 +184,7 @@ func TestErrorWhileAgreementVisibleStaysInlineAndActionable(t *testing.T) {
 			!strings.Contains(m.modalScreen.errorText, "agreement rejected") || countScreen(m.screenHistory, ScreenModal) != 1 {
 			t.Fatalf("error replaced agreement: cmd=%v modal=%#v history=%v", errorCmd != nil, m.modalScreen, m.screenHistory)
 		}
-		_, cancelCmd := m.Update(ModalCancelledMsg{})
+		_, cancelCmd := m.Update(modalCancelMessage(m, m.modalScreen.sessionID))
 		if cancelCmd != nil || m.modalScreen != modal || countScreen(m.screenHistory, ScreenModal) != 1 {
 			t.Fatalf("escape closed inline error agreement: cmd=%v modal=%#v history=%v", cancelCmd != nil, m.modalScreen, m.screenHistory)
 		}
@@ -252,7 +252,7 @@ func TestConcurrentAgreementFailureRetryAndDeclineAdvanceQueue(t *testing.T) {
 	sessionA.hlClient.Connection = failingTransactionConn{}
 	visibleModal := m.modalScreen
 
-	_, sendCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Agree", SessionID: sessionA.ID})
+	_, sendCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", sessionA.ID))
 	if sendCmd == nil {
 		t.Fatal("initial agreement send returned no command")
 	}
@@ -267,7 +267,7 @@ func TestConcurrentAgreementFailureRetryAndDeclineAdvanceQueue(t *testing.T) {
 	}
 
 	retryConn := attachRecordingClient(m, sessionA)
-	_, retryCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Agree", SessionID: sessionA.ID})
+	_, retryCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", sessionA.ID))
 	if retryCmd == nil {
 		t.Fatal("agreement retry returned no command")
 	}
@@ -280,13 +280,13 @@ func TestConcurrentAgreementFailureRetryAndDeclineAdvanceQueue(t *testing.T) {
 		t.Fatalf("retry advanced agreement prematurely: modal=%#v history=%v", m.modalScreen, m.screenHistory)
 	}
 
-	_, advanceCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Disagree", SessionID: sessionA.ID})
+	_, advanceCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Disagree", sessionA.ID))
 	if advanceCmd == nil || len(m.sessions) != 1 || m.sessions[0] != sessionB || !m.isAgreementModalForSession(sessionB.ID) ||
 		m.modalScreen.content != "Terms B" || countScreen(m.screenHistory, ScreenModal) != 1 {
 		t.Fatalf("decline did not advance singleton modal: cmd=%v sessions=%v modal=%#v history=%v", advanceCmd != nil, m.sessions, m.modalScreen, m.screenHistory)
 	}
 
-	_, finalCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Disagree", SessionID: sessionB.ID})
+	_, finalCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Disagree", sessionB.ID))
 	if finalCmd != nil || len(m.sessions) != 0 || m.CurrentScreen() != ScreenHome || countScreen(m.screenHistory, ScreenModal) != 0 {
 		t.Fatalf("final decline: cmd=%v sessions=%v screen=%v history=%v", finalCmd != nil, m.sessions, m.CurrentScreen(), m.screenHistory)
 	}
@@ -318,7 +318,7 @@ func TestPendingAgreementWaitsForExistingModalToClose(t *testing.T) {
 		t.Fatalf("agreement replaced existing modal: cmd=%v modal=%#v history=%v", agreementCmd != nil, m.modalScreen, m.screenHistory)
 	}
 
-	_, closeCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeGeneric, ButtonClicked: "OK"})
+	_, closeCmd := m.Update(modalButtonMessage(m, ModalTypeGeneric, "OK", ""))
 	if closeCmd == nil || !m.isAgreementModalForSession(session.ID) || countScreen(m.screenHistory, ScreenModal) != 1 {
 		t.Fatalf("closing modal did not present agreement: cmd=%v modal=%#v history=%v", closeCmd != nil, m.modalScreen, m.screenHistory)
 	}

@@ -19,11 +19,17 @@ func (m *Model) handleMessageBoardMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	messageBoardMessage := msg.(messageBoardMsg)
+	m.reduceMessageBoardMessage(session, msg.(messageBoardMsg))
+	return m, nil
+}
+
+func (m *Model) reduceMessageBoardMessage(session *ServerSession, messageBoardMessage messageBoardMsg) {
+	if session == nil {
+		return
+	}
 	session.messageBoardScreen = NewMessageBoardScreen(messageBoardMessage.text, m)
 	session.messageBoardScreen.SetUserAccess(session.userAccess)
-	m.PushScreen(ScreenMessageBoard)
-	return m, nil
+	m.routeSessionResponseScreen(session, ScreenMessageBoard)
 }
 
 func (m *Model) handleNewsCategoriesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -31,15 +37,19 @@ func (m *Model) handleNewsCategoriesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	newsCategoriesMessage := msg.(newsCategoriesMsg)
+	m.reduceNewsCategoriesMessage(session, msg.(newsCategoriesMsg))
+	return m, nil
+}
+
+func (m *Model) reduceNewsCategoriesMessage(session *ServerSession, newsCategoriesMessage newsCategoriesMsg) {
+	if session == nil {
+		return
+	}
 	if session.newsScreen == nil {
 		session.newsScreen = NewNewsScreen(m)
 	}
 	session.newsScreen.SetCategories(newsCategoriesMessage.categories)
-	if m.CurrentScreen() != ScreenNews {
-		m.PushScreen(ScreenNews)
-	}
-	return m, nil
+	m.routeSessionResponseScreen(session, ScreenNews)
 }
 
 func (m *Model) handleNewsArticlesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -47,15 +57,19 @@ func (m *Model) handleNewsArticlesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	newsArticlesMessage := msg.(newsArticlesMsg)
+	m.reduceNewsArticlesMessage(session, msg.(newsArticlesMsg))
+	return m, nil
+}
+
+func (m *Model) reduceNewsArticlesMessage(session *ServerSession, newsArticlesMessage newsArticlesMsg) {
+	if session == nil {
+		return
+	}
 	if session.newsScreen == nil {
 		session.newsScreen = NewNewsScreen(m)
 	}
 	session.newsScreen.SetArticles(newsArticlesMessage.articles)
-	if m.CurrentScreen() != ScreenNews {
-		m.PushScreen(ScreenNews)
-	}
-	return m, nil
+	m.routeSessionResponseScreen(session, ScreenNews)
 }
 
 func (m *Model) handleNewsArticleDataMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -63,7 +77,14 @@ func (m *Model) handleNewsArticleDataMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	newsArticleData := msg.(newsArticleDataMsg)
+	m.reduceNewsArticleDataMessage(session, msg.(newsArticleDataMsg))
+	return m, nil
+}
+
+func (m *Model) reduceNewsArticleDataMessage(session *ServerSession, newsArticleData newsArticleDataMsg) {
+	if session == nil {
+		return
+	}
 	if session.newsScreen != nil {
 		// Get pending article ID and path from news screen
 		articleID := session.newsScreen.GetPendingArticleID()
@@ -81,9 +102,8 @@ func (m *Model) handleNewsArticleDataMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m,
 		)
 		session.newsArticleViewScreen.SetUserAccess(session.userAccess)
-		m.PushScreen(ScreenNewsArticleView)
+		m.routeSessionResponseScreen(session, ScreenNewsArticleView)
 	}
-	return m, nil
 }
 
 func (m *Model) handleNewsNavigateToCategoryMsg(msg NewsNavigateToCategoryMsg) {

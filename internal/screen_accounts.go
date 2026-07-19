@@ -300,7 +300,7 @@ func (s *AccountsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) 
 
 // HandleListUsers handles the transaction response for listing user accounts
 func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -354,7 +354,10 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 		accounts = append(accounts, acct)
 	}
 
-	m.send(accountListMsg{accounts: accounts})
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       accountListMsg{accounts: accounts},
+	})
 	return res, err
 }
 

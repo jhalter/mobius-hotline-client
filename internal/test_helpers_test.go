@@ -164,6 +164,27 @@ type recordingBell struct {
 	count int
 }
 
+func modalButtonMessage(m *Model, modalType ModalType, button, sessionID string) ModalButtonClickedMsg {
+	msg := ModalButtonClickedMsg{
+		Type:          modalType,
+		ButtonClicked: button,
+		SessionID:     sessionID,
+	}
+	if m.modalScreen != nil {
+		msg.ModalToken = m.modalScreen.modalToken
+		msg.AgreementToken = m.modalScreen.agreementToken
+	}
+	return msg
+}
+
+func modalCancelMessage(m *Model, sessionID string) ModalCancelledMsg {
+	msg := ModalCancelledMsg{SessionID: sessionID}
+	if m.modalScreen != nil {
+		msg.ModalToken = m.modalScreen.modalToken
+	}
+	return msg
+}
+
 func (r *recordingBell) ring() {
 	r.mu.Lock()
 	defer r.mu.Unlock()

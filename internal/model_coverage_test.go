@@ -149,7 +149,7 @@ func TestModelRegisteredModalAndLoadingHandlers(t *testing.T) {
 		m := newTestModel(t)
 		m.modalScreen = NewModalScreen(ModalTypeGeneric, "Notice", "", nil, m)
 		m.PushScreen(ScreenModal)
-		_, cmd := m.Update(ModalCancelledMsg{})
+		_, cmd := m.Update(modalCancelMessage(m, m.modalScreen.sessionID))
 		if cmd != nil || m.CurrentScreen() != ScreenHome {
 			t.Fatalf("modal cancellation = cmd %v, screen %v", cmd != nil, m.CurrentScreen())
 		}
@@ -159,7 +159,7 @@ func TestModelRegisteredModalAndLoadingHandlers(t *testing.T) {
 		m := newTestModel(t)
 		m.modalScreen = NewModalScreen(ModalTypeGeneric, "Notice", "", nil, m)
 		m.PushScreen(ScreenModal)
-		_, cmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeGeneric, ButtonClicked: "OK"})
+		_, cmd := m.Update(modalButtonMessage(m, ModalTypeGeneric, "OK", ""))
 		if cmd != nil || m.CurrentScreen() != ScreenHome {
 			t.Fatalf("modal button = cmd %v, screen %v", cmd != nil, m.CurrentScreen())
 		}
@@ -181,7 +181,7 @@ func TestModalActionsWithoutSessionsCloseSafely(t *testing.T) {
 			m := newTestModel(t)
 			m.modalScreen = NewModalScreen(modalType, "Modal", "", nil, m)
 			m.PushScreen(ScreenModal)
-			cmd := m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: modalType, ButtonClicked: "Close"})
+			cmd := m.handleModalButtonClickedMsg(modalButtonMessage(m, modalType, "Close", ""))
 			if cmd != nil || m.CurrentScreen() != ScreenHome {
 				t.Fatalf("modal type %d = cmd %v, screen %v", modalType, cmd != nil, m.CurrentScreen())
 			}
@@ -202,11 +202,11 @@ func TestPrivateMessageModalCloseAndCancelDrainStack(t *testing.T) {
 		m.PushScreen(ScreenModal)
 		m.updatePrivateMessageModal()
 
-		cmd := m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Close", SessionID: session.ID})
+		cmd := m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypePrivateMessage, "Close", session.ID))
 		if cmd == nil || len(session.privateMessages) != 1 || m.CurrentScreen() != ScreenModal || !strings.Contains(m.modalScreen.GetTitle(), "Alice") {
 			t.Fatalf("first close = cmd %v, messages %#v, screen %v, title %q", cmd != nil, session.privateMessages, m.CurrentScreen(), m.modalScreen.GetTitle())
 		}
-		cmd = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Close", SessionID: session.ID})
+		cmd = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypePrivateMessage, "Close", session.ID))
 		if cmd != nil || len(session.privateMessages) != 0 || m.CurrentScreen() != ScreenHome {
 			t.Fatalf("last close = cmd %v, messages %#v, screen %v", cmd != nil, session.privateMessages, m.CurrentScreen())
 		}
@@ -242,9 +242,10 @@ func TestDisconnectAndAgreementActionsSelectRemainingSession(t *testing.T) {
 			second := newTestSession("second")
 			m.sessions = []*ServerSession{first, second}
 			m.activeSessionIndex = 0
+			m.modalScreen = NewModalScreen(tc.modalType, "Modal", "", nil, m)
 			m.PushScreen(ScreenModal)
 
-			cmd := m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: tc.modalType, ButtonClicked: tc.buttonText})
+			cmd := m.handleModalButtonClickedMsg(modalButtonMessage(m, tc.modalType, tc.buttonText, ""))
 			if cmd != nil || len(m.sessions) != 1 || m.activeSession() != second || m.CurrentScreen() != ScreenServerUI {
 				t.Fatalf("action = cmd %v, sessions %#v, active %#v, screen %v", cmd != nil, m.sessions, m.activeSession(), m.CurrentScreen())
 			}

@@ -22,7 +22,7 @@ var ignoredErrorMessages = []string{
 // checkTransactionError checks if a transaction has an error response and sends
 // an error message to the UI if one exists.
 // Returns true if an error was found, false otherwise.
-func (m *Model) checkTransactionError(t *hotline.Transaction) bool {
+func (m *Model) checkTransactionError(ctx context.Context, t *hotline.Transaction) bool {
 	if t.ErrorCode != [4]byte{0, 0, 0, 0} {
 		errorText := string(t.GetField(hotline.FieldError).Data)
 
@@ -33,7 +33,10 @@ func (m *Model) checkTransactionError(t *hotline.Transaction) bool {
 			}
 		}
 
-		m.send(errorMsg{text: errorText})
+		m.send(SessionMsg{
+			SessionID: getSessionIDFromContext(ctx),
+			Msg:       errorMsg{text: errorText},
+		})
 		return true
 	}
 	return false
@@ -64,12 +67,15 @@ func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *h
 }
 
 func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
 	var files []hotline.FileNameWithInfo
 	for _, f := range t.Fields {
+		if f.Type != hotline.FieldFileNameWithInfo {
+			continue
+		}
 		const fileInfoHeaderSize = 20
 		if len(f.Data) < fileInfoHeaderSize {
 			continue
@@ -86,13 +92,16 @@ func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t 
 		files = append(files, fn)
 	}
 
-	m.send(filesMsg{files: files})
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       filesMsg{files: files},
+	})
 
 	return res, err
 }
 
 func (m *Model) TranGetMsgs(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -100,7 +109,10 @@ func (m *Model) TranGetMsgs(ctx context.Context, c *hotline.Client, t *hotline.T
 	messageBoardText = strings.ReplaceAll(messageBoardText, "\r", "\n")
 
 	// Send message to Bubble Tea program to update UI
-	m.send(messageBoardMsg{text: messageBoardText})
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       messageBoardMsg{text: messageBoardText},
+	})
 
 	return res, err
 }
@@ -146,7 +158,7 @@ func (m *Model) HandleNotifyDeleteUser(ctx context.Context, c *hotline.Client, t
 }
 
 func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -170,7 +182,10 @@ func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Clie
 	}
 
 	// Send message to Bubble Tea program to update UI
-	m.send(userListMsg{users: users})
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       userListMsg{users: users},
+	})
 
 	return res, err
 }
@@ -188,7 +203,7 @@ func (m *Model) HandleClientChatMsg(ctx context.Context, c *hotline.Client, t *h
 }
 
 func (m *Model) HandleClientTranUserAccess(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -206,7 +221,7 @@ func (m *Model) HandleClientTranUserAccess(ctx context.Context, c *hotline.Clien
 }
 
 func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -224,7 +239,7 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 }
 
 func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, errors.New("login error")
 	}
 
@@ -239,7 +254,7 @@ func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t 
 }
 
 func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -273,7 +288,7 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 }
 
 func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -298,7 +313,7 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 }
 
 func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -343,12 +358,15 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 		msg.hasFileSize = true
 	}
 
-	m.send(msg)
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       msg,
+	})
 	return nil, nil
 }
 
 func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -381,7 +399,10 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 	}
 
 	// Send categories to UI
-	m.send(newsCategoriesMsg{categories: categories})
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       newsCategoriesMsg{categories: categories},
+	})
 
 	return res, err
 }
@@ -411,7 +432,7 @@ func validateNewsCategoryListData15(data []byte) error {
 }
 
 func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -505,7 +526,10 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 	}
 
 	// Send articles to UI
-	m.send(newsArticlesMsg{articles: articles})
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       newsArticlesMsg{articles: articles},
+	})
 
 	return res, err
 }
@@ -536,7 +560,7 @@ func validateNewsArtListHeader(data []byte) error {
 }
 
 func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -553,13 +577,16 @@ func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *
 	}
 
 	// Send article to UI
-	m.send(newsArticleDataMsg{article: article})
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       newsArticleDataMsg{article: article},
+	})
 
 	return res, err
 }
 
 func (m *Model) HandlePostNewsArt(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		m.logger.Error("Error posting news article")
 		return nil, nil
 	}
@@ -569,7 +596,7 @@ func (m *Model) HandlePostNewsArt(ctx context.Context, c *hotline.Client, t *hot
 }
 
 func (m *Model) HandleNewNewsFldr(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		m.logger.Error("Error creating news bundle")
 		return nil, nil
 	}
@@ -579,7 +606,7 @@ func (m *Model) HandleNewNewsFldr(ctx context.Context, c *hotline.Client, t *hot
 }
 
 func (m *Model) HandleNewNewsCat(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		m.logger.Error("Error creating news category")
 		return nil, nil
 	}
@@ -594,7 +621,7 @@ func (m *Model) HandleNewMsg(ctx context.Context, c *hotline.Client, t *hotline.
 }
 
 func (m *Model) HandleTranAgreed(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(t) {
+	if m.checkTransactionError(ctx, t) {
 		return nil, nil
 	}
 

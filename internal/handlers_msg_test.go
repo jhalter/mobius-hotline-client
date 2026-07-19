@@ -20,6 +20,7 @@ func TestIncomingMessagesBuildSessionScreens(t *testing.T) {
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
 	session.serverScreen = NewServerScreen(m)
+	m.NavigateTo(ScreenServerUI)
 
 	users := []hotline.User{{ID: [2]byte{0, 1}, Name: "Alice", Flags: []byte{0, 0}}}
 	_, _ = m.Update(userListMsg{users: users})
@@ -100,7 +101,7 @@ func TestErrorAgreementAndPrivateMessageModals(t *testing.T) {
 		if len(session.privateMessages) != 1 || m.CurrentScreen() != ScreenModal {
 			t.Fatal("cancelling top private message did not reveal previous message")
 		}
-		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypePrivateMessage, ButtonClicked: "Reply", SessionID: session.ID})
+		_ = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypePrivateMessage, "Reply", session.ID))
 		if len(session.privateMessages) != 0 || session.composeMessageScreen == nil || m.CurrentScreen() != ScreenComposeMessage {
 			t.Fatal("reply did not open compose screen and pop message")
 		}
@@ -114,9 +115,10 @@ func TestAgreementAndDisconnectModalActions(t *testing.T) {
 		conn := attachRecordingClient(m, session)
 		m.sessions = []*ServerSession{session}
 		m.activeSessionIndex = 0
+		m.modalScreen = NewModalScreen(ModalTypeAgreement, "Agreement", "", []string{"Disagree", "Agree"}, m)
 		m.PushScreen(ScreenModal)
 
-		cmd := m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Agree"})
+		cmd := m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypeAgreement, "Agree", ""))
 		if cmd == nil {
 			t.Fatal("agree did not return send command")
 		}
@@ -132,8 +134,9 @@ func TestAgreementAndDisconnectModalActions(t *testing.T) {
 		session := newTestSession("one")
 		m.sessions = []*ServerSession{session}
 		m.activeSessionIndex = 0
+		m.modalScreen = NewModalScreen(ModalTypeAgreement, "Agreement", "", []string{"Disagree", "Agree"}, m)
 		m.PushScreen(ScreenModal)
-		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Disagree"})
+		_ = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypeAgreement, "Disagree", ""))
 		if len(m.sessions) != 0 || m.CurrentScreen() != ScreenHome {
 			t.Fatal("disagree did not disconnect final session")
 		}
@@ -144,13 +147,15 @@ func TestAgreementAndDisconnectModalActions(t *testing.T) {
 		session := newTestSession("one")
 		m.sessions = []*ServerSession{session}
 		m.activeSessionIndex = 0
+		m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect", "", []string{"Cancel", "Exit"}, m)
 		m.PushScreen(ScreenModal)
-		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypeDisconnect, ButtonClicked: "Cancel"})
+		_ = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypeDisconnect, "Cancel", ""))
 		if m.CurrentScreen() != ScreenHome || len(m.sessions) != 1 {
 			t.Fatal("cancel did not preserve session and close modal")
 		}
+		m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect", "", []string{"Cancel", "Exit"}, m)
 		m.PushScreen(ScreenModal)
-		_ = m.handleModalButtonClickedMsg(ModalButtonClickedMsg{Type: ModalTypeDisconnect, ButtonClicked: "Exit"})
+		_ = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypeDisconnect, "Exit", ""))
 		if len(m.sessions) != 0 || m.CurrentScreen() != ScreenHome {
 			t.Fatal("exit did not remove session")
 		}

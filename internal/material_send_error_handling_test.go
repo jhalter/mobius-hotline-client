@@ -125,7 +125,7 @@ func TestMaterialAgreementFailureStaysRetryableAcrossSessionSwitch(t *testing.T)
 	}
 
 	originConn := attachRecordingClient(m, origin)
-	_, retryCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Agree", SessionID: origin.ID})
+	_, retryCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", origin.ID))
 	if retryCmd == nil {
 		t.Fatal("agreement retry returned no command")
 	}
@@ -158,12 +158,12 @@ func TestMaterialAgreementFailureCanDeclineOriginatingSession(t *testing.T) {
 	_, _ = m.Update(SessionMsg{SessionID: origin.ID, Msg: agreementMsg{text: "Declinable terms"}})
 	m.switchToSession(1)
 
-	_, sendCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Agree", SessionID: origin.ID})
+	_, sendCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", origin.ID))
 	_, _ = m.Update(sendCmd())
 	if m.modalScreen == nil || !strings.Contains(m.modalScreen.errorText, "write failed") {
 		t.Fatal("agreement failure was not retained before decline")
 	}
-	_, declineCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Disagree", SessionID: origin.ID})
+	_, declineCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Disagree", origin.ID))
 	if declineCmd != nil || len(m.sessions) != 1 || m.sessions[0] != other || m.activeSession() != other || m.CurrentScreen() != ScreenServerUI {
 		t.Fatalf("decline result: cmd=%v sessions=%v active=%p screen=%v", declineCmd != nil, m.sessions, m.activeSession(), m.CurrentScreen())
 	}
@@ -178,7 +178,7 @@ func TestMaterialAgreementSendSuccessPreservesTransactionAndNavigation(t *testin
 	m.NavigateTo(ScreenServerUI)
 	_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: agreementMsg{text: "Terms"}})
 
-	_, cmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeAgreement, ButtonClicked: "Agree", SessionID: session.ID})
+	_, cmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", session.ID))
 	if cmd == nil {
 		t.Fatal("successful agreement send returned no command")
 	}

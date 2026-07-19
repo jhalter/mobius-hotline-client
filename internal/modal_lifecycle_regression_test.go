@@ -241,7 +241,7 @@ func TestPrivateMessageDismissalYieldsToHigherPriorityModals(t *testing.T) {
 			if dismissal == "close" {
 				_, dismissCmd = m.Update(modalAction(t, m, "Close"))
 			} else {
-				_, dismissCmd = m.Update(ModalCancelledMsg{SessionID: session.ID})
+				_, dismissCmd = m.Update(modalCancelMessage(m, session.ID))
 			}
 			if dismissCmd == nil || len(session.privateMessages) != 1 || !m.isAgreementModalForSession(session.ID) ||
 				m.modalScreen.content != "queued agreement" || countScreen(m.screenHistory, ScreenModal) != 1 {

@@ -36,6 +36,7 @@ type ServerSession struct {
 	hasPendingAgreement   bool
 	pendingAgreementToken uint64
 	agreementSubmitting   bool
+	deferredModals        []deferredGlobalModal
 
 	// Per-session screen stack
 	screenHistory []Screen

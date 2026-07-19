@@ -130,11 +130,11 @@ func TestBackgroundPrivateMessagesStayOwnedAndReachable(t *testing.T) {
 	}
 
 	_, staleCloseCmd := m.Update(closeOrigin)
-	_, staleCancelCmd := m.Update(ModalCancelledMsg{SessionID: origin.ID})
+	_, staleCancelCmd := m.Update(modalCancelMessage(m, origin.ID))
 	if staleCloseCmd != nil || staleCancelCmd != nil || len(other.privateMessages) != 1 || !m.isShowingPrivateMessageModalForSession(other.ID) {
 		t.Fatalf("stale origin action changed other PM: close=%v cancel=%v other=%v modal=%#v", staleCloseCmd != nil, staleCancelCmd != nil, other.privateMessages, m.modalScreen)
 	}
-	_, _ = m.Update(ModalCancelledMsg{SessionID: other.ID})
+	_, _ = m.Update(modalCancelMessage(m, other.ID))
 	if len(other.privateMessages) != 0 || m.CurrentScreen() == ScreenModal {
 		t.Fatalf("owned cancel did not close other PM: other=%v screen=%v", other.privateMessages, m.CurrentScreen())
 	}
@@ -187,7 +187,7 @@ func TestPrivateMessageDefersBehindExistingOverlays(t *testing.T) {
 		if cmd != nil || m.modalScreen != overlay || len(origin.privateMessages) != 1 || countScreen(m.screenHistory, ScreenModal) != 1 {
 			t.Fatalf("PM overwrote generic overlay: cmd=%v modal=%#v history=%v", cmd != nil, m.modalScreen, m.screenHistory)
 		}
-		_, closeCmd := m.Update(ModalButtonClickedMsg{Type: ModalTypeGeneric, ButtonClicked: "OK"})
+		_, closeCmd := m.Update(modalButtonMessage(m, ModalTypeGeneric, "OK", ""))
 		if closeCmd == nil || !m.isShowingPrivateMessageModalForSession(origin.ID) || countScreen(m.screenHistory, ScreenModal) != 1 {
 			t.Fatalf("generic close did not reveal PM: cmd=%v modal=%#v history=%v", closeCmd != nil, m.modalScreen, m.screenHistory)
 		}
