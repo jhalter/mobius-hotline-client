@@ -1,0 +1,127 @@
+package internal
+
+import tea "charm.land/bubbletea/v2"
+
+func (m *Model) registerGlobalScreenActionHandlers() {
+	m.registerScreenActionHandler(ScreenHome, HomeJoinServerMsg{}, m.handleHomeJoinServerAction)
+	m.registerScreenActionHandler(ScreenHome, HomeBookmarksMsg{}, m.handleHomeBookmarksAction)
+	m.registerScreenActionHandler(ScreenHome, HomeTrackerMsg{}, m.handleHomeTrackerAction)
+	m.registerScreenActionHandler(ScreenHome, HomeSettingsMsg{}, m.handleHomeSettingsAction)
+	m.registerScreenActionHandler(ScreenHome, HomeQuitMsg{}, m.handleHomeQuitAction)
+	m.registerScreenActionHandler(ScreenHome, HomeRefreshBannerMsg{}, m.handleHomeRefreshBannerAction)
+
+	m.registerScreenActionHandler(ScreenBookmarks, BookmarkSelectedMsg{}, m.handleBookmarkSelectedMsg)
+	m.registerScreenActionHandler(ScreenBookmarks, BookmarkEditMsg{}, m.handleBookmarkEditMsg)
+	m.registerScreenActionHandler(ScreenBookmarks, BookmarkCreateMsg{}, m.handleBookmarkCreateMsg)
+	m.registerScreenActionHandler(ScreenBookmarks, BookmarkCancelledMsg{}, m.handleBookmarkCancelledMsg)
+	m.registerScreenActionHandler(ScreenBookmarks, BookmarkDeletedMsg{}, m.handleBookmarkDeletedMsg)
+
+	m.registerScreenActionHandler(ScreenTracker, TrackerServerSelectedMsg{}, m.handleTrackerServerSelectedMsg)
+	m.registerScreenActionHandler(ScreenTracker, TrackerCancelledMsg{}, m.handleTrackerCancelledMsg)
+
+	m.registerScreenActionHandler(ScreenJoinServer, JoinServerConnectMsg{}, m.handleJoinServerConnectAction)
+	m.registerScreenActionHandler(ScreenJoinServer, JoinServerBookmarkSavedMsg{}, m.handleJoinServerBookmarkSavedAction)
+	m.registerScreenActionHandler(ScreenJoinServer, JoinServerBookmarkCreatedMsg{}, m.handleJoinServerBookmarkCreatedAction)
+	m.registerScreenActionHandler(ScreenJoinServer, JoinServerCancelledMsg{}, m.handleJoinServerCancelledAction)
+
+	m.registerScreenActionHandler(ScreenFilePicker, FilePickerFileSelectedMsg{}, m.handleFilePickerFileSelectedAction)
+	m.registerScreenActionHandler(ScreenFilePicker, FilePickerCancelledMsg{}, m.handleFilePickerCancelledAction)
+
+	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuJoinServerMsg{}, m.handleQuickMenuJoinServerAction)
+	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuBookmarksMsg{}, m.handleQuickMenuBookmarksAction)
+	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuTrackerMsg{}, m.handleQuickMenuTrackerAction)
+	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuCancelledMsg{}, m.handleQuickMenuCancelledAction)
+
+	m.registerScreenActionHandler(ScreenLogs, LogsCancelledMsg{}, m.handleLogsCancelledAction)
+}
+
+func (m *Model) registerScreenActionHandler(screen Screen, msg tea.Msg, handler msgHandler) {
+	m.registerHandler(msg, func(msg tea.Msg) (tea.Model, tea.Cmd) {
+		if m.CurrentScreen() != screen {
+			return m, nil
+		}
+		return handler(msg)
+	})
+}
+
+func (m *Model) handleHomeJoinServerAction(tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleHomeJoinServerMsg()
+}
+
+func (m *Model) handleHomeBookmarksAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.handleHomeBookmarksMsg()
+	return m, nil
+}
+
+func (m *Model) handleHomeTrackerAction(tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleHomeTrackerMsg()
+}
+
+func (m *Model) handleHomeSettingsAction(tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleHomeSettingsMsg()
+}
+
+func (m *Model) handleHomeQuitAction(tea.Msg) (tea.Model, tea.Cmd) {
+	return m, tea.Quit
+}
+
+func (m *Model) handleHomeRefreshBannerAction(tea.Msg) (tea.Model, tea.Cmd) {
+	banner := randomBanner()
+	if m.homeScreen != nil {
+		m.homeScreen.welcomeBanner = banner
+	}
+	m.welcomeBanner = banner
+	return m, nil
+}
+
+func (m *Model) handleJoinServerConnectAction(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleJoinServerConnectMsg(msg.(JoinServerConnectMsg))
+}
+
+func (m *Model) handleJoinServerBookmarkSavedAction(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleJoinServerBookmarkSavedMsg(msg.(JoinServerBookmarkSavedMsg))
+}
+
+func (m *Model) handleJoinServerBookmarkCreatedAction(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleJoinServerBookmarkCreatedMsg(msg.(JoinServerBookmarkCreatedMsg))
+}
+
+func (m *Model) handleJoinServerCancelledAction(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.handleJoinServerCancelledMsg(msg.(JoinServerCancelledMsg))
+	return m, nil
+}
+
+func (m *Model) handleFilePickerFileSelectedAction(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleFilePickerFileSelectedMsg(msg.(FilePickerFileSelectedMsg))
+}
+
+func (m *Model) handleFilePickerCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.handleFilePickerCancelledMsg()
+	return m, nil
+}
+
+func (m *Model) handleQuickMenuJoinServerAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.PopScreen()
+	return m, m.handleHomeJoinServerMsg()
+}
+
+func (m *Model) handleQuickMenuBookmarksAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.PopScreen()
+	m.handleHomeBookmarksMsg()
+	return m, nil
+}
+
+func (m *Model) handleQuickMenuTrackerAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.PopScreen()
+	return m, m.handleHomeTrackerMsg()
+}
+
+func (m *Model) handleQuickMenuCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.PopScreen()
+	return m, nil
+}
+
+func (m *Model) handleLogsCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.PopScreen()
+	return m, nil
+}

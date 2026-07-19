@@ -85,10 +85,6 @@ func (s *LogsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
-	case LogsCancelledMsg:
-		s.model.PopScreen()
-		return s, nil
-
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
 	}

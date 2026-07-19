@@ -404,7 +404,7 @@ func TestJoinServerScreenUpdatesAndHelp(t *testing.T) {
 	}
 
 	m.NavigateTo(ScreenJoinServer)
-	_, cmd = screen.Update(JoinServerConnectMsg{Addr: "host:5500", Login: "guest"})
+	_, cmd = m.Update(JoinServerConnectMsg{Addr: "host:5500", Login: "guest"})
 	if cmd == nil || m.CurrentScreen() != ScreenLoading || m.loadingScreen == nil {
 		t.Fatalf("connect update = cmd %v, screen %v, loading %v", cmd != nil, m.CurrentScreen(), m.loadingScreen != nil)
 	}
@@ -426,7 +426,7 @@ func TestJoinServerFormUpdateSubmitsAndCancels(t *testing.T) {
 
 	_, _ = screen.Update(keyPress("x"))
 	m.NavigateTo(ScreenJoinServer)
-	_, cmd = screen.Update(JoinServerCancelledMsg{BackPage: ScreenHome})
+	_, cmd = m.Update(JoinServerCancelledMsg{BackPage: ScreenHome})
 	if cmd != nil || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("cancel message = cmd %v, screen %v", cmd != nil, m.CurrentScreen())
 	}

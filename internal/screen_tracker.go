@@ -64,10 +64,6 @@ func (s *TrackerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.height = msg.Height
 		s.list.SetSize(msg.Width, msg.Height)
 		return s, nil
-	case TrackerServerSelectedMsg:
-		s.model.handleTrackerServerSelectedMsg(msg)
-	case TrackerCancelledMsg:
-		s.model.handleTrackerCancelledMsg(msg)
 	case tea.KeyPressMsg:
 		// Handle custom keys when NOT actively filtering
 		if s.list.FilterState() != list.Filtering {

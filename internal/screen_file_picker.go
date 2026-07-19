@@ -58,14 +58,6 @@ func (s *FilePickerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
-	// Handle screen messages by delegating to parent methods
-	case FilePickerFileSelectedMsg:
-		return s, s.model.handleFilePickerFileSelectedMsg(msg)
-
-	case FilePickerCancelledMsg:
-		s.model.handleFilePickerCancelledMsg()
-		return s, nil
-
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
 	}

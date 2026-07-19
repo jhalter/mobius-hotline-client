@@ -174,30 +174,5 @@ func (m *Model) currentScreen() ScreenModel {
 		return session.currentScreenModel()
 	}
 
-	// Global/pre-connection screens
-	switch screen {
-	case ScreenHome:
-		return m.homeScreen
-	case ScreenJoinServer:
-		return m.joinServerScreen
-	case ScreenTracker:
-		return m.trackerScreen
-	case ScreenBookmarks:
-		return m.bookmarkScreen
-	case ScreenSettings:
-		return m.settingsScreen
-	case ScreenTasks:
-		return m.tasksScreen
-	case ScreenLogs:
-		return m.logsScreen
-	case ScreenFilePicker:
-		return m.filePickerScreen
-	case ScreenModal:
-		return m.modalScreen
-	case ScreenLoading:
-		return m.loadingScreen
-	case ScreenQuickMenu:
-		return m.quickMenuScreen
-	}
-	return nil
+	return globalScreenModel(m, screen)
 }

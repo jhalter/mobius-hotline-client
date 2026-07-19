@@ -102,73 +102,12 @@ func (s *ServerSession) NavigateTo(screen Screen) {
 
 // currentScreenModel returns the current screen as a ScreenModel interface
 func (s *ServerSession) currentScreenModel() ScreenModel {
-	switch s.CurrentScreen() {
-	case ScreenServerUI:
-		return s.serverScreen
-	case ScreenNews:
-		return s.newsScreen
-	case ScreenNewsArticlePost:
-		return s.newsArticlePostScreen
-	case ScreenNewsArticleView:
-		return s.newsArticleViewScreen
-	case ScreenNewsBundleForm:
-		return s.newsBundleFormScreen
-	case ScreenNewsCategoryForm:
-		return s.newsCategoryFormScreen
-	case ScreenLegacyNewsPost:
-		return s.legacyNewsPostScreen
-	case ScreenAccounts:
-		return s.accountsScreen
-	case ScreenAccountEdit:
-		return s.accountEditScreen
-	case ScreenFiles:
-		return s.filesScreen
-	case ScreenMessageBoard:
-		return s.messageBoardScreen
-	case ScreenComposeMessage:
-		return s.composeMessageScreen
-	}
-	return nil
+	return sessionScreenModel(s, s.CurrentScreen())
 }
 
 // resizeAllScreens resizes all session-specific screens
 func (s *ServerSession) resizeAllScreens(w, h int) {
-	if s.serverScreen != nil {
-		s.serverScreen.SetSize(w, h)
-	}
-	if s.newsScreen != nil {
-		s.newsScreen.SetSize(w, h)
-	}
-	if s.newsArticlePostScreen != nil {
-		s.newsArticlePostScreen.SetSize(w, h)
-	}
-	if s.newsArticleViewScreen != nil {
-		s.newsArticleViewScreen.SetSize(w, h)
-	}
-	if s.newsBundleFormScreen != nil {
-		s.newsBundleFormScreen.SetSize(w, h)
-	}
-	if s.newsCategoryFormScreen != nil {
-		s.newsCategoryFormScreen.SetSize(w, h)
-	}
-	if s.legacyNewsPostScreen != nil {
-		s.legacyNewsPostScreen.SetSize(w, h)
-	}
-	if s.accountsScreen != nil {
-		s.accountsScreen.SetSize(w, h)
-	}
-	if s.accountEditScreen != nil {
-		s.accountEditScreen.SetSize(w, h)
-	}
-	if s.filesScreen != nil {
-		s.filesScreen.SetSize(w, h)
-	}
-	if s.messageBoardScreen != nil {
-		s.messageBoardScreen.SetSize(w, h)
-	}
-	if s.composeMessageScreen != nil {
-		s.composeMessageScreen.SetSize(w, h)
-	}
+	resizeSessionScreens(s, w, h)
 }
 
 // Disconnect cleans up the session connection
@@ -182,25 +121,4 @@ func (s *ServerSession) Disconnect() {
 	if s.hlClient != nil {
 		_ = s.hlClient.Disconnect()
 	}
-}
-
-// isServerScreen returns true if the given screen is a server-specific screen
-// (as opposed to a global/pre-connection screen)
-func isServerScreen(screen Screen) bool {
-	switch screen {
-	case ScreenServerUI,
-		ScreenNews,
-		ScreenNewsArticlePost,
-		ScreenNewsArticleView,
-		ScreenNewsBundleForm,
-		ScreenNewsCategoryForm,
-		ScreenLegacyNewsPost,
-		ScreenMessageBoard,
-		ScreenFiles,
-		ScreenAccounts,
-		ScreenAccountEdit,
-		ScreenComposeMessage:
-		return true
-	}
-	return false
 }

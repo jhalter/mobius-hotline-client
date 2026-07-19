@@ -17,6 +17,7 @@ type Screen int
 type ScreenModel interface {
 	Update(tea.Msg) (ScreenModel, tea.Cmd)
 	View() tea.View
+	SetSize(int, int)
 }
 
 const (
@@ -43,6 +44,7 @@ const (
 	ScreenFilePicker
 	ScreenLoading
 	ScreenQuickMenu
+	screenCount
 )
 
 // Model

@@ -175,7 +175,7 @@ func TestPreferenceHandlersRetainStateAndReturnErrors(t *testing.T) {
 		screen, _ := NewJoinServerScreenForCreate(m)
 		m.joinServerScreen = screen
 		m.NavigateTo(ScreenJoinServer)
-		_, cmd := screen.Update(JoinServerBookmarkCreatedMsg{Name: "New", Addr: "new:5500"})
+		_, cmd := m.Update(JoinServerBookmarkCreatedMsg{Name: "New", Addr: "new:5500"})
 		assertPreferenceError(t, cmd, "Failed to create bookmark", wantErr)
 		if !reflect.DeepEqual(*m.prefs, before) || m.CurrentScreen() != ScreenJoinServer {
 			t.Fatalf("failed bookmark create changed state: prefs %#v, screen %v", m.prefs, m.CurrentScreen())

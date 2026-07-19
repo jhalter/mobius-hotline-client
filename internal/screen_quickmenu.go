@@ -43,23 +43,6 @@ func (s *QuickMenuScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
-	case QuickMenuJoinServerMsg:
-		s.model.PopScreen()
-		return s, s.model.handleHomeJoinServerMsg()
-
-	case QuickMenuBookmarksMsg:
-		s.model.PopScreen()
-		s.model.handleHomeBookmarksMsg()
-		return s, nil
-
-	case QuickMenuTrackerMsg:
-		s.model.PopScreen()
-		return s, s.model.handleHomeTrackerMsg()
-
-	case QuickMenuCancelledMsg:
-		s.model.PopScreen()
-		return s, nil
-
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
 	}

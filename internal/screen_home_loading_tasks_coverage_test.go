@@ -47,11 +47,10 @@ func TestHomeScreenLifecycleAndPresentation(t *testing.T) {
 	}
 }
 
-func TestHomeScreenUpdateRoutesActionsAndNavigation(t *testing.T) {
+func TestHomeRootRoutesActionsAndNavigation(t *testing.T) {
 	t.Run("join server", func(t *testing.T) {
 		m := newTestModel(t)
-		screen := m.homeScreen
-		_, cmd := screen.Update(HomeJoinServerMsg{})
+		_, cmd := m.Update(HomeJoinServerMsg{})
 		if cmd == nil || m.joinServerScreen == nil || m.CurrentScreen() != ScreenJoinServer {
 			t.Fatalf("join action = cmd %v, screen model %v, current %v", cmd != nil, m.joinServerScreen != nil, m.CurrentScreen())
 		}
@@ -60,7 +59,7 @@ func TestHomeScreenUpdateRoutesActionsAndNavigation(t *testing.T) {
 	t.Run("bookmarks", func(t *testing.T) {
 		m := newTestModel(t)
 		m.prefs.Bookmarks = []Bookmark{{Name: "Saved", Addr: "saved.example:5500"}}
-		_, cmd := m.homeScreen.Update(HomeBookmarksMsg{})
+		_, cmd := m.Update(HomeBookmarksMsg{})
 		if cmd != nil || m.bookmarkScreen == nil || m.CurrentScreen() != ScreenBookmarks || len(m.bookmarkScreen.list.Items()) != 1 {
 			t.Fatalf("bookmarks action = cmd %v, screen model %v, current %v", cmd != nil, m.bookmarkScreen != nil, m.CurrentScreen())
 		}
@@ -69,7 +68,7 @@ func TestHomeScreenUpdateRoutesActionsAndNavigation(t *testing.T) {
 	t.Run("tracker", func(t *testing.T) {
 		m := newTestModel(t)
 		m.prefs.Tracker = "tracker.invalid"
-		_, cmd := m.homeScreen.Update(HomeTrackerMsg{})
+		_, cmd := m.Update(HomeTrackerMsg{})
 		if cmd == nil || m.loadingScreen == nil || m.CurrentScreen() != ScreenLoading || m.loadingScreen.message != "Connecting to tracker..." {
 			t.Fatalf("tracker action = cmd %v, loading %v, current %v", cmd != nil, m.loadingScreen != nil, m.CurrentScreen())
 		}
@@ -80,7 +79,7 @@ func TestHomeScreenUpdateRoutesActionsAndNavigation(t *testing.T) {
 	t.Run("settings", func(t *testing.T) {
 		m := newTestModel(t)
 		m.prefs.Username = "Alice"
-		_, cmd := m.homeScreen.Update(HomeSettingsMsg{})
+		_, cmd := m.Update(HomeSettingsMsg{})
 		if cmd == nil || m.settingsScreen == nil || m.CurrentScreen() != ScreenSettings || m.settingsScreen.username != "Alice" {
 			t.Fatalf("settings action = cmd %v, settings %v, current %v", cmd != nil, m.settingsScreen != nil, m.CurrentScreen())
 		}
@@ -88,7 +87,7 @@ func TestHomeScreenUpdateRoutesActionsAndNavigation(t *testing.T) {
 
 	t.Run("quit", func(t *testing.T) {
 		m := newTestModel(t)
-		_, cmd := m.homeScreen.Update(HomeQuitMsg{})
+		_, cmd := m.Update(HomeQuitMsg{})
 		if cmd == nil {
 			t.Fatal("quit action returned no command")
 		}
@@ -101,7 +100,7 @@ func TestHomeScreenUpdateRoutesActionsAndNavigation(t *testing.T) {
 		m := newTestModel(t)
 		m.welcomeBanner = "stale sentinel"
 		m.homeScreen.welcomeBanner = m.welcomeBanner
-		_, cmd := m.homeScreen.Update(HomeRefreshBannerMsg{})
+		_, cmd := m.Update(HomeRefreshBannerMsg{})
 		if cmd != nil || m.homeScreen.welcomeBanner == "stale sentinel" || m.homeScreen.welcomeBanner == "" {
 			t.Fatalf("refreshed banner = %q, cmd %v", m.homeScreen.welcomeBanner, cmd != nil)
 		}

@@ -290,16 +290,6 @@ func (s *JoinServerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
-	case JoinServerConnectMsg:
-		return s, s.model.handleJoinServerConnectMsg(msg)
-	case JoinServerBookmarkSavedMsg:
-		return s, s.model.handleJoinServerBookmarkSavedMsg(msg)
-	case JoinServerBookmarkCreatedMsg:
-		return s, s.model.handleJoinServerBookmarkCreatedMsg(msg)
-	case JoinServerCancelledMsg:
-		s.model.handleJoinServerCancelledMsg(msg)
-		return s, nil
-
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "esc":

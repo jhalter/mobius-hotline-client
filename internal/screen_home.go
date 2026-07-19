@@ -51,22 +51,6 @@ func (s *HomeScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
-	case HomeJoinServerMsg:
-		return s, s.model.handleHomeJoinServerMsg()
-	case HomeBookmarksMsg:
-		s.model.handleHomeBookmarksMsg()
-		return s, nil
-	case HomeTrackerMsg:
-		return s, s.model.handleHomeTrackerMsg()
-	case HomeSettingsMsg:
-		return s, s.model.handleHomeSettingsMsg()
-	case HomeQuitMsg:
-		return s, tea.Quit
-	case HomeRefreshBannerMsg:
-		s.welcomeBanner = randomBanner()
-		s.model.welcomeBanner = s.welcomeBanner
-		return s, nil
-
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
 	}

@@ -16,11 +16,11 @@ The root model routes screens through this small interface:
 type ScreenModel interface {
     Update(tea.Msg) (ScreenModel, tea.Cmd)
     View() tea.View
+    SetSize(width, height int)
 }
 ```
 
-Most screens also define `Init() tea.Cmd` and `SetSize(width, height int)`, but
-those methods are not part of `ScreenModel`. Constructors that initialize a Huh
+Some screens also define `Init() tea.Cmd`. Constructors that initialize a Huh
 form or another component often return both the screen and its initial command.
 
 A typical screen follows this shape:
@@ -105,11 +105,13 @@ transfers, and a separate `screenHistory` stack.
 | Account editor | [`internal/screen_account_edit.go`](../internal/screen_account_edit.go) |
 | Private-message composer | [`internal/screen_compose_message.go`](../internal/screen_compose_message.go) |
 
-`isServerScreen` in `session.go` is the source of truth for which `Screen`
-values are session-owned. `Model.PushScreen`, `PopScreen`, `ReplaceScreen`, and
-`NavigateTo` update the root stack and mirror session-owned navigation into the
-active session. `Model.currentScreen` then selects either a global screen or the
-active session's current screen model.
+The descriptor tables in
+[`internal/screen_registry.go`](../internal/screen_registry.go) are the source
+of truth for global versus session ownership, screen lookup, and resizing.
+`Model.PushScreen`, `PopScreen`, `ReplaceScreen`, and `NavigateTo` update the
+root stack and mirror session-owned navigation into the active session.
+`Model.currentScreen` then selects either a global screen or the active
+session's current screen model.
 
 ## Root update and view routing
 
@@ -121,11 +123,12 @@ active session's current screen model.
 4. Look up a root handler registered by concrete message type in `Model.Init`.
 5. Forward an otherwise-unhandled message to the current `ScreenModel`.
 
-This is a hybrid routing model. Network results and cross-screen actions commonly
+This is a hybrid routing model. Network results and global cross-screen actions
 use registered handlers grouped by domain in `internal/handlers_*.go`;
 [`internal/handlers_msg.go`](../internal/handlers_msg.go) contains the small
-handler registry. Screen-specific actions that are not registered reach the
-active screen, whose `Update` method may call a parent handler directly.
+handler registry. Session screens are being migrated to the same pattern;
+unregistered actions still reach the active screen, whose `Update` method may
+call a parent handler directly.
 
 `Model.View` obtains the current `tea.View`, adds the server tab bar when
 appropriate, applies the global foreground/background colors, and enables the
@@ -143,8 +146,8 @@ func (s *ExampleScreen) View() tea.View {
 }
 ```
 
-Window-size messages are registered at the root. `resizeAllScreens` updates all
-allocated global screens and asks every session to resize its allocated screens.
+Window-size messages are registered at the root. `resizeAllScreens` walks the
+central registries to update every allocated global and session screen.
 
 ## Typed messages and commands
 
@@ -217,8 +220,8 @@ server's news workflow independently.
 3. Add `Init` or `SetSize` when the components used by the screen require them.
 4. Add a `Screen` constant in `internal/model.go`.
 5. Decide whether the screen is global or session-owned. Add its pointer to
-   `Model` or `ServerSession`, then update `currentScreen` or
-   `currentScreenModel`, resizing, and `isServerScreen` as appropriate.
+   `Model` or `ServerSession`, then add one nil-safe descriptor to the matching
+   registry in `internal/screen_registry.go`.
 6. Route cross-screen messages through `Model.Init` in
    [`internal/model_runtime.go`](../internal/model_runtime.go) and a focused
    `internal/handlers_<domain>.go` module; leave purely screen-local messages

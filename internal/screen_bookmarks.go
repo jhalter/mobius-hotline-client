@@ -78,17 +78,6 @@ func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.list.SetSize(msg.Width-h, msg.Height-v)
 		return s, nil
 
-	case BookmarkSelectedMsg:
-		s.model.handleBookmarkSelectedMsg(msg)
-	case BookmarkEditMsg:
-		s.model.handleBookmarkEditMsg(msg)
-	case BookmarkCreateMsg:
-		s.model.handleBookmarkCreateMsg(msg)
-	case BookmarkCancelledMsg:
-		s.model.handleBookmarkCancelledMsg(msg)
-	case BookmarkDeletedMsg:
-		s.model.handleBookmarkDeletedMsg(msg)
-
 	case tea.KeyPressMsg:
 		// Handle custom keys when NOT actively filtering
 		if s.list.FilterState() != list.Filtering {

@@ -49,6 +49,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(ModalButtonClickedMsg{}, m.handleModalButtonClickedMsgHandler)
 	m.registerHandler(ModalCancelledMsg{}, m.handleModalCancelledMsgHandler)
 	m.registerHandler(LoadingCancelledMsg{}, m.handleLoadingCancelledMsgHandler)
+	m.registerGlobalScreenActionHandlers()
 
 	return nil
 }

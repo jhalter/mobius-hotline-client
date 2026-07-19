@@ -122,7 +122,7 @@ func TestBookmarkScreenFilteringSizingViewAndCancellation(t *testing.T) {
 	}
 
 	m.NavigateTo(ScreenBookmarks)
-	_, _ = screen.Update(BookmarkCancelledMsg{})
+	_, _ = m.Update(BookmarkCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("bookmark cancellation navigated to %v, want home", m.CurrentScreen())
 	}
@@ -201,7 +201,7 @@ func TestTrackerScreenEmptyAndDeterministicConnectionError(t *testing.T) {
 	}
 
 	m.NavigateTo(ScreenTracker)
-	_, _ = screen.Update(TrackerCancelledMsg{})
+	_, _ = m.Update(TrackerCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("tracker cancellation navigated to %v", m.CurrentScreen())
 	}
@@ -289,9 +289,8 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 func TestQuickMenuMessageTransitions(t *testing.T) {
 	t.Run("cancel", func(t *testing.T) {
 		m := newTestModel(t)
-		screen := NewQuickMenuScreen(m)
 		m.PushScreen(ScreenQuickMenu)
-		_, _ = screen.Update(QuickMenuCancelledMsg{})
+		_, _ = m.Update(QuickMenuCancelledMsg{})
 		if m.CurrentScreen() != ScreenHome {
 			t.Fatalf("cancel left current screen at %v", m.CurrentScreen())
 		}
@@ -300,9 +299,8 @@ func TestQuickMenuMessageTransitions(t *testing.T) {
 	t.Run("bookmarks", func(t *testing.T) {
 		m := newTestModel(t)
 		m.prefs.Bookmarks = []Bookmark{{Name: "Saved", Addr: "saved.example:5500"}}
-		screen := NewQuickMenuScreen(m)
 		m.PushScreen(ScreenQuickMenu)
-		_, cmd := screen.Update(QuickMenuBookmarksMsg{})
+		_, cmd := m.Update(QuickMenuBookmarksMsg{})
 		if cmd != nil || m.CurrentScreen() != ScreenBookmarks || m.bookmarkScreen == nil {
 			t.Fatalf("bookmark transition: cmd=%v screen=%v model=%p", cmd, m.CurrentScreen(), m.bookmarkScreen)
 		}
@@ -310,9 +308,8 @@ func TestQuickMenuMessageTransitions(t *testing.T) {
 
 	t.Run("join", func(t *testing.T) {
 		m := newTestModel(t)
-		screen := NewQuickMenuScreen(m)
 		m.PushScreen(ScreenQuickMenu)
-		_, cmd := screen.Update(QuickMenuJoinServerMsg{})
+		_, cmd := m.Update(QuickMenuJoinServerMsg{})
 		if m.CurrentScreen() != ScreenJoinServer || m.joinServerScreen == nil || cmd == nil {
 			t.Fatalf("join transition: screen=%v model=%p cmd=%v", m.CurrentScreen(), m.joinServerScreen, cmd)
 		}
@@ -321,9 +318,8 @@ func TestQuickMenuMessageTransitions(t *testing.T) {
 	t.Run("tracker", func(t *testing.T) {
 		m := newTestModel(t)
 		m.prefs.Tracker = "missing-port"
-		screen := NewQuickMenuScreen(m)
 		m.PushScreen(ScreenQuickMenu)
-		_, cmd := screen.Update(QuickMenuTrackerMsg{})
+		_, cmd := m.Update(QuickMenuTrackerMsg{})
 		if m.CurrentScreen() != ScreenLoading || m.loadingScreen == nil || cmd == nil {
 			t.Fatalf("tracker transition: screen=%v model=%p cmd=%v", m.CurrentScreen(), m.loadingScreen, cmd)
 		}
@@ -437,13 +433,13 @@ func TestFilePickerScreenDelegatesCancellationAndMissingSessionSelection(t *test
 	screen := NewFilePickerScreen(t.TempDir(), m)
 	m.filePickerScreen = screen
 	m.PushScreen(ScreenFilePicker)
-	_, _ = screen.Update(FilePickerCancelledMsg{})
+	_, _ = m.Update(FilePickerCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome || m.lastPickerLocation != screen.GetLastLocation() {
 		t.Fatalf("picker cancellation: screen=%v last=%q", m.CurrentScreen(), m.lastPickerLocation)
 	}
 
 	m.PushScreen(ScreenFilePicker)
-	_, cmd := screen.Update(FilePickerFileSelectedMsg{Path: "not-used-without-session"})
+	_, cmd := m.Update(FilePickerFileSelectedMsg{Path: "not-used-without-session"})
 	msg := runCommandAs[errorMsg](t, cmd)
 	if msg.text != "No active server connection" || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("missing-session selection returned %#v on screen %v", msg, m.CurrentScreen())
@@ -486,7 +482,7 @@ func TestLogsScreenContentScrollingSizingAndCancellation(t *testing.T) {
 	}
 
 	m.PushScreen(ScreenLogs)
-	_, _ = screen.Update(LogsCancelledMsg{})
+	_, _ = m.Update(LogsCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("logs cancellation left screen at %v", m.CurrentScreen())
 	}
