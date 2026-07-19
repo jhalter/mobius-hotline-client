@@ -30,6 +30,13 @@ type ServerSession struct {
 	userAccess      hotline.AccessBitmap
 	privateMessages []PrivateMessage
 
+	// Agreement state is session-owned even though only one global modal can be
+	// presented at a time.
+	pendingAgreement      string
+	hasPendingAgreement   bool
+	pendingAgreementToken uint64
+	agreementSubmitting   bool
+
 	// Per-session screen stack
 	screenHistory []Screen
 

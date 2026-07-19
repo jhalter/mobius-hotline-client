@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -28,11 +29,29 @@ const (
 	appleDoubleVersion2        = uint32(0x00020000)
 	appleDoubleResourceEntryID = uint32(2)
 	maxAppleDoubleEntryCount   = uint16(64)
+	fileTransferDialTimeout    = 10 * time.Second
 )
 
 type appleDoubleResourceDescriptor struct {
 	offset int64
 	size   int64
+}
+
+type downloadOutput interface {
+	io.Writer
+	io.Closer
+}
+
+type downloadOutputOpener func(string, int, os.FileMode) (downloadOutput, error)
+
+func openDownloadOutput(path string, flag int, mode os.FileMode) (downloadOutput, error) {
+	return os.OpenFile(path, flag, mode)
+}
+
+func dialFileTransfer(address string, dialContext dialContextFunc) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), fileTransferDialTimeout)
+	defer cancel()
+	return dialContext(ctx, "tcp", address)
 }
 
 func fileTransferAddress(serverAddr string) (string, error) {
@@ -238,6 +257,14 @@ func openAppleDoubleResourceFork(path string) (*os.File, int64, error) {
 }
 
 func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName string, refNum [4]byte, transferSize uint32) tea.Msg {
+	return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, refNum, transferSize, openDownloadOutput, m.resolvedDialContext())
+}
+
+func (m *Model) performFileTransferWithOpener(serverAddr, downloadDir, taskID, fileName string, refNum [4]byte, transferSize uint32, openOutput downloadOutputOpener) tea.Msg {
+	return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, refNum, transferSize, openOutput, m.resolvedDialContext())
+}
+
+func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName string, refNum [4]byte, transferSize uint32, openOutput downloadOutputOpener, dialContext dialContextFunc) tea.Msg {
 	localPath, err := resolveDownloadPath(downloadDir, fileName)
 	if err != nil {
 		return failedTaskStatus(taskID, "", fmt.Errorf("invalid download path: %w", err))
@@ -250,7 +277,7 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 
 	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", refNum)
 
-	conn, err := net.DialTimeout("tcp", ftAddr, 10*time.Second)
+	conn, err := dialFileTransfer(ftAddr, dialContext)
 	if err != nil {
 		m.logger.Error("File transfer connection failed", "err", err)
 		return failedTaskStatus(taskID, "", fmt.Errorf("connection failed: %w", err))
@@ -344,20 +371,29 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 		m.logger.Error("Failed to create directory", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("mkdir failed: %w", err))
 	}
-	file, err := os.OpenFile(localPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	file, err := openOutput(localPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		m.logger.Error("Failed to create file", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("create file failed: %w", err))
 	}
 	downloadComplete := false
+	fileClosed := false
 	resourcePath := ""
 	resourceCreated := false
 	defer func() {
-		_ = file.Close()
+		if !fileClosed {
+			if err := file.Close(); err != nil {
+				m.logger.Error("Closing incomplete downloaded file failed", "path", localPath, "err", err)
+			}
+		}
 		if !downloadComplete {
-			_ = os.Remove(localPath)
+			if err := os.Remove(localPath); err != nil && !os.IsNotExist(err) {
+				m.logger.Error("Removing incomplete downloaded file failed", "path", localPath, "err", err)
+			}
 			if resourceCreated {
-				_ = os.Remove(resourcePath)
+				if err := os.Remove(resourcePath); err != nil && !os.IsNotExist(err) {
+					m.logger.Error("Removing incomplete resource fork file failed", "path", resourcePath, "err", err)
+				}
 			}
 		}
 	}()
@@ -367,6 +403,11 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 		m.logger.Error("Data transfer failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("data transfer failed: %w", err))
 	}
+	if err := file.Close(); err != nil {
+		m.logger.Error("Closing downloaded file failed", "err", err)
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("close downloaded file failed: %w", err))
+	}
+	fileClosed = true
 
 	// Handle resource fork if present
 	if forkCount == 3 {
@@ -395,14 +436,19 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 
 		// Save resource fork as AppleDouble
 		resourcePath = filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
-		resFile, err := os.OpenFile(resourcePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		resFile, err := openOutput(resourcePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			m.logger.Error("create resource fork file failed", "err", err)
 			return failedTaskStatus(taskID, localPath, fmt.Errorf("create resource fork file failed: %w", err))
 		}
 		resourceCreated = true
+		resourceFileClosed := false
 		defer func() {
-			_ = resFile.Close()
+			if !resourceFileClosed {
+				if err := resFile.Close(); err != nil {
+					m.logger.Error("Closing incomplete resource fork file failed", "path", resourcePath, "err", err)
+				}
+			}
 		}()
 
 		// Write AppleDouble header
@@ -416,6 +462,11 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 			m.logger.Error("resource fork transfer failed", "err", err)
 			return failedTaskStatus(taskID, localPath, fmt.Errorf("resource fork transfer failed: %w", err))
 		}
+		if err := resFile.Close(); err != nil {
+			m.logger.Error("Closing resource fork file failed", "err", err)
+			return failedTaskStatus(taskID, localPath, fmt.Errorf("close resource fork file failed: %w", err))
+		}
+		resourceFileClosed = true
 
 		m.logger.Info("Resource fork saved", "path", resourcePath)
 	}
@@ -565,6 +616,10 @@ func (m *Model) writeAppleDoubleHeader(w io.Writer, resourceForkSize uint32) err
 // performFileUpload handles the entire file upload process without mutating
 // Model or Task. Its returned message is applied by Model.Update.
 func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [4]byte) tea.Msg {
+	return m.performFileUploadWithDial(serverAddr, taskID, localPath, refNum, m.resolvedDialContext())
+}
+
+func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, refNum [4]byte, dialContext dialContextFunc) tea.Msg {
 	// Open local file
 	file, err := os.Open(localPath)
 	if err != nil {
@@ -581,7 +636,10 @@ func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [
 	}
 
 	// Calculate total transfer size (needed for HTXF handshake)
-	infoFork := m.createInfoFork(fileInfo)
+	infoFork, err := m.createInfoFork(fileInfo)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("create information fork: %w", err))
+	}
 
 	// Validate any AppleDouble sidecar and locate its resource fork.
 	resPath := filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
@@ -606,7 +664,7 @@ func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [
 
 	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", refNum)
 
-	conn, err := net.DialTimeout("tcp", ftAddr, 10*time.Second)
+	conn, err := dialFileTransfer(ftAddr, dialContext)
 	if err != nil {
 		m.logger.Error("File transfer connection failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("connection failed: %w", err))
@@ -640,7 +698,10 @@ func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [
 
 // sendFlattenedFileObject sends the FFO structure with file data
 func (m *Model) sendFlattenedFileObject(conn net.Conn, file *os.File, fileInfo os.FileInfo, taskID, localPath string) error {
-	infoFork := m.createInfoFork(fileInfo)
+	infoFork, err := m.createInfoFork(fileInfo)
+	if err != nil {
+		return fmt.Errorf("create information fork: %w", err)
+	}
 
 	// Validate and open any AppleDouble resource fork.
 	resPath := filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
@@ -724,8 +785,8 @@ func (m *Model) sendFlattenedFileObject(conn net.Conn, file *os.File, fileInfo o
 // createInfoFork creates a properly formatted Hotline information fork with
 // file metadata including type codes, timestamps, and filename.
 // Returns a complete byte slice containing both the fork header (16 bytes)
-// and the serialized FlatFileInformationFork data.
-func (m *Model) createInfoFork(fileInfo os.FileInfo) []byte {
+// and the serialized FlatFileInformationFork data, or a serialization error.
+func (m *Model) createInfoFork(fileInfo os.FileInfo) ([]byte, error) {
 	// Get file type and creator codes based on file extension
 	ft := hotline.FileTypeFromFilename(fileInfo.Name())
 
@@ -741,16 +802,19 @@ func (m *Model) createInfoFork(fileInfo os.FileInfo) []byte {
 	)
 
 	// Serialize the info fork using its io.Reader interface
-	infoForkData, err := io.ReadAll(&infoFork)
+	return serializeInfoFork(&infoFork, infoFork.Size())
+}
+
+func serializeInfoFork(infoFork io.Reader, dataSize [4]byte) ([]byte, error) {
+	infoForkData, err := io.ReadAll(infoFork)
 	if err != nil {
-		m.logger.Error("Failed to serialize info fork", "err", err)
-		return []byte{}
+		return nil, fmt.Errorf("serialize information fork: %w", err)
 	}
 
 	// Create the fork header using the hotline library struct
 	forkHeader := hotline.FlatFileForkHeader{
 		ForkType: hotline.ForkTypeINFO,
-		DataSize: infoFork.Size(),
+		DataSize: dataSize,
 	}
 
 	// Serialize the fork header and combine with info fork data
@@ -762,7 +826,7 @@ func (m *Model) createInfoFork(fileInfo os.FileInfo) []byte {
 		infoForkData,
 	)
 
-	return result
+	return result, nil
 }
 
 // copyWithProgressUpload streams data with progress tracking for uploads

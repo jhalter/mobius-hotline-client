@@ -194,7 +194,10 @@ func TestCreateInfoForkHasConsistentSize(t *testing.T) {
 		t.Fatalf("stat file: %v", err)
 	}
 
-	fork := m.createInfoFork(info)
+	fork, err := m.createInfoFork(info)
+	if err != nil {
+		t.Fatalf("createInfoFork() error = %v", err)
+	}
 	if len(fork) < 16 {
 		t.Fatalf("info fork length = %d, want at least 16", len(fork))
 	}

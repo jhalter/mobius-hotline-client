@@ -1,6 +1,8 @@
 package internal
 
 import (
+	"fmt"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -13,15 +15,29 @@ func (m *Model) handleServerDisconnectRequestedMsg() tea.Cmd {
 	return m.modalScreen.Init()
 }
 
-func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) {
+func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	t := hotline.NewTransaction(hotline.TranChatSend, [2]byte{},
 		hotline.NewField(hotline.FieldData, []byte(msg.Text)),
 	)
-	_ = session.hlClient.Send(t)
+	if err := session.hlClient.Send(t); err != nil {
+		m.logger.Error("Error sending chat message", "err", err)
+		sessionID := session.ID
+		text := msg.Text
+		return func() tea.Msg {
+			return SessionMsg{
+				SessionID: sessionID,
+				Msg: chatSendResultMsg{
+					text: text,
+					err:  fmt.Errorf("failed to send chat message: %w", err),
+				},
+			}
+		}
+	}
+	return nil
 }
 
 func (m *Model) handleServerComposeMessageMsg(msg ServerComposeMessageMsg) tea.Cmd {

@@ -304,7 +304,10 @@ func (m *Model) handleHomeTrackerMsg() tea.Cmd {
 	var cmd tea.Cmd
 	m.loadingScreen, cmd = NewLoadingScreen("Connecting to tracker...", m)
 	m.PushScreen(ScreenLoading)
-	return tea.Batch(cmd, fetchTrackerList(m.prefs.Tracker))
+	// Capture the effect rather than reading mutable model state when the
+	// asynchronous command eventually runs.
+	dialContext := m.resolvedDialContext()
+	return tea.Batch(cmd, fetchTrackerListWithDial(m.prefs.Tracker, dialContext))
 }
 
 func (m *Model) handleHomeSettingsMsg() tea.Cmd {

@@ -128,6 +128,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if session == nil {
 			return m, nil
 		}
+		wasVisibleAgreementOrigin := m.isAgreementModalForSession(session.ID)
 
 		// Only show error if client didn't initiate disconnect
 		var cmd tea.Cmd
@@ -138,14 +139,29 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// Remove the session
+		m.clearPendingAgreement(session)
 		sessionIndex := m.getSessionIndex(disconnectMsg.sessionID)
 		if sessionIndex >= 0 {
 			m.removeSession(sessionIndex)
 		}
 
+		// A session can disappear while its agreement is on screen. Reuse the
+		// same modal history entry for the next pending agreement instead of
+		// leaving a modal whose origin no longer exists.
+		var agreementCmd tea.Cmd
+		if wasVisibleAgreementOrigin {
+			agreementCmd = m.advanceAgreementModal()
+		}
+
 		// If no more sessions, navigate to home
 		if len(m.sessions) == 0 {
 			m.NavigateTo(ScreenHome)
+		}
+
+		// Do not replace an unresolved agreement with a generic disconnect
+		// error. The agreement queue remains the active interaction.
+		if m.isShowingAgreementModal() {
+			return m, agreementCmd
 		}
 
 		return m, cmd

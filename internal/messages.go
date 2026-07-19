@@ -31,6 +31,13 @@ type chatMsg struct {
 	text string
 }
 
+// chatSendResultMsg restores a failed outbound chat message to the session
+// screen that produced it. It is always carried inside SessionMsg.
+type chatSendResultMsg struct {
+	text string
+	err  error
+}
+
 type newNewsMsg struct{}
 
 type userListMsg struct {
@@ -62,6 +69,13 @@ type PrivateMessage struct {
 
 type agreementMsg struct {
 	text string
+}
+
+// agreementSendResultMsg reports the local TranAgreed send result to the
+// originating session without replacing its agreement modal.
+type agreementSendResultMsg struct {
+	token uint64
+	err   error
 }
 
 type trackerListMsg struct {

@@ -59,6 +59,7 @@ type Model struct {
 	logger            *slog.Logger
 	debugBuffer       *DebugBuffer
 	soundPlayer       *SoundPlayer
+	networkDial       dialContextFunc
 
 	msgHandlers        map[reflect.Type]msgHandler
 	screenActionOwners map[reflect.Type]Screen
@@ -73,6 +74,8 @@ type Model struct {
 	// Multi-server support
 	sessions           []*ServerSession // Active server sessions (max 10)
 	activeSessionIndex int              // Index of currently active session (-1 = no session)
+	agreementQueue     []string         // Session IDs in agreement arrival order
+	nextAgreementToken uint64           // Monotonic identity for stale modal actions
 
 	// Global/pre-connection screens
 	homeScreen       *HomeScreen

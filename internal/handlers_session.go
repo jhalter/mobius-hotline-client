@@ -123,8 +123,45 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 			session.messageBoardScreen.SetUserAccess(session.userAccess)
 		}
 
+	case chatSendResultMsg:
+		if sessionUpdate.err != nil && session.serverScreen != nil {
+			session.serverScreen.restoreFailedChat(sessionUpdate.text, sessionUpdate.err.Error())
+		}
+
+	case downloadReplyMsg:
+		return m.handleDownloadReplyForSession(session, sessionUpdate)
+
+	case uploadReplyMsg:
+		return m.handleUploadReplyForSession(session, sessionUpdate)
+
+	case agreementMsg:
+		m.enqueueAgreement(session, sessionUpdate.text)
+		return m, m.showNextPendingAgreement()
+
+	case agreementSendResultMsg:
+		if !session.hasPendingAgreement || sessionUpdate.token != session.pendingAgreementToken {
+			break
+		}
+		if sessionUpdate.err != nil {
+			session.agreementSubmitting = false
+			if m.isAgreementModalForSession(session.ID) &&
+				m.modalScreen.agreementToken == session.pendingAgreementToken {
+				return m, m.modalScreen.setAgreementError(fmt.Sprintf("Failed to accept server agreement: %v", sessionUpdate.err))
+			}
+		}
+
 	case agreedMsg:
-		if session == m.activeSession() {
+		m.clearPendingAgreement(session)
+		session.NavigateTo(ScreenServerUI)
+		if m.isAgreementModalForSession(session.ID) {
+			if cmd := m.advanceAgreementModal(); cmd != nil {
+				return m, cmd
+			}
+		}
+		// An acknowledgement for a queued agreement can arrive before the
+		// agreement currently on screen. Do not let that background response
+		// dismiss the unresolved modal.
+		if session == m.activeSession() && !m.isShowingAgreementModal() {
 			m.NavigateTo(ScreenServerUI)
 		}
 	}
@@ -154,6 +191,12 @@ func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.logger.Error("Received error message", "text", errorMessage.text)
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundError)
+	}
+	if m.isShowingAgreementModal() {
+		// Preserve the agreement form's current lifecycle. In particular, an
+		// unrelated error must not make an in-flight submission look retryable.
+		m.modalScreen.setAgreementNotice(errorMessage.text)
+		return m, nil
 	}
 	// Pop loading screen if it's active, so error modal replaces it properly
 	if m.CurrentScreen() == ScreenLoading {
@@ -196,20 +239,109 @@ func (m *Model) handleServerMsgMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleAgreementMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Pop loading screen if it's active
-	if m.CurrentScreen() == ScreenLoading {
+	agreementMessage := msg.(agreementMsg)
+	session := m.activeSession()
+	if session != nil {
+		m.enqueueAgreement(session, agreementMessage.text)
+		return m, m.showNextPendingAgreement()
+	}
+	return m, m.showAgreementModal("", agreementMessage.text, 0, false)
+}
+
+func (m *Model) isAgreementModalForSession(sessionID string) bool {
+	return m.isShowingAgreementModal() && m.modalScreen.sessionID == sessionID
+}
+
+func (m *Model) isShowingAgreementModal() bool {
+	return m.CurrentScreen() == ScreenModal && m.modalScreen != nil &&
+		m.modalScreen.modalType == ModalTypeAgreement
+}
+
+func (m *Model) nextPendingAgreement() *ServerSession {
+	for len(m.agreementQueue) > 0 {
+		session := m.getSessionByID(m.agreementQueue[0])
+		if session != nil && session.hasPendingAgreement {
+			return session
+		}
+		m.agreementQueue = m.agreementQueue[1:]
+	}
+	return nil
+}
+
+func (m *Model) enqueueAgreement(session *ServerSession, text string) {
+	if session == nil || session.hasPendingAgreement {
+		return
+	}
+	m.nextAgreementToken++
+	if m.nextAgreementToken == 0 {
+		m.nextAgreementToken++
+	}
+	session.pendingAgreement = text
+	session.hasPendingAgreement = true
+	session.pendingAgreementToken = m.nextAgreementToken
+	session.agreementSubmitting = false
+	m.agreementQueue = append(m.agreementQueue, session.ID)
+}
+
+func (m *Model) clearPendingAgreement(session *ServerSession) {
+	if session == nil {
+		return
+	}
+	session.pendingAgreement = ""
+	session.hasPendingAgreement = false
+	session.pendingAgreementToken = 0
+	session.agreementSubmitting = false
+
+	filtered := m.agreementQueue[:0]
+	for _, sessionID := range m.agreementQueue {
+		if sessionID != session.ID {
+			filtered = append(filtered, sessionID)
+		}
+	}
+	m.agreementQueue = filtered
+}
+
+func (m *Model) showNextPendingAgreement() tea.Cmd {
+	// Any visible modal owns the single modal presentation slot. In
+	// particular, do not replace the currently visible agreement merely
+	// because another session appears earlier in the session list.
+	if m.CurrentScreen() == ScreenModal {
+		return nil
+	}
+	if session := m.nextPendingAgreement(); session != nil {
+		return m.showAgreementModal(session.ID, session.pendingAgreement, session.pendingAgreementToken, false)
+	}
+	return nil
+}
+
+func (m *Model) advanceAgreementModal() tea.Cmd {
+	if session := m.nextPendingAgreement(); session != nil {
+		return m.showAgreementModal(session.ID, session.pendingAgreement, session.pendingAgreementToken, true)
+	}
+	if m.isShowingAgreementModal() {
 		m.PopScreen()
 	}
-	agreementMessage := msg.(agreementMsg)
+	return nil
+}
+
+func (m *Model) showAgreementModal(sessionID, text string, token uint64, replace bool) tea.Cmd {
+	// Only remove a loading screen when it belongs to the session whose
+	// agreement is being shown.
+	if session := m.activeSession(); session != nil && session.ID == sessionID && m.CurrentScreen() == ScreenLoading {
+		m.PopScreen()
+	}
 	m.modalScreen = NewModalScreen(
 		ModalTypeAgreement,
 		"Server Agreement",
-		agreementMessage.text,
+		text,
 		[]string{"Disagree", "Agree"},
 		m,
 	)
-	m.PushScreen(ScreenModal)
-	return m, m.modalScreen.Init()
+	m.modalScreen.bindAgreement(sessionID, token)
+	if !replace {
+		m.PushScreen(ScreenModal)
+	}
+	return m.modalScreen.Init()
 }
 
 func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

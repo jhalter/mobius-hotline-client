@@ -170,8 +170,11 @@ func (m *Model) removeSession(index int) {
 		return
 	}
 
-	// Clean up the session
-	m.sessions[index].Disconnect()
+	// Clean up transfers before disconnecting so pending tasks always reach a
+	// terminal state even when no protocol reply can arrive.
+	session := m.sessions[index]
+	m.failPendingTransfersForSession(session)
+	session.Disconnect()
 
 	// Remove from slice
 	m.sessions = append(m.sessions[:index], m.sessions[index+1:]...)

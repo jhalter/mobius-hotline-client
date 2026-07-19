@@ -98,6 +98,7 @@ func TestDownloadAndUploadRepliesRequireFixedSizeFields(t *testing.T) {
 
 func TestHandleDownloadFileEmitsParsedReply(t *testing.T) {
 	m := newTestModel(t)
+	session := newTestSession("download-origin")
 	collector := &messageCollector{}
 	m.messageSink = collector.send
 
@@ -114,16 +115,24 @@ func TestHandleDownloadFileEmitsParsedReply(t *testing.T) {
 		},
 	}
 
-	if _, err := m.HandleDownloadFile(context.Background(), nil, tx); err != nil {
+	handler := m.makeSessionHandler(session.ID, m.HandleDownloadFile)
+	if _, err := handler(context.Background(), nil, tx); err != nil {
 		t.Fatalf("HandleDownloadFile() error = %v", err)
 	}
 	messages := collector.all()
 	if len(messages) != 1 {
 		t.Fatalf("emitted %d messages, want 1", len(messages))
 	}
-	got, ok := messages[0].(downloadReplyMsg)
+	scoped, ok := messages[0].(SessionMsg)
 	if !ok {
-		t.Fatalf("emitted %T, want downloadReplyMsg", messages[0])
+		t.Fatalf("emitted %T, want SessionMsg", messages[0])
+	}
+	if scoped.SessionID != session.ID {
+		t.Fatalf("SessionID = %q, want %q", scoped.SessionID, session.ID)
+	}
+	got, ok := scoped.Msg.(downloadReplyMsg)
+	if !ok {
+		t.Fatalf("scoped message = %T, want downloadReplyMsg", scoped.Msg)
 	}
 	if got.txID != tx.ID || got.refNum != ([4]byte{5, 6, 7, 8}) || got.transferSize != 1234 || got.fileSize != 1000 {
 		t.Fatalf("downloadReplyMsg = %#v", got)
@@ -206,14 +215,16 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 
 	t.Run("agreement", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
+		ctx := context.WithValue(context.Background(), sessionIDKey, "agreement-session")
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldData, []byte("terms\rapply")),
 		}}
-		if _, err := m.HandleClientTranShowAgreement(context.Background(), nil, tx); err != nil {
+		if _, err := m.HandleClientTranShowAgreement(ctx, nil, tx); err != nil {
 			t.Fatalf("HandleClientTranShowAgreement() error = %v", err)
 		}
-		if got := onlyMessage(t, collector.all()).(agreementMsg).text; got != "terms\napply" {
-			t.Fatalf("agreement text = %q, want terms\\napply", got)
+		got := onlyMessage(t, collector.all()).(SessionMsg)
+		if got.SessionID != "agreement-session" || got.Msg.(agreementMsg).text != "terms\napply" {
+			t.Fatalf("agreement message = %#v", got)
 		}
 	})
 
@@ -387,6 +398,7 @@ func TestNewsCategoryParserHandlesCategoryRecords(t *testing.T) {
 
 func TestHandleUploadFileEmitsParsedReply(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
+	session := newTestSession("upload-origin")
 	tx := &hotline.Transaction{
 		ID: [4]byte{1, 2, 3, 4},
 		Fields: []hotline.Field{
@@ -394,10 +406,15 @@ func TestHandleUploadFileEmitsParsedReply(t *testing.T) {
 		},
 	}
 
-	if _, err := m.HandleUploadFile(context.Background(), nil, tx); err != nil {
+	handler := m.makeSessionHandler(session.ID, m.HandleUploadFile)
+	if _, err := handler(context.Background(), nil, tx); err != nil {
 		t.Fatalf("HandleUploadFile() error = %v", err)
 	}
-	got := onlyMessage(t, collector.all()).(uploadReplyMsg)
+	scoped := onlyMessage(t, collector.all()).(SessionMsg)
+	if scoped.SessionID != session.ID {
+		t.Fatalf("SessionID = %q, want %q", scoped.SessionID, session.ID)
+	}
+	got := scoped.Msg.(uploadReplyMsg)
 	if got.txID != tx.ID || got.refNum != ([4]byte{5, 6, 7, 8}) {
 		t.Fatalf("uploadReplyMsg = %#v", got)
 	}

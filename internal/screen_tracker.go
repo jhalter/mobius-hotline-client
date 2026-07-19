@@ -1,9 +1,9 @@
 package internal
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
-	"net"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -156,17 +156,34 @@ func newTrackerDelegate() list.DefaultDelegate {
 	return d
 }
 
-// fetchTrackerList fetches the server list from the configured tracker
+const (
+	trackerDialTimeout       = 5 * time.Second
+	trackerConnectionTimeout = 10 * time.Second
+)
+
+// fetchTrackerList fetches the server list using the default network effect.
 func fetchTrackerList(tracker string) tea.Cmd {
+	var effects Model
+	return fetchTrackerListWithDial(tracker, effects.dialContext)
+}
+
+func fetchTrackerListWithDial(tracker string, dialContext dialContextFunc) tea.Cmd {
+	return fetchTrackerListWithContext(context.Background(), tracker, dialContext)
+}
+
+func fetchTrackerListWithContext(parent context.Context, tracker string, dialContext dialContextFunc) tea.Cmd {
 	return func() tea.Msg {
-		conn, err := net.DialTimeout("tcp", tracker, 5*time.Second)
+		ctx, cancel := context.WithTimeout(parent, trackerDialTimeout)
+		defer cancel()
+
+		conn, err := dialContext(ctx, "tcp", tracker)
 		if err != nil {
 			return errorMsg{text: fmt.Sprintf("Error connecting to tracker:\n%v", err)}
 		}
 		defer func() { _ = conn.Close() }()
 
 		// Set read deadline to prevent hanging
-		if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		if err := conn.SetDeadline(time.Now().Add(trackerConnectionTimeout)); err != nil {
 			return errorMsg{text: fmt.Sprintf("Error setting connection deadline:\n%v", err)}
 		}
 

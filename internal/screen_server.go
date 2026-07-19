@@ -100,6 +100,7 @@ type ServerScreen struct {
 	// Screen-specific state
 	chatMessages    []string // Store original formatted messages for re-wrapping
 	chatContent     string   // Rendered chat content
+	chatError       string   // Last local outbound chat failure
 	chatWasAtBottom bool     // Track scroll position for smart auto-scroll
 	focusOnUserList bool     // true = user list focused, false = chat input focused
 	selectedUserIdx int      // index of selected user in userList
@@ -252,11 +253,20 @@ func (s *ServerScreen) View() tea.View {
 		BorderForeground(style.CurrentTheme.BorderPrimary).
 		Render(s.userViewport.View())
 
+	chatInput := style.BoxStyle.Render(s.chatInput.View())
+	if s.chatError != "" {
+		chatInput = lipgloss.JoinVertical(
+			lipgloss.Left,
+			chatInput,
+			lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render(s.chatError),
+		)
+	}
+
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
 		lipgloss.JoinHorizontal(
 			lipgloss.Top,
-			lipgloss.JoinVertical(lipgloss.Left, chatView, style.BoxStyle.Render(s.chatInput.View())),
+			lipgloss.JoinVertical(lipgloss.Left, chatView, chatInput),
 			lipgloss.JoinVertical(lipgloss.Left, userView, s.model.renderTaskWidget()),
 		),
 		shortcuts,
@@ -388,6 +398,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 			// Send chat message
 			text := s.chatInput.Value()
 			if text != "" {
+				s.chatError = ""
 				s.chatInput.SetValue("")
 				return s, func() tea.Msg {
 					return ServerSendChatMsg{Text: text}
@@ -442,6 +453,16 @@ func (s *ServerScreen) AddChatMessage(formattedMsg string) {
 func (s *ServerScreen) FocusChatInput() {
 	s.focusOnUserList = false
 	s.chatInput.Focus()
+}
+
+func (s *ServerScreen) restoreFailedChat(text, errorText string) {
+	if current := s.chatInput.Value(); current == "" {
+		s.chatInput.SetValue(text)
+	} else if current != text {
+		s.chatInput.SetValue(text + " " + current)
+	}
+	s.chatError = errorText
+	s.FocusChatInput()
 }
 
 // wrapChatMessage wraps a chat message to fit within the chat viewport width

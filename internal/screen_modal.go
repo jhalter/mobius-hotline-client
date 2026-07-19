@@ -23,9 +23,11 @@ const (
 type ModalCancelledMsg struct{}
 
 type ModalButtonClickedMsg struct {
-	Title         string    // Modal title for context
-	ButtonClicked string    // Which button was clicked
-	Type          ModalType // Modal type for proper handling
+	Title          string    // Modal title for context
+	ButtonClicked  string    // Which button was clicked
+	Type           ModalType // Modal type for proper handling
+	SessionID      string    // Originating session for session-bound modals
+	AgreementToken uint64    // Identity of the agreement that produced this action
 }
 
 // ModalScreen encapsulates the modal dialog component
@@ -37,10 +39,13 @@ type ModalScreen struct {
 	width, height int
 
 	// Modal state
-	modalType ModalType
-	title     string
-	content   string
-	buttons   []string
+	modalType      ModalType
+	title          string
+	content        string
+	buttons        []string
+	sessionID      string
+	agreementToken uint64
+	errorText      string
 }
 
 // NewModalScreen creates a new modal screen instance
@@ -182,9 +187,11 @@ func (s *ModalScreen) handleFormComplete() tea.Cmd {
 
 	return func() tea.Msg {
 		return ModalButtonClickedMsg{
-			Title:         s.title,
-			ButtonClicked: buttonClicked,
-			Type:          s.modalType,
+			Title:          s.title,
+			ButtonClicked:  buttonClicked,
+			Type:           s.modalType,
+			SessionID:      s.sessionID,
+			AgreementToken: s.agreementToken,
 		}
 	}
 }
@@ -200,6 +207,16 @@ func (s *ModalScreen) View() tea.View {
 		body = lipgloss.NewStyle().
 			Padding(1).
 			Render(wordwrap.String(s.content, 56))
+	}
+	if s.errorText != "" {
+		body = lipgloss.JoinVertical(
+			lipgloss.Left,
+			body,
+			lipgloss.NewStyle().
+				Foreground(style.CurrentTheme.Error).
+				Width(56).
+				Render(wordwrap.String(s.errorText, 56)),
+		)
 	}
 
 	// Render the huh form buttons
@@ -234,4 +251,19 @@ func (s *ModalScreen) SetSize(width, height int) {
 // GetTitle returns the modal title (for parent context)
 func (s *ModalScreen) GetTitle() string {
 	return s.title
+}
+
+func (s *ModalScreen) bindAgreement(sessionID string, token uint64) {
+	s.sessionID = sessionID
+	s.agreementToken = token
+}
+
+func (s *ModalScreen) setAgreementError(text string) tea.Cmd {
+	s.errorText = text
+	s.initForm()
+	return s.Init()
+}
+
+func (s *ModalScreen) setAgreementNotice(text string) {
+	s.errorText = text
 }

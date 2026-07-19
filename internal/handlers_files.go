@@ -104,8 +104,6 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 		Status:    TaskPending,
 		StartTime: time.Now(),
 	}
-	m.taskManager.Add(task)
-
 	t := hotline.NewTransaction(
 		hotline.TranDownloadFile,
 		[2]byte{},
@@ -116,7 +114,12 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(pathStr)))
 	}
 
-	session.pendingDownloads[t.ID] = task.ID
+	var err error
+	t, err = reserveTransferTransaction(session, t, task.ID, false)
+	if err != nil {
+		return func() tea.Msg { return errorMsg{text: err.Error()} }
+	}
+	m.taskManager.Add(task)
 	sessionID := session.ID
 	client := session.hlClient
 	taskID := task.ID

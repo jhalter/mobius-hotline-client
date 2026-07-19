@@ -207,8 +207,12 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 	agreement := string(t.GetField(hotline.FieldData).Data)
 	agreement = strings.ReplaceAll(agreement, "\r", "\n")
 
-	// Show agreement modal with Agree/Disagree options
-	m.send(agreementMsg{text: agreement})
+	// Show the agreement for the session that received it, even if the user
+	// switches tabs before the update loop handles this message.
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       agreementMsg{text: agreement},
+	})
 
 	return res, err
 }
@@ -249,11 +253,14 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 	var refNumBytes [4]byte
 	copy(refNumBytes[:], refNumField.Data)
 
-	m.send(downloadReplyMsg{
-		txID:         t.ID,
-		refNum:       refNumBytes,
-		transferSize: transferSize,
-		fileSize:     fileSize,
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg: downloadReplyMsg{
+			txID:         t.ID,
+			refNum:       refNumBytes,
+			transferSize: transferSize,
+			fileSize:     fileSize,
+		},
 	})
 
 	return nil, nil
@@ -264,17 +271,20 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 		return nil, nil
 	}
 
-	refNum := t.GetField(hotline.FieldRefNum).Data
-	if len(refNum) < 4 {
+	refNumField := t.GetField(hotline.FieldRefNum)
+	if refNumField == nil || len(refNumField.Data) < 4 {
 		return nil, fmt.Errorf("missing reference number in upload response")
 	}
 
 	var refNumBytes [4]byte
-	copy(refNumBytes[:], refNum)
+	copy(refNumBytes[:], refNumField.Data)
 
-	m.send(uploadReplyMsg{
-		txID:   t.ID,
-		refNum: refNumBytes,
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg: uploadReplyMsg{
+			txID:   t.ID,
+			refNum: refNumBytes,
+		},
 	})
 	m.logger.Info("Upload transaction ID", "id", t.ID)
 

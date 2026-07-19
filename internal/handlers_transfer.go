@@ -2,6 +2,7 @@ package internal
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,85 @@ import (
 	"github.com/google/uuid"
 	"github.com/jhalter/mobius/hotline"
 )
+
+const maxTransferTransactionIDProbes = 16
+
+var errTransferSessionDisconnected = errors.New("server session disconnected before the transfer started")
+
+func (m *Model) failTransferTask(task *Task, err error) {
+	if task == nil {
+		return
+	}
+	task.Status = TaskFailed
+	task.Error = err
+	task.EndTime = time.Now()
+	delete(m.taskProgress, task.ID)
+}
+
+func (m *Model) failPendingTransfersForSession(session *ServerSession) {
+	if session == nil {
+		return
+	}
+	for txID, taskID := range session.pendingDownloads {
+		m.failTransferTask(m.taskManager.Get(taskID), errTransferSessionDisconnected)
+		delete(session.pendingDownloads, txID)
+	}
+	for txID, taskID := range session.pendingUploads {
+		m.failTransferTask(m.taskManager.Get(taskID), errTransferSessionDisconnected)
+		delete(session.pendingUploads, txID)
+	}
+}
+
+func reserveTransferTransaction(session *ServerSession, transaction hotline.Transaction, taskID string, upload bool) (hotline.Transaction, error) {
+	if session.pendingDownloads == nil {
+		session.pendingDownloads = make(map[[4]byte]string)
+	}
+	if session.pendingUploads == nil {
+		session.pendingUploads = make(map[[4]byte]string)
+	}
+
+	candidate := binary.BigEndian.Uint32(transaction.ID[:])
+	for range maxTransferTransactionIDProbes {
+		if transaction.ID != ([4]byte{}) {
+			_, downloadCollision := session.pendingDownloads[transaction.ID]
+			_, uploadCollision := session.pendingUploads[transaction.ID]
+			if !downloadCollision && !uploadCollision {
+				if upload {
+					session.pendingUploads[transaction.ID] = taskID
+				} else {
+					session.pendingDownloads[transaction.ID] = taskID
+				}
+				return transaction, nil
+			}
+		}
+
+		candidate++
+		if candidate == 0 {
+			candidate++
+		}
+		binary.BigEndian.PutUint32(transaction.ID[:], candidate)
+	}
+
+	return hotline.Transaction{}, fmt.Errorf("unable to reserve a transfer transaction ID after %d attempts", maxTransferTransactionIDProbes)
+}
+
+func transferServerAddress(session *ServerSession) (string, error) {
+	if session == nil || session.hlClient == nil {
+		return "", errors.New("file transfer session has no Hotline client")
+	}
+	if session.hlClient.Connection == nil {
+		return "", errors.New("file transfer session has no server connection")
+	}
+	remoteAddr := session.hlClient.Connection.RemoteAddr()
+	if remoteAddr == nil {
+		return "", errors.New("file transfer session connection has no remote address")
+	}
+	serverAddr := remoteAddr.String()
+	if _, err := fileTransferAddress(serverAddr); err != nil {
+		return "", fmt.Errorf("file transfer session has an invalid server address: %w", err)
+	}
+	return serverAddr, nil
+}
 
 func (m *Model) handleTaskProgressMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	taskProgressMessage := msg.(taskProgressMsg)
@@ -85,11 +165,7 @@ func (m *Model) handleTransferRequestResultMsg(msg tea.Msg) (tea.Model, tea.Cmd)
 			delete(session.pendingDownloads, result.txID)
 		}
 	}
-	if task := m.taskManager.Get(result.taskID); task != nil {
-		task.Status = TaskFailed
-		task.Error = result.err
-		task.EndTime = time.Now()
-	}
+	m.failTransferTask(m.taskManager.Get(result.taskID), result.err)
 
 	return m, func() tea.Msg { return errorMsg{text: result.err.Error()} }
 }
@@ -114,8 +190,6 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		StartTime:  time.Now(),
 		LocalPath:  prepared.localPath,
 	}
-	m.taskManager.Add(task)
-
 	sizeBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(sizeBytes, uint32(prepared.fileSize))
 	fields := []hotline.Field{
@@ -127,7 +201,12 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		fields = append(fields, hotline.NewField(hotline.FieldFilePath, pathBytes))
 	}
 	t := hotline.NewTransaction(hotline.TranUploadFile, [2]byte{}, fields...)
-	session.pendingUploads[t.ID] = task.ID
+	var err error
+	t, err = reserveTransferTransaction(session, t, task.ID, true)
+	if err != nil {
+		return m, func() tea.Msg { return errorMsg{text: err.Error()} }
+	}
+	m.taskManager.Add(task)
 
 	client := session.hlClient
 	sessionID := session.ID
@@ -153,24 +232,38 @@ func (m *Model) handleDownloadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	downloadReply := msg.(downloadReplyMsg)
-	taskID := session.pendingDownloads[downloadReply.txID]
-	delete(session.pendingDownloads, downloadReply.txID)
+	return m.handleDownloadReplyForSession(session, msg.(downloadReplyMsg))
+}
+
+func (m *Model) handleDownloadReplyForSession(session *ServerSession, downloadReply downloadReplyMsg) (tea.Model, tea.Cmd) {
+	taskID, ok := session.pendingDownloads[downloadReply.txID]
+	if !ok {
+		return m, nil
+	}
 
 	task := m.taskManager.Get(taskID)
-	if task != nil {
-		task.TotalBytes = int64(downloadReply.transferSize)
-		task.Status = TaskActive
-
-		serverAddr := session.hlClient.Connection.RemoteAddr().String()
-		downloadDir := m.downloadDir
-		taskID := task.ID
-		fileName := task.FileName
-		return m, func() tea.Msg {
-			return m.performFileTransfer(serverAddr, downloadDir, taskID, fileName, downloadReply.refNum, downloadReply.transferSize)
-		}
+	if task == nil {
+		delete(session.pendingDownloads, downloadReply.txID)
+		return m, nil
 	}
-	return m, nil
+	serverAddr, err := transferServerAddress(session)
+	if err != nil {
+		delete(session.pendingDownloads, downloadReply.txID)
+		m.failTransferTask(task, err)
+		return m, nil
+	}
+
+	delete(session.pendingDownloads, downloadReply.txID)
+	task.TotalBytes = int64(downloadReply.transferSize)
+	task.Status = TaskActive
+
+	downloadDir := m.downloadDir
+	taskID = task.ID
+	fileName := task.FileName
+	dialContext := m.resolvedDialContext()
+	return m, func() tea.Msg {
+		return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, downloadReply.refNum, downloadReply.transferSize, openDownloadOutput, dialContext)
+	}
 }
 
 func (m *Model) handleUploadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -178,23 +271,32 @@ func (m *Model) handleUploadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	uploadReply := msg.(uploadReplyMsg)
+	return m.handleUploadReplyForSession(session, msg.(uploadReplyMsg))
+}
+
+func (m *Model) handleUploadReplyForSession(session *ServerSession, uploadReply uploadReplyMsg) (tea.Model, tea.Cmd) {
 	taskID, ok := session.pendingUploads[uploadReply.txID]
 	if !ok {
 		return m, nil
 	}
-	delete(session.pendingUploads, uploadReply.txID)
-
 	task := m.taskManager.Get(taskID)
 	if task == nil {
+		delete(session.pendingUploads, uploadReply.txID)
+		return m, nil
+	}
+	serverAddr, err := transferServerAddress(session)
+	if err != nil {
+		delete(session.pendingUploads, uploadReply.txID)
+		m.failTransferTask(task, err)
 		return m, nil
 	}
 
+	delete(session.pendingUploads, uploadReply.txID)
 	task.Status = TaskActive
 
-	serverAddr := session.hlClient.Connection.RemoteAddr().String()
 	localPath := task.LocalPath
+	dialContext := m.resolvedDialContext()
 	return m, func() tea.Msg {
-		return m.performFileUpload(serverAddr, taskID, localPath, uploadReply.refNum)
+		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply.refNum, dialContext)
 	}
 }

@@ -82,6 +82,9 @@ Global and overlay screens are stored directly on `Model` and use the root
 
 Tasks are global because transfers may span multiple server sessions. Modal and
 file-picker screens are also global overlays even when a session initiated them.
+Session-bound overlays carry their originating session ID through their action
+messages; for example, an agreement remains tied to the server that supplied it
+even if the user switches tabs before accepting or declining it.
 
 ### Session screens
 
@@ -192,7 +195,8 @@ Keep ownership boundaries clear:
   parse protocol data and enqueue messages with `Model.send`; they do not edit
   screen state directly.
 - `SessionMsg` is used when a background result must mutate the session named by
-  its ID rather than whichever session is active when the result arrives.
+  its ID rather than whichever session is active when the result arrives. This
+  includes protocol agreements and local send results as well as server data.
 - File-transfer workers in
   [`internal/file_transfer.go`](../internal/file_transfer.go) report progress and
   completion through typed messages.

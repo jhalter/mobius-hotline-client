@@ -32,8 +32,7 @@ func (m *Model) handleServerDisconnectRequestedAction(tea.Msg) (tea.Model, tea.C
 }
 
 func (m *Model) handleServerSendChatAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleServerSendChatMsg(msg.(ServerSendChatMsg))
-	return m, nil
+	return m, m.handleServerSendChatMsg(msg.(ServerSendChatMsg))
 }
 
 func (m *Model) handleServerOpenNewsAction(tea.Msg) (tea.Model, tea.Cmd) {

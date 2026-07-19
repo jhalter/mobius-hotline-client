@@ -48,6 +48,13 @@ func (m *Model) handleModalButtonClickedMsgHandler(msg tea.Msg) (tea.Model, tea.
 
 // handleModalCancelledMsg handles when the modal is cancelled (ESC pressed)
 func (m *Model) handleModalCancelledMsg() tea.Cmd {
+	// Agreements are not dismissible without an explicit decision. Keeping the
+	// modal open also prevents a pending agreement from becoming hidden with no
+	// event available to present it again.
+	if m.isShowingAgreementModal() {
+		return nil
+	}
+
 	// If this is a PM modal, pop from the PM stack
 	if session := m.activeSession(); session != nil && m.isShowingPrivateMessageModal() && len(session.privateMessages) > 0 {
 		session.privateMessages = session.privateMessages[:len(session.privateMessages)-1]
@@ -61,7 +68,7 @@ func (m *Model) handleModalCancelledMsg() tea.Cmd {
 	}
 
 	m.PopScreen()
-	return nil
+	return m.showNextPendingAgreement()
 }
 
 // handleLoadingCancelledMsgHandler handles when the loading screen is cancelled (ESC pressed)
@@ -77,17 +84,45 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 	// Handle different modal types
 	switch msg.Type {
 	case ModalTypeAgreement:
+		if msg.SessionID != "" {
+			if !m.isAgreementModalForSession(msg.SessionID) {
+				return nil
+			}
+			session = m.getSessionByID(msg.SessionID)
+			if session == nil || !session.hasPendingAgreement ||
+				m.modalScreen.agreementToken != session.pendingAgreementToken ||
+				(msg.AgreementToken != 0 && msg.AgreementToken != m.modalScreen.agreementToken) {
+				return nil
+			}
+		}
 		if session == nil {
-			m.PopScreen()
-			return nil
+			cmd := m.advanceAgreementModal()
+			if m.isShowingAgreementModal() {
+				return cmd
+			}
+			if len(m.sessions) == 0 {
+				m.NavigateTo(ScreenHome)
+			} else {
+				m.NavigateTo(ScreenServerUI)
+			}
+			return cmd
 		}
 		if msg.ButtonClicked == "Agree" {
+			if session.agreementSubmitting {
+				return nil
+			}
+			session.agreementSubmitting = true
 			// User agreed - send TranAgreed asynchronously
 			client := session.hlClient
+			sessionID := session.ID
+			agreementToken := session.pendingAgreementToken
 			username := m.prefs.Username
 			icon := append([]byte(nil), m.prefs.IconBytes()...)
+			if m.modalScreen != nil && m.modalScreen.modalType == ModalTypeAgreement && m.modalScreen.sessionID == sessionID {
+				m.modalScreen.errorText = ""
+			}
 			return func() tea.Msg {
-				_ = client.Send(hotline.NewTransaction(
+				err := client.Send(hotline.NewTransaction(
 					hotline.TranAgreed,
 					[2]byte{},
 					hotline.NewField(hotline.FieldUserName, []byte(username)),
@@ -95,18 +130,36 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 					hotline.NewField(hotline.FieldUserFlags, []byte{0x00, 0x00}),
 					hotline.NewField(hotline.FieldOptions, []byte{0x00, 0x00}),
 				))
-				return nil
+				if err != nil {
+					m.logger.Error("Error accepting server agreement", "err", err)
+				}
+				return SessionMsg{
+					SessionID: sessionID,
+					Msg: agreementSendResultMsg{
+						token: agreementToken,
+						err:   err,
+					},
+				}
 			}
 		}
-		// User disagreed - disconnect and return to home
+		// User disagreed. Remove only the originating session and reuse the
+		// existing modal slot for the next pending agreement, if any.
+		wasVisible := msg.SessionID == "" || m.isAgreementModalForSession(session.ID)
+		m.clearPendingAgreement(session)
 		session.clientDisconnecting = true
 		sessionIndex := m.getSessionIndex(session.ID)
 		if sessionIndex >= 0 {
 			m.removeSession(sessionIndex)
 		}
+		if wasVisible {
+			cmd := m.advanceAgreementModal()
+			if m.isShowingAgreementModal() {
+				return cmd
+			}
+		}
 		if len(m.sessions) == 0 {
 			m.NavigateTo(ScreenHome)
-		} else {
+		} else if !m.isShowingAgreementModal() {
 			m.NavigateTo(ScreenServerUI)
 		}
 		return nil
@@ -118,6 +171,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 		}
 		if msg.ButtonClicked == "Exit" {
 			// Signal that client is initiating disconnect
+			m.clearPendingAgreement(session)
 			session.clientDisconnecting = true
 			sessionIndex := m.getSessionIndex(session.ID)
 			if sessionIndex >= 0 {
@@ -128,10 +182,11 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			} else {
 				m.NavigateTo(ScreenServerUI)
 			}
-			return nil
+			return m.showNextPendingAgreement()
 		}
 		// Cancel - return to previous screen
 		m.PopScreen()
+		return m.showNextPendingAgreement()
 
 	case ModalTypePrivateMessage:
 		if session == nil {
@@ -164,11 +219,11 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			return cmd
 		}
 		m.PopScreen()
+		return m.showNextPendingAgreement()
 
 	default:
 		// Generic modal (errors, file info, etc.) - return to previous screen
 		m.PopScreen()
+		return m.showNextPendingAgreement()
 	}
-
-	return nil
 }
