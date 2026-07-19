@@ -59,11 +59,12 @@ type Model struct {
 	messageSink func(tea.Msg)
 
 	// Configuration
-	cfgPath     string
-	prefs       *Settings
-	logger      *slog.Logger
-	debugBuffer *DebugBuffer
-	soundPlayer *SoundPlayer
+	cfgPath           string
+	prefs             *Settings
+	preferencesWriter func(string, Settings) error
+	logger            *slog.Logger
+	debugBuffer       *DebugBuffer
+	soundPlayer       *SoundPlayer
 
 	msgHandlers map[reflect.Type]msgHandler
 
@@ -874,9 +875,12 @@ func (m *Model) waitForSessionDisconnect(sessionID string, client *hotline.Clien
 }
 
 func (m *Model) savePreferences() error {
-	out, err := yaml.Marshal(m.prefs)
-	if err != nil {
-		return err
+	return m.persistPreferences(*m.prefs)
+}
+
+func (m *Model) persistPreferences(settings Settings) error {
+	if m.preferencesWriter != nil {
+		return m.preferencesWriter(m.cfgPath, settings)
 	}
-	return os.WriteFile(m.cfgPath, out, 0666)
+	return SaveSettingsAtomic(m.cfgPath, settings)
 }

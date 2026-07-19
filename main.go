@@ -10,7 +10,6 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/jhalter/mobius-hotline-client/internal"
 	"github.com/muesli/termenv"
-	"gopkg.in/yaml.v3"
 )
 
 // Values swapped in by go-releaser at build time
@@ -67,9 +66,5 @@ func defaultConfigPath() string {
 }
 
 func createDefaultConfig(path string) error {
-	data, err := yaml.Marshal(internal.DefaultSettings)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0644)
+	return internal.SaveSettingsAtomic(path, internal.DefaultSettings)
 }

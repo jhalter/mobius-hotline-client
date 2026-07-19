@@ -16,15 +16,237 @@ import (
 	"github.com/jhalter/mobius/hotline"
 )
 
+const (
+	flattenedFileHeaderSize    = 24
+	flattenedForkHeaderSize    = 16
+	maxFlattenedTransferSize   = uint64(1<<32 - 1)
+	maxInformationForkSize     = uint32(1 << 20) // Metadata should stay well below 1 MiB.
+	appleDoubleHeaderSize      = 26
+	appleDoubleEntrySize       = 12
+	appleDoubleMagic           = uint32(0x00051607)
+	appleDoubleVersion1        = uint32(0x00010000)
+	appleDoubleVersion2        = uint32(0x00020000)
+	appleDoubleResourceEntryID = uint32(2)
+	maxAppleDoubleEntryCount   = uint16(64)
+)
+
+type appleDoubleResourceDescriptor struct {
+	offset int64
+	size   int64
+}
+
+func fileTransferAddress(serverAddr string) (string, error) {
+	host, portText, err := net.SplitHostPort(serverAddr)
+	if err != nil {
+		return "", fmt.Errorf("split host and port: %w", err)
+	}
+	if strings.TrimSpace(host) == "" {
+		return "", fmt.Errorf("host is empty")
+	}
+	if strings.TrimSpace(host) != host || strings.ContainsAny(host, "\x00\r\n\t ") {
+		return "", fmt.Errorf("host %q contains whitespace or control characters", host)
+	}
+
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil {
+		return "", fmt.Errorf("invalid port %q: %w", portText, err)
+	}
+	if port == 0 || port >= 65535 {
+		return "", fmt.Errorf("server port %d cannot derive a valid transfer port", port)
+	}
+	return net.JoinHostPort(host, strconv.FormatUint(port+1, 10)), nil
+}
+
+func parseFlattenedFileHeader(header []byte) (uint16, error) {
+	if len(header) != flattenedFileHeaderSize {
+		return 0, fmt.Errorf("FFO header is %d bytes, want %d", len(header), flattenedFileHeaderSize)
+	}
+	forkCount := binary.BigEndian.Uint16(header[22:24])
+	if forkCount != 2 && forkCount != 3 {
+		return 0, fmt.Errorf("unsupported FFO fork count %d, want 2 or 3", forkCount)
+	}
+	return forkCount, nil
+}
+
+func parseFlattenedForkHeader(header []byte, expectedType string, advertisedSize uint32) (uint32, error) {
+	if len(header) != flattenedForkHeaderSize {
+		return 0, fmt.Errorf("%s fork header is %d bytes, want %d", expectedType, len(header), flattenedForkHeaderSize)
+	}
+	gotType := string(header[:4])
+	if gotType != expectedType {
+		return 0, fmt.Errorf("unexpected fork type %q, want %q", gotType, expectedType)
+	}
+
+	size := binary.BigEndian.Uint32(header[12:16])
+	if expectedType == "INFO" && size > maxInformationForkSize {
+		return 0, fmt.Errorf("INFO fork size %d exceeds limit %d", size, maxInformationForkSize)
+	}
+	if advertisedSize > 0 && size > advertisedSize {
+		return 0, fmt.Errorf("%s fork size %d exceeds advertised transfer size %d", expectedType, size, advertisedSize)
+	}
+	return size, nil
+}
+
+func addFlattenedForkSize(total uint64, forkSize uint32) (uint64, error) {
+	forkTotal := uint64(flattenedForkHeaderSize) + uint64(forkSize)
+	if total > maxFlattenedTransferSize || forkTotal > maxFlattenedTransferSize-total {
+		return 0, fmt.Errorf("flattened file size exceeds protocol limit %d", maxFlattenedTransferSize)
+	}
+	return total + forkTotal, nil
+}
+
+func addAdvertisedForkPayload(total uint64, forkSize, advertisedSize uint32) (uint64, error) {
+	next := total + uint64(forkSize)
+	if next > maxFlattenedTransferSize {
+		return 0, fmt.Errorf("declared fork payload exceeds protocol limit %d", maxFlattenedTransferSize)
+	}
+	if advertisedSize > 0 && next > uint64(advertisedSize) {
+		return 0, fmt.Errorf("declared fork payload %d exceeds advertised transfer size %d", next, advertisedSize)
+	}
+	return next, nil
+}
+
+func calculateUploadTransferSize(fileSize int64, infoForkSize int, resourceForkSize int64) (uint32, error) {
+	if fileSize < 0 {
+		return 0, fmt.Errorf("negative data fork size %d", fileSize)
+	}
+	if infoForkSize < flattenedForkHeaderSize {
+		return 0, fmt.Errorf("information fork is %d bytes, want at least %d", infoForkSize, flattenedForkHeaderSize)
+	}
+	if infoForkSize-flattenedForkHeaderSize > int(maxInformationForkSize) {
+		return 0, fmt.Errorf("information fork payload %d exceeds limit %d", infoForkSize-flattenedForkHeaderSize, maxInformationForkSize)
+	}
+	if resourceForkSize < 0 {
+		return 0, fmt.Errorf("negative resource fork size %d", resourceForkSize)
+	}
+
+	total := uint64(flattenedFileHeaderSize)
+	components := []uint64{uint64(infoForkSize), flattenedForkHeaderSize, uint64(fileSize)}
+	if resourceForkSize > 0 {
+		components = append(components, flattenedForkHeaderSize, uint64(resourceForkSize))
+	}
+	for _, component := range components {
+		if component > maxFlattenedTransferSize-total {
+			return 0, fmt.Errorf("upload transfer size exceeds protocol limit %d", maxFlattenedTransferSize)
+		}
+		total += component
+	}
+	return uint32(total), nil
+}
+
+func writeFull(w io.Writer, data []byte) error {
+	for len(data) > 0 {
+		n, err := w.Write(data)
+		if n < 0 || n > len(data) {
+			return fmt.Errorf("invalid write count %d for %d bytes", n, len(data))
+		}
+		data = data[n:]
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.ErrNoProgress
+		}
+	}
+	return nil
+}
+
+func parseAppleDoubleResourceFork(r io.ReaderAt, fileSize int64) (appleDoubleResourceDescriptor, bool, error) {
+	if fileSize < appleDoubleHeaderSize {
+		return appleDoubleResourceDescriptor{}, false, fmt.Errorf("AppleDouble file is %d bytes, want at least %d", fileSize, appleDoubleHeaderSize)
+	}
+
+	header := make([]byte, appleDoubleHeaderSize)
+	if _, err := r.ReadAt(header, 0); err != nil {
+		return appleDoubleResourceDescriptor{}, false, fmt.Errorf("read AppleDouble header: %w", err)
+	}
+	if magic := binary.BigEndian.Uint32(header[0:4]); magic != appleDoubleMagic {
+		return appleDoubleResourceDescriptor{}, false, fmt.Errorf("invalid AppleDouble magic %#08x", magic)
+	}
+	version := binary.BigEndian.Uint32(header[4:8])
+	if version != appleDoubleVersion1 && version != appleDoubleVersion2 {
+		return appleDoubleResourceDescriptor{}, false, fmt.Errorf("unsupported AppleDouble version %#08x", version)
+	}
+
+	entryCount := binary.BigEndian.Uint16(header[24:26])
+	if entryCount > maxAppleDoubleEntryCount {
+		return appleDoubleResourceDescriptor{}, false, fmt.Errorf("AppleDouble entry count %d exceeds limit %d", entryCount, maxAppleDoubleEntryCount)
+	}
+	descriptorBytes := int64(entryCount) * appleDoubleEntrySize
+	descriptorEnd := int64(appleDoubleHeaderSize) + descriptorBytes
+	if descriptorEnd > fileSize {
+		return appleDoubleResourceDescriptor{}, false, fmt.Errorf("AppleDouble descriptors end at %d beyond file size %d", descriptorEnd, fileSize)
+	}
+
+	descriptors := make([]byte, descriptorBytes)
+	if descriptorBytes > 0 {
+		if _, err := r.ReadAt(descriptors, appleDoubleHeaderSize); err != nil {
+			return appleDoubleResourceDescriptor{}, false, fmt.Errorf("read AppleDouble descriptors: %w", err)
+		}
+	}
+	for offset := 0; offset < len(descriptors); offset += appleDoubleEntrySize {
+		entry := descriptors[offset : offset+appleDoubleEntrySize]
+		if binary.BigEndian.Uint32(entry[0:4]) != appleDoubleResourceEntryID {
+			continue
+		}
+		resourceOffset := int64(binary.BigEndian.Uint32(entry[4:8]))
+		resourceSize := int64(binary.BigEndian.Uint32(entry[8:12]))
+		if resourceOffset < descriptorEnd {
+			return appleDoubleResourceDescriptor{}, false, fmt.Errorf("AppleDouble resource offset %d overlaps header ending at %d", resourceOffset, descriptorEnd)
+		}
+		if resourceOffset > fileSize || resourceSize > fileSize-resourceOffset {
+			return appleDoubleResourceDescriptor{}, false, fmt.Errorf("AppleDouble resource range [%d,%d) exceeds file size %d", resourceOffset, resourceOffset+resourceSize, fileSize)
+		}
+		return appleDoubleResourceDescriptor{offset: resourceOffset, size: resourceSize}, true, nil
+	}
+
+	return appleDoubleResourceDescriptor{}, false, nil
+}
+
+func openAppleDoubleResourceFork(path string) (*os.File, int64, error) {
+	file, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("open AppleDouble file: %w", err)
+	}
+	closeOnError := func(err error) (*os.File, int64, error) {
+		_ = file.Close()
+		return nil, 0, err
+	}
+
+	info, err := file.Stat()
+	if err != nil {
+		return closeOnError(fmt.Errorf("stat AppleDouble file: %w", err))
+	}
+	if info.IsDir() {
+		return closeOnError(fmt.Errorf("AppleDouble path is a directory"))
+	}
+	descriptor, found, err := parseAppleDoubleResourceFork(file, info.Size())
+	if err != nil {
+		return closeOnError(err)
+	}
+	if !found || descriptor.size == 0 {
+		_ = file.Close()
+		return nil, 0, nil
+	}
+	if _, err := file.Seek(descriptor.offset, io.SeekStart); err != nil {
+		return closeOnError(fmt.Errorf("seek to AppleDouble resource fork: %w", err))
+	}
+	return file, descriptor.size, nil
+}
+
 func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName string, refNum [4]byte, transferSize uint32) tea.Msg {
 	localPath, err := resolveDownloadPath(downloadDir, fileName)
 	if err != nil {
 		return failedTaskStatus(taskID, "", fmt.Errorf("invalid download path: %w", err))
 	}
 
-	host, port, _ := net.SplitHostPort(serverAddr)
-	portInt, _ := strconv.Atoi(port)
-	ftAddr := net.JoinHostPort(host, strconv.Itoa(portInt+1))
+	ftAddr, err := fileTransferAddress(serverAddr)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid server address: %w", err))
+	}
 
 	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", refNum)
 
@@ -45,48 +267,48 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 	// handshake[12:16] is RSVD (zeros)
 
 	m.logger.Info("Sending HTXF handshake", "refNum", refNum, "transferSize", transferSize)
-	if _, err := conn.Write(handshake); err != nil {
+	if err := writeFull(conn, handshake); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, "", fmt.Errorf("handshake failed: %w", err))
 	}
 
 	m.logger.Info("Downloading to", "path", localPath)
 
-	// Create directories if needed
-	if err := os.MkdirAll(filepath.Dir(localPath), 0755); err != nil {
-		m.logger.Error("Failed to create directory", "err", err)
-		return failedTaskStatus(taskID, localPath, fmt.Errorf("mkdir failed: %w", err))
-	}
-
-	// Open file for writing
-	file, err := os.Create(localPath)
-	if err != nil {
-		m.logger.Error("Failed to create file", "err", err)
-		return failedTaskStatus(taskID, localPath, fmt.Errorf("create file failed: %w", err))
-	}
-	defer func() {
-		_ = file.Close()
-	}()
-
 	// Read FlattenedFileObject header (22 bytes for the main header)
-	ffoHeader := make([]byte, 24)
+	ffoHeader := make([]byte, flattenedFileHeaderSize)
 	if _, err := io.ReadFull(conn, ffoHeader); err != nil {
 		m.logger.Error("Failed to read FFO header", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("read FFO header failed: %w", err))
 	}
 
 	// Parse fork count from FlatFileHeader
-	forkCount := binary.BigEndian.Uint16(ffoHeader[22:24])
+	forkCount, err := parseFlattenedFileHeader(ffoHeader)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid FFO header: %w", err))
+	}
 	m.logger.Info("FFO header", "forkCount", forkCount)
+	declaredSize := uint64(flattenedFileHeaderSize)
+	var declaredPayload uint64
 
 	// Read information fork header (16 bytes)
-	infoForkHeader := make([]byte, 16)
+	infoForkHeader := make([]byte, flattenedForkHeaderSize)
 	if _, err := io.ReadFull(conn, infoForkHeader); err != nil {
 		m.logger.Error("Failed to read info fork header", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("read info fork header failed: %w", err))
 	}
 
-	infoForkSize := binary.BigEndian.Uint32(infoForkHeader[12:16])
+	infoForkSize, err := parseFlattenedForkHeader(infoForkHeader, "INFO", transferSize)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid info fork header: %w", err))
+	}
+	declaredSize, err = addFlattenedForkSize(declaredSize, infoForkSize)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid info fork size: %w", err))
+	}
+	declaredPayload, err = addAdvertisedForkPayload(declaredPayload, infoForkSize, transferSize)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid info fork size: %w", err))
+	}
 	m.logger.Info("Info fork", "size", infoForkSize)
 
 	// Read and discard information fork data
@@ -96,14 +318,49 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 	}
 
 	// Read data fork header
-	dataForkHeader := make([]byte, 16)
+	dataForkHeader := make([]byte, flattenedForkHeaderSize)
 	if _, err := io.ReadFull(conn, dataForkHeader); err != nil {
 		m.logger.Error("Failed to read data fork header", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("read data fork header failed: %w", err))
 	}
 
-	dataForkSize := binary.BigEndian.Uint32(dataForkHeader[12:16])
+	dataForkSize, err := parseFlattenedForkHeader(dataForkHeader, "DATA", transferSize)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid data fork header: %w", err))
+	}
+	declaredSize, err = addFlattenedForkSize(declaredSize, dataForkSize)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid data fork size: %w", err))
+	}
+	declaredPayload, err = addAdvertisedForkPayload(declaredPayload, dataForkSize, transferSize)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid data fork size: %w", err))
+	}
 	m.logger.Info("Data fork", "size", dataForkSize)
+
+	// Do not create local files until the server's required protocol headers
+	// have been validated.
+	if err := os.MkdirAll(filepath.Dir(localPath), 0755); err != nil {
+		m.logger.Error("Failed to create directory", "err", err)
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("mkdir failed: %w", err))
+	}
+	file, err := os.OpenFile(localPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		m.logger.Error("Failed to create file", "err", err)
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("create file failed: %w", err))
+	}
+	downloadComplete := false
+	resourcePath := ""
+	resourceCreated := false
+	defer func() {
+		_ = file.Close()
+		if !downloadComplete {
+			_ = os.Remove(localPath)
+			if resourceCreated {
+				_ = os.Remove(resourcePath)
+			}
+		}
+	}()
 
 	// Stream data fork to file with progress tracking
 	if err := m.copyWithProgress(file, conn, int64(dataForkSize), taskID); err != nil {
@@ -116,22 +373,34 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 		m.logger.Info("Resource fork present, reading...")
 
 		// Read resource fork header
-		resForkHeader := make([]byte, 16)
+		resForkHeader := make([]byte, flattenedForkHeaderSize)
 		if _, err := io.ReadFull(conn, resForkHeader); err != nil {
 			m.logger.Error("read resource fork header failed", "err", err)
 			return failedTaskStatus(taskID, localPath, fmt.Errorf("read resource fork header failed: %w", err))
 		}
 
-		resForkSize := binary.BigEndian.Uint32(resForkHeader[12:16])
+		resForkSize, parseErr := parseFlattenedForkHeader(resForkHeader, "MACR", transferSize)
+		if parseErr != nil {
+			return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid resource fork header: %w", parseErr))
+		}
+		declaredSize, parseErr = addFlattenedForkSize(declaredSize, resForkSize)
+		if parseErr != nil {
+			return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid resource fork size: %w", parseErr))
+		}
+		declaredPayload, parseErr = addAdvertisedForkPayload(declaredPayload, resForkSize, transferSize)
+		if parseErr != nil {
+			return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid resource fork size: %w", parseErr))
+		}
 		m.logger.Info("Resource fork", "size", resForkSize)
 
 		// Save resource fork as AppleDouble
-		resPath := filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
-		resFile, err := os.Create(resPath)
+		resourcePath = filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
+		resFile, err := os.OpenFile(resourcePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			m.logger.Error("create resource fork file failed", "err", err)
 			return failedTaskStatus(taskID, localPath, fmt.Errorf("create resource fork file failed: %w", err))
 		}
+		resourceCreated = true
 		defer func() {
 			_ = resFile.Close()
 		}()
@@ -148,9 +417,10 @@ func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName st
 			return failedTaskStatus(taskID, localPath, fmt.Errorf("resource fork transfer failed: %w", err))
 		}
 
-		m.logger.Info("Resource fork saved", "path", resPath)
+		m.logger.Info("Resource fork saved", "path", resourcePath)
 	}
 
+	downloadComplete = true
 	m.logger.Info("File download completed", "path", localPath)
 	return taskStatusMsg{taskID: taskID, status: TaskCompleted, path: localPath}
 }
@@ -246,46 +516,46 @@ func resolveDownloadPath(downloadDir, fileName string) (string, error) {
 // writeAppleDoubleHeader writes a minimal AppleDouble header for resource fork storage
 func (m *Model) writeAppleDoubleHeader(w io.Writer, resourceForkSize uint32) error {
 	// AppleDouble magic number
-	if _, err := w.Write([]byte{0x00, 0x05, 0x16, 0x07}); err != nil {
+	if err := writeFull(w, []byte{0x00, 0x05, 0x16, 0x07}); err != nil {
 		return err
 	}
 
 	// Version (0x00020000)
-	if _, err := w.Write([]byte{0x00, 0x02, 0x00, 0x00}); err != nil {
+	if err := writeFull(w, []byte{0x00, 0x02, 0x00, 0x00}); err != nil {
 		return err
 	}
 
 	// Filler (16 bytes of zeros)
-	if _, err := w.Write(make([]byte, 16)); err != nil {
+	if err := writeFull(w, make([]byte, 16)); err != nil {
 		return err
 	}
 
 	// Number of entries (1 for resource fork)
-	if _, err := w.Write([]byte{0x00, 0x01}); err != nil {
+	if err := writeFull(w, []byte{0x00, 0x01}); err != nil {
 		return err
 	}
 
 	// Entry descriptor for resource fork
 	// Entry ID: 2 (resource fork)
-	if _, err := w.Write([]byte{0x00, 0x00, 0x00, 0x02}); err != nil {
+	if err := writeFull(w, []byte{0x00, 0x00, 0x00, 0x02}); err != nil {
 		return err
 	}
 
 	// Offset: 82 (size of header)
-	if _, err := w.Write([]byte{0x00, 0x00, 0x00, 0x52}); err != nil {
+	if err := writeFull(w, []byte{0x00, 0x00, 0x00, 0x52}); err != nil {
 		return err
 	}
 
 	// Length: resource fork size
 	sizeBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(sizeBytes, resourceForkSize)
-	if _, err := w.Write(sizeBytes); err != nil {
+	if err := writeFull(w, sizeBytes); err != nil {
 		return err
 	}
 
 	// The entry descriptor points at byte 82, so pad the 38-byte descriptor
 	// block before writing resource fork data.
-	if _, err := w.Write(make([]byte, 44)); err != nil {
+	if err := writeFull(w, make([]byte, 44)); err != nil {
 		return err
 	}
 
@@ -313,32 +583,26 @@ func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [
 	// Calculate total transfer size (needed for HTXF handshake)
 	infoFork := m.createInfoFork(fileInfo)
 
-	// Check for resource fork to include in size calculation
+	// Validate any AppleDouble sidecar and locate its resource fork.
 	resPath := filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
-	var resForkSize int64
-	hasResourceFork := false
-	if resInfo, err := os.Stat(resPath); err == nil && !resInfo.IsDir() {
-		// Resource fork size = actual size - 82 byte AppleDouble header
-		resForkSize = resInfo.Size() - 82
-		hasResourceFork = resForkSize > 0
+	resFile, resForkSize, err := openAppleDoubleResourceFork(resPath)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid AppleDouble resource fork: %w", err))
+	}
+	if resFile != nil {
+		_ = resFile.Close()
 	}
 
-	// Calculate total transfer size:
-	// - FlatFileHeader: 24 bytes
-	// - Info fork: len(infoFork) (includes header + data)
-	// - Data fork header: 16 bytes
-	// - Data fork data: fileInfo.Size()
-	// - Resource fork header (if present): 16 bytes
-	// - Resource fork data (if present): resForkSize
-	totalSize := uint32(24 + len(infoFork) + 16 + int(fileInfo.Size()))
-	if hasResourceFork {
-		totalSize += uint32(16 + int(resForkSize))
+	totalSize, err := calculateUploadTransferSize(fileInfo.Size(), len(infoFork), resForkSize)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid upload size: %w", err))
 	}
 
 	// Connect to file transfer port (server port + 1)
-	host, port, _ := net.SplitHostPort(serverAddr)
-	portInt, _ := strconv.Atoi(port)
-	ftAddr := net.JoinHostPort(host, strconv.Itoa(portInt+1))
+	ftAddr, err := fileTransferAddress(serverAddr)
+	if err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid server address: %w", err))
+	}
 
 	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", refNum)
 
@@ -359,7 +623,7 @@ func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [
 	// handshake[12:16] remains zeros (reserved)
 
 	m.logger.Info("Sending HTXF handshake", "refNum", refNum, "totalSize", totalSize, "fileSize", fileInfo.Size())
-	if _, err := conn.Write(handshake); err != nil {
+	if err := writeFull(conn, handshake); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("handshake failed: %w", err))
 	}
@@ -376,27 +640,27 @@ func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [
 
 // sendFlattenedFileObject sends the FFO structure with file data
 func (m *Model) sendFlattenedFileObject(conn net.Conn, file *os.File, fileInfo os.FileInfo, taskID, localPath string) error {
-	// Check for AppleDouble resource fork
-	resPath := filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
-	var resFile *os.File
-	var resForkSize int64
-	hasResourceFork := false
+	infoFork := m.createInfoFork(fileInfo)
 
-	if resInfo, err := os.Stat(resPath); err == nil && !resInfo.IsDir() {
-		resFile, err = os.Open(resPath)
-		if err == nil {
-			defer func() {
-				_ = resFile.Close()
-			}()
-			// Skip AppleDouble header (82 bytes) to get to resource fork data
-			_, _ = resFile.Seek(82, 0)
-			resForkSize = resInfo.Size() - 82
-			hasResourceFork = resForkSize > 0
-		}
+	// Validate and open any AppleDouble resource fork.
+	resPath := filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
+	resFile, resForkSize, err := openAppleDoubleResourceFork(resPath)
+	if err != nil {
+		return fmt.Errorf("validate AppleDouble resource fork: %w", err)
+	}
+	if resFile != nil {
+		defer func() {
+			_ = resFile.Close()
+		}()
+	}
+	hasResourceFork := resFile != nil && resForkSize > 0
+
+	if _, err := calculateUploadTransferSize(fileInfo.Size(), len(infoFork), resForkSize); err != nil {
+		return fmt.Errorf("validate flattened file size: %w", err)
 	}
 
 	// FlatFileHeader (24 bytes)
-	ffoHeader := make([]byte, 24)
+	ffoHeader := make([]byte, flattenedFileHeaderSize)
 	// MAGIC (4 bytes): not used by modern servers
 	// VERSION (2 bytes): 0x0001
 	binary.BigEndian.PutUint16(ffoHeader[4:6], 1)
@@ -408,18 +672,17 @@ func (m *Model) sendFlattenedFileObject(conn net.Conn, file *os.File, fileInfo o
 	}
 	binary.BigEndian.PutUint16(ffoHeader[22:24], forkCount)
 
-	if _, err := conn.Write(ffoHeader); err != nil {
+	if err := writeFull(conn, ffoHeader); err != nil {
 		return fmt.Errorf("write FFO header: %w", err)
 	}
 
 	// Info fork header + data
-	infoFork := m.createInfoFork(fileInfo)
-	if _, err := conn.Write(infoFork); err != nil {
+	if err := writeFull(conn, infoFork); err != nil {
 		return fmt.Errorf("write info fork: %w", err)
 	}
 
 	// Data fork header (16 bytes)
-	dataForkHeader := make([]byte, 16)
+	dataForkHeader := make([]byte, flattenedForkHeaderSize)
 	// Fork type (4 bytes): "DATA"
 	copy(dataForkHeader[0:4], "DATA")
 	// Compression (2 bytes): 0 (none)
@@ -428,7 +691,7 @@ func (m *Model) sendFlattenedFileObject(conn net.Conn, file *os.File, fileInfo o
 	// Data size (4 bytes)
 	binary.BigEndian.PutUint32(dataForkHeader[12:16], uint32(fileInfo.Size()))
 
-	if _, err := conn.Write(dataForkHeader); err != nil {
+	if err := writeFull(conn, dataForkHeader); err != nil {
 		return fmt.Errorf("write data fork header: %w", err)
 	}
 
@@ -439,11 +702,11 @@ func (m *Model) sendFlattenedFileObject(conn net.Conn, file *os.File, fileInfo o
 
 	// Send resource fork if present
 	if hasResourceFork && resFile != nil {
-		resForkHeader := make([]byte, 16)
+		resForkHeader := make([]byte, flattenedForkHeaderSize)
 		copy(resForkHeader[0:4], "MACR") // Resource fork type
 		binary.BigEndian.PutUint32(resForkHeader[12:16], uint32(resForkSize))
 
-		if _, err := conn.Write(resForkHeader); err != nil {
+		if err := writeFull(conn, resForkHeader); err != nil {
 			return fmt.Errorf("write resource fork header: %w", err)
 		}
 

@@ -185,7 +185,8 @@ func TestPerformFileTransferReportsTruncatedProtocolPhases(t *testing.T) {
 			})
 
 			m := newTestModel(t)
-			msg := m.performFileTransfer(serverAddr, t.TempDir(), "download", "file.bin", [4]byte{}, 0)
+			downloadDir := t.TempDir()
+			msg := m.performFileTransfer(serverAddr, downloadDir, "download", "file.bin", [4]byte{}, 0)
 			status, ok := msg.(taskStatusMsg)
 			if !ok || status.status != TaskFailed || status.err == nil {
 				t.Fatalf("download status = %#v, want failed task", msg)
@@ -193,8 +194,63 @@ func TestPerformFileTransferReportsTruncatedProtocolPhases(t *testing.T) {
 			if !strings.Contains(status.err.Error(), tt.wantError) {
 				t.Fatalf("download error = %q, want %q", status.err, tt.wantError)
 			}
+			for _, path := range []string{
+				filepath.Join(downloadDir, "file.bin"),
+				filepath.Join(downloadDir, "._file.bin"),
+			} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatalf("failed download artifact %q remains: %v", path, err)
+				}
+			}
 			assertServerDone(t, serverDone)
 		})
+	}
+}
+
+func TestPerformFileTransferPreservesExistingResourceSidecar(t *testing.T) {
+	dataFork := []byte("data")
+	resourceFork := []byte("resource")
+	serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
+		handshake := make([]byte, 16)
+		if _, err := io.ReadFull(conn, handshake); err != nil {
+			return err
+		}
+		if _, err := conn.Write(testFFOHeader(3)); err != nil {
+			return err
+		}
+		if err := writeTestFork(conn, "INFO", nil); err != nil {
+			return err
+		}
+		if err := writeTestFork(conn, "DATA", dataFork); err != nil {
+			return err
+		}
+		return writeTestFork(conn, "MACR", resourceFork)
+	})
+
+	downloadDir := t.TempDir()
+	sidecarPath := filepath.Join(downloadDir, "._file.bin")
+	marker := []byte("existing sidecar")
+	if err := os.WriteFile(sidecarPath, marker, 0o600); err != nil {
+		t.Fatalf("write existing sidecar: %v", err)
+	}
+
+	m := newTestModel(t)
+	msg := m.performFileTransfer(serverAddr, downloadDir, "download", "file.bin", [4]byte{}, 0)
+	status, ok := msg.(taskStatusMsg)
+	if !ok || status.status != TaskFailed || status.err == nil || !strings.Contains(status.err.Error(), "create resource fork file failed") {
+		t.Fatalf("download status = %#v, want sidecar collision failure", msg)
+	}
+	assertServerDone(t, serverDone)
+
+	if _, err := os.Stat(filepath.Join(downloadDir, "file.bin")); !os.IsNotExist(err) {
+		t.Fatalf("failed download data file remains: %v", err)
+	}
+	got, err := os.ReadFile(sidecarPath)
+	if err != nil {
+		t.Fatalf("read existing sidecar: %v", err)
+	}
+	if !bytes.Equal(got, marker) {
+		t.Fatalf("existing sidecar = %q, want %q", got, marker)
 	}
 }
 
@@ -213,7 +269,7 @@ func TestPerformFileUploadSendsDataAndResourceForks(t *testing.T) {
 	if err := os.WriteFile(localPath, dataFork, 0o600); err != nil {
 		t.Fatalf("write upload file: %v", err)
 	}
-	appleDouble := append(make([]byte, 82), resourceFork...)
+	appleDouble := testAppleDoubleResource(resourceFork)
 	if err := os.WriteFile(filepath.Join(dir, "._upload.bin"), appleDouble, 0o600); err != nil {
 		t.Fatalf("write resource fork: %v", err)
 	}
@@ -378,4 +434,16 @@ func writeTestForkPrefix(w io.Writer, forkType string, declaredSize uint32, data
 	}
 	_, err := w.Write(data)
 	return err
+}
+
+func testAppleDoubleResource(data []byte) []byte {
+	result := make([]byte, 82+len(data))
+	binary.BigEndian.PutUint32(result[0:4], appleDoubleMagic)
+	binary.BigEndian.PutUint32(result[4:8], appleDoubleVersion2)
+	binary.BigEndian.PutUint16(result[24:26], 1)
+	binary.BigEndian.PutUint32(result[26:30], appleDoubleResourceEntryID)
+	binary.BigEndian.PutUint32(result[30:34], 82)
+	binary.BigEndian.PutUint32(result[34:38], uint32(len(data)))
+	copy(result[82:], data)
+	return result
 }

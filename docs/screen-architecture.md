@@ -1,254 +1,225 @@
 # Screen Architecture
 
-This document describes the architectural pattern used for screen components in the Mobius Hotline Client.
+Mobius uses Bubble Tea v2 (`charm.land/bubbletea/v2`) and the Elm
+model-update-view pattern. Screen code lives in [`internal/`](../internal/),
+with the root model and routing in
+[`internal/model.go`](../internal/model.go) and per-server state in
+[`internal/session.go`](../internal/session.go).
 
-## Overview
+## Core screen interface
 
-The client uses the [Bubble Tea](https://github.com/charmbracelet/bubbletea) library which follows the Elm architecture (Model-Update-View). Each major screen is implemented as a self-contained model that encapsulates its own state and behavior while communicating with the parent model through typed messages.
+The root model routes screens through this small interface:
 
-## Pattern Structure
+```go
+type ScreenModel interface {
+    Update(tea.Msg) (ScreenModel, tea.Cmd)
+    View() tea.View
+}
+```
 
-### Screen Model
+Most screens also define `Init() tea.Cmd` and `SetSize(width, height int)`, but
+those methods are not part of `ScreenModel`. Constructors that initialize a Huh
+form or another component often return both the screen and its initial command.
 
-Each screen is defined as a struct that implements a subset of the `tea.Model` interface:
+A typical screen follows this shape:
 
 ```go
 type ExampleScreen struct {
-    // Bubble Tea components
     list          list.Model
-    viewport      viewport.Model
-
-    // Screen dimensions
     width, height int
-
-    // Reference to parent model for callbacks
     model         *Model
-
-    // Screen-specific state
-    items         []exampleItem
-    selectedItem  *exampleData
-}
-```
-
-### Constructor
-
-A constructor function creates and initializes the screen:
-
-```go
-func NewExampleScreen(data []Item, m *Model) *ExampleScreen {
-    // Initialize Bubble Tea components
-    l := list.New(items, newExampleDelegate(), m.width, m.height)
-    l.SetShowTitle(false)
-    l.DisableQuitKeybindings()
-
-    return &ExampleScreen{
-        list:   l,
-        width:  m.width,
-        height: m.height,
-        model:  m,
-    }
-}
-```
-
-### Message Types
-
-Screens communicate with the parent model through typed messages defined at the package level:
-
-```go
-// Messages sent from ExampleScreen to parent
-type ExampleSelectedMsg struct {
-    Item Item
 }
 
-type ExampleCancelledMsg struct{}
-
-type ExampleActionMsg struct {
-    Data string
-}
-```
-
-### Tea.Model Methods
-
-Each screen implements these methods:
-
-```go
-// Init returns initial commands (usually nil)
-func (s *ExampleScreen) Init() tea.Cmd {
-    return nil
-}
-
-// Update handles messages and returns updated screen + commands
-func (s *ExampleScreen) Update(msg tea.Msg) (*ExampleScreen, tea.Cmd) {
+func (s *ExampleScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
     switch msg := msg.(type) {
     case tea.WindowSizeMsg:
         s.SetSize(msg.Width, msg.Height)
         return s, nil
-
-    // Handle screen messages by delegating to parent methods
-    case ExampleSelectedMsg:
-        s.model.handleExampleSelectedMsg(msg)
-        return s, nil
     case ExampleCancelledMsg:
-        s.model.handleExampleCancelledMsg()
+        s.model.PopScreen()
         return s, nil
-    case ExampleActionMsg:
-        cmd := s.model.handleExampleActionMsg(msg)
-        return s, cmd  // Return command if handler produces one
-
-    case tea.KeyMsg:
+    case tea.KeyPressMsg:
         return s.handleKeys(msg)
     }
 
-    // Delegate to internal components
     var cmd tea.Cmd
     s.list, cmd = s.list.Update(msg)
     return s, cmd
 }
 
-// View renders the screen
-func (s *ExampleScreen) View() string {
-    return s.list.View()
-}
-
-// SetSize updates dimensions
-func (s *ExampleScreen) SetSize(width, height int) {
-    s.width = width
-    s.height = height
-    s.list.SetSize(width, height)
+func (s *ExampleScreen) View() tea.View {
+    return tea.NewView(s.list.View())
 }
 ```
 
-### Key Handling
+Screens are pointer-backed models. Their `Update` methods mutate screen-local
+state, while root or session navigation replaces the active screen. The root
+currently ignores the returned `ScreenModel` value after forwarding a message,
+so a screen must not rely on returning a different screen instance.
 
-Key handling is encapsulated within the screen, emitting messages for parent actions:
+## Screen ownership
+
+There are two screen lifetimes.
+
+### Global screens
+
+Global and overlay screens are stored directly on `Model` and use the root
+`screenHistory` stack.
+
+| Screen | Implementation |
+| --- | --- |
+| Home | [`internal/screen_home.go`](../internal/screen_home.go) |
+| Join server | [`internal/screen_join_server.go`](../internal/screen_join_server.go) |
+| Bookmarks | [`internal/screen_bookmarks.go`](../internal/screen_bookmarks.go) |
+| Tracker | [`internal/screen_tracker.go`](../internal/screen_tracker.go) |
+| Settings | [`internal/screen_settings.go`](../internal/screen_settings.go) |
+| Tasks | [`internal/screen_tasks.go`](../internal/screen_tasks.go) |
+| Logs | [`internal/screen_logs.go`](../internal/screen_logs.go) |
+| File picker | [`internal/screen_file_picker.go`](../internal/screen_file_picker.go) |
+| Modal | [`internal/screen_modal.go`](../internal/screen_modal.go) |
+| Loading | [`internal/screen_loading.go`](../internal/screen_loading.go) |
+| Quick menu | [`internal/screen_quickmenu.go`](../internal/screen_quickmenu.go) |
+
+Tasks are global because transfers may span multiple server sessions. Modal and
+file-picker screens are also global overlays even when a session initiated them.
+
+### Session screens
+
+Each `ServerSession` owns its server UI state, screen instances, pending
+transfers, and a separate `screenHistory` stack.
+
+| Screen | Implementation |
+| --- | --- |
+| Server chat and users | [`internal/screen_server.go`](../internal/screen_server.go) |
+| News browser | [`internal/screen_news.go`](../internal/screen_news.go) |
+| News article post/reply | [`internal/screen_news_article.go`](../internal/screen_news_article.go) |
+| News article view | [`internal/screen_news_article_view.go`](../internal/screen_news_article_view.go) |
+| News bundle form | [`internal/screen_news_bundle_form.go`](../internal/screen_news_bundle_form.go) |
+| News category form | [`internal/screen_news_category_form.go`](../internal/screen_news_category_form.go) |
+| Legacy news post | [`internal/screen_news_legacy.go`](../internal/screen_news_legacy.go) |
+| Message board | [`internal/screen_message_board.go`](../internal/screen_message_board.go) |
+| Files | [`internal/screen_files.go`](../internal/screen_files.go) |
+| Accounts | [`internal/screen_accounts.go`](../internal/screen_accounts.go) |
+| Account editor | [`internal/screen_account_edit.go`](../internal/screen_account_edit.go) |
+| Private-message composer | [`internal/screen_compose_message.go`](../internal/screen_compose_message.go) |
+
+`isServerScreen` in `session.go` is the source of truth for which `Screen`
+values are session-owned. `Model.PushScreen`, `PopScreen`, `ReplaceScreen`, and
+`NavigateTo` update the root stack and mirror session-owned navigation into the
+active session. `Model.currentScreen` then selects either a global screen or the
+active session's current screen model.
+
+## Root update and view routing
+
+`Model.Update` processes a message in this order:
+
+1. Handle global key bindings such as quit, logs, quick menu, and session tabs.
+2. Handle session disconnect messages.
+3. Route `SessionMsg` to the session identified by `SessionID`.
+4. Look up a root handler registered by concrete message type in `Model.Init`.
+5. Forward an otherwise-unhandled message to the current `ScreenModel`.
+
+This is a hybrid routing model. Network results and cross-screen actions commonly
+use registered handlers in [`internal/handlers_msg.go`](../internal/handlers_msg.go).
+Screen-specific actions that are not registered reach the active screen, whose
+`Update` method may call a parent handler directly.
+
+`Model.View` obtains the current `tea.View`, adds the server tab bar when
+appropriate, applies the global foreground/background colors, and enables the
+alternate screen. Screen views should therefore return `tea.View` rather than a
+plain string:
 
 ```go
-func (s *ExampleScreen) handleKeys(msg tea.KeyMsg) (*ExampleScreen, tea.Cmd) {
+func (s *ExampleScreen) View() tea.View {
+    return tea.NewView(style.RenderSubscreen(
+        s.width,
+        s.height,
+        "Example",
+        s.list.View(),
+    ))
+}
+```
+
+Window-size messages are registered at the root. `resizeAllScreens` updates all
+allocated global screens and asks every session to resize its allocated screens.
+
+## Typed messages and commands
+
+User actions are represented by typed messages colocated with their screen. For
+example, `FilesDownloadMsg`, `NewsRequestArticleMsg`, and
+`ComposeMessageSentMsg` carry immutable action data. Internal protocol and worker
+messages live in [`internal/messages.go`](../internal/messages.go).
+
+Key handlers use Bubble Tea v2's `tea.KeyPressMsg` and return commands that emit
+messages:
+
+```go
+func (s *ExampleScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
     switch msg.String() {
     case "esc":
         return s, func() tea.Msg { return ExampleCancelledMsg{} }
-
     case "enter":
         if item, ok := s.list.SelectedItem().(exampleItem); ok {
+            selected := item.data
             return s, func() tea.Msg {
-                return ExampleSelectedMsg{Item: item.data}
+                return ExampleSelectedMsg{Item: selected}
             }
         }
     }
 
-    // Pass to list component
     var cmd tea.Cmd
     s.list, cmd = s.list.Update(msg)
     return s, cmd
 }
 ```
 
-## Parent Model Integration
+Keep ownership boundaries clear:
 
-### Screen Storage
+- `Update` methods and root handlers own model, session, navigation, and task
+  mutations.
+- A `tea.Cmd` captures the immutable values and client reference it needs,
+  performs I/O, and returns a typed result message for reduction.
+- Hotline transaction callbacks in
+  [`internal/handlers_transaction.go`](../internal/handlers_transaction.go)
+  parse protocol data and enqueue messages with `Model.send`; they do not edit
+  screen state directly.
+- `SessionMsg` is used when a background result must mutate the session named by
+  its ID rather than whichever session is active when the result arrives.
+- File-transfer workers in
+  [`internal/file_transfer.go`](../internal/file_transfer.go) report progress and
+  completion through typed messages.
 
-The parent model holds a pointer to each screen:
+The test-only `messageSink` field behind `Model.send` permits deterministic
+callback tests. Production sends through the running `tea.Program`.
 
-```go
-type Model struct {
-    // Screen instances
-    exampleScreen *ExampleScreen
+## News screen composition
 
-    // ... other fields
-}
-```
+The news browser only owns category, bundle, thread, expansion, and selection
+state. Editing and viewing use dedicated session screens:
 
-### Message Routing
+- `NewsArticlePostScreen` handles both new articles and replies.
+- `NewsArticleViewScreen` renders an article and emits reply requests.
+- `NewsBundleFormScreen` creates bundles.
+- `NewsCategoryFormScreen` creates categories.
+- `LegacyNewsPostScreen` handles the classic message-board post transaction.
 
-The parent Update function routes messages to the active screen:
+These screens carry their path and parent article context in typed messages.
+Their instances live on `ServerSession`, so switching sessions preserves each
+server's news workflow independently.
 
-```go
-func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-    // Route to screen-specific Update
-    var cmd tea.Cmd
-    switch m.CurrentScreen() {
-    case ScreenExample:
-        m.exampleScreen, cmd = m.exampleScreen.Update(msg)
-        return m, cmd
-    }
+## Adding a screen
 
-    // ... handle other messages
-}
-```
-
-### View Delegation
-
-The parent View function delegates to the screen's View:
-
-```go
-func (m *Model) View() string {
-    switch m.CurrentScreen() {
-    case ScreenExample:
-        return m.exampleScreen.View()
-    }
-    return ""
-}
-```
-
-### Handler Methods
-
-Handler methods are called directly by the screen's Update method. They use simplified signatures since they don't need to return the model:
-
-```go
-// Simple handler - no return value needed
-func (m *Model) handleExampleCancelledMsg() {
-    m.PopScreen()
-}
-
-// Handler with typed message parameter
-func (m *Model) handleExampleSelectedMsg(msg ExampleSelectedMsg) {
-    m.doSomethingWith(msg.Item)
-    m.PopScreen()
-}
-
-// Handler that returns a command (e.g., for form initialization)
-func (m *Model) handleExampleActionMsg(msg ExampleActionMsg) tea.Cmd {
-    cmd := m.initSomeForm(msg.Data)
-    m.PushScreen(ScreenForm)
-    return cmd
-}
-```
-
-Note: Handlers are called inline from the screen's Update method, not via registered message handlers. This keeps the message flow explicit and the screen in control of its own messages.
-
-## Screen Implementations
-
-The following screens follow this pattern:
-
-| Screen | File | Description |
-|--------|------|-------------|
-| HomeScreen | `ui/home_screen.go` | Main menu with options to join server, bookmarks, tracker, settings |
-| TrackerScreen | `ui/tracker.go` | Browse and select servers from tracker |
-| BookmarkScreen | `ui/bookmark.go` | Manage saved server bookmarks |
-| SettingsScreen | `ui/settings.go` | Configure application settings |
-| NewsScreen | `ui/news_screen.go` | Browse threaded news articles |
-| FilesScreen | `ui/files_screen.go` | Browse and download server files |
-| TasksScreen | `ui/tasks_screen.go` | View download/upload task progress |
-| LogsScreen | `ui/logs_screen.go` | View debug logs |
-
-## Benefits
-
-1. **Encapsulation**: Each screen manages its own state and behavior
-2. **Testability**: Screens can be tested in isolation
-3. **Maintainability**: Changes to one screen don't affect others
-4. **Type Safety**: Typed messages ensure compile-time checking of screen communication
-5. **Consistency**: Common pattern makes codebase easier to understand
-
-## Guidelines for New Screens
-
-When creating a new screen:
-
-1. Create a new file `ui/<screen_name>.go`
-2. Define message types for parent communication
-3. Create the screen struct with necessary state
-4. Implement `Init()`, `Update()`, `View()`, `SetSize()` methods
-5. Handle screen messages inline in `Update()` by calling parent handler methods
-6. Add constructor function `New<ScreenName>Screen()`
-7. Add screen pointer to parent Model struct
-8. Add routing in parent `Update()` and `View()`
-9. Create handler methods on parent Model for each message type
+1. Add `internal/screen_<name>.go` and define the screen's typed action messages.
+2. Implement `Update(tea.Msg) (ScreenModel, tea.Cmd)` and `View() tea.View`.
+3. Add `Init` or `SetSize` when the components used by the screen require them.
+4. Add a `Screen` constant in `internal/model.go`.
+5. Decide whether the screen is global or session-owned. Add its pointer to
+   `Model` or `ServerSession`, then update `currentScreen` or
+   `currentScreenModel`, resizing, and `isServerScreen` as appropriate.
+6. Route cross-screen messages through `Model.Init` and a handler in
+   `internal/handlers_msg.go`; leave purely screen-local messages with the
+   screen.
+7. Keep I/O in commands and reduce their typed results on the Bubble Tea update
+   loop.
+8. Add reducer, key-transition, sizing, view, and malformed-input tests where
+   applicable.

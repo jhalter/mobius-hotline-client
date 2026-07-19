@@ -380,13 +380,19 @@ func (m *Model) handleTrackerCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	settingsMsg := msg.(SettingsSavedMsg)
 
-	// Update preferences
-	m.prefs.Username = settingsMsg.Username
-	m.prefs.IconID = settingsMsg.IconID
-	m.prefs.Tracker = settingsMsg.Tracker
-	m.prefs.DownloadDir = settingsMsg.DownloadDir
-	m.prefs.EnableBell = settingsMsg.EnableBell
-	m.prefs.EnableSounds = settingsMsg.EnableSounds
+	updatedPreferences := cloneSettings(m.prefs)
+	updatedPreferences.Username = settingsMsg.Username
+	updatedPreferences.IconID = settingsMsg.IconID
+	updatedPreferences.Tracker = settingsMsg.Tracker
+	updatedPreferences.DownloadDir = settingsMsg.DownloadDir
+	updatedPreferences.EnableBell = settingsMsg.EnableBell
+	updatedPreferences.EnableSounds = settingsMsg.EnableSounds
+
+	if err := m.persistPreferences(updatedPreferences); err != nil {
+		m.logger.Error("Failed to save preferences", "err", err)
+		return m, preferenceErrorCommand("Failed to save preferences", err)
+	}
+	*m.prefs = updatedPreferences
 
 	// Update the active download directory
 	m.downloadDir = m.prefs.DownloadDir
@@ -394,11 +400,6 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Update sound player enabled state
 	if m.soundPlayer != nil {
 		m.soundPlayer.SetEnabled(m.prefs.EnableSounds)
-	}
-
-	// Save to file
-	if err := m.savePreferences(); err != nil {
-		m.logger.Error("Failed to save preferences", "err", err)
 	}
 
 	m.PopScreen()
@@ -467,8 +468,13 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 
 	// Save bookmark if requested
 	if msg.Save {
-		m.prefs.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
-		_ = m.savePreferences()
+		updatedPreferences := cloneSettings(m.prefs)
+		updatedPreferences.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
+		if err := m.persistPreferences(updatedPreferences); err != nil {
+			m.logger.Error("Failed to save bookmark", "err", err)
+			return preferenceErrorCommand("Failed to save bookmark", err)
+		}
+		*m.prefs = updatedPreferences
 	}
 
 	displayName := msg.Name
@@ -526,25 +532,37 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 	)
 }
 
-func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg) {
+func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg) tea.Cmd {
 	// Update existing bookmark
 	if msg.Index >= 0 && msg.Index < len(m.prefs.Bookmarks) {
-		m.prefs.Bookmarks[msg.Index].Name = msg.Name
-		m.prefs.Bookmarks[msg.Index].Addr = msg.Addr
-		m.prefs.Bookmarks[msg.Index].Login = msg.Login
-		m.prefs.Bookmarks[msg.Index].Password = msg.Password
-		m.prefs.Bookmarks[msg.Index].TLS = msg.TLS
-		_ = m.savePreferences()
+		updatedPreferences := cloneSettings(m.prefs)
+		updatedPreferences.Bookmarks[msg.Index].Name = msg.Name
+		updatedPreferences.Bookmarks[msg.Index].Addr = msg.Addr
+		updatedPreferences.Bookmarks[msg.Index].Login = msg.Login
+		updatedPreferences.Bookmarks[msg.Index].Password = msg.Password
+		updatedPreferences.Bookmarks[msg.Index].TLS = msg.TLS
+		if err := m.persistPreferences(updatedPreferences); err != nil {
+			m.logger.Error("Failed to save bookmark", "err", err)
+			return preferenceErrorCommand("Failed to save bookmark", err)
+		}
+		*m.prefs = updatedPreferences
 	}
 	m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
 	m.PopScreen()
+	return nil
 }
 
-func (m *Model) handleJoinServerBookmarkCreatedMsg(msg JoinServerBookmarkCreatedMsg) {
-	m.prefs.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
-	_ = m.savePreferences()
+func (m *Model) handleJoinServerBookmarkCreatedMsg(msg JoinServerBookmarkCreatedMsg) tea.Cmd {
+	updatedPreferences := cloneSettings(m.prefs)
+	updatedPreferences.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
+	if err := m.persistPreferences(updatedPreferences); err != nil {
+		m.logger.Error("Failed to create bookmark", "err", err)
+		return preferenceErrorCommand("Failed to create bookmark", err)
+	}
+	*m.prefs = updatedPreferences
 	m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
 	m.PopScreen()
+	return nil
 }
 
 func (m *Model) handleJoinServerCancelledMsg(msg JoinServerCancelledMsg) {
@@ -563,17 +581,34 @@ func (m *Model) handleJoinServerCancelledMsg(msg JoinServerCancelledMsg) {
 func (m *Model) handleBookmarkDeletedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	bookmarkMsg := msg.(BookmarkDeletedMsg)
 	bm := bookmarkMsg.Bookmark
+	updatedPreferences := cloneSettings(m.prefs)
 
 	// Remove from prefs by finding matching bookmark
-	for i, b := range m.prefs.Bookmarks {
+	for i, b := range updatedPreferences.Bookmarks {
 		if b.Name == bm.Name && b.Addr == bm.Addr {
-			m.prefs.Bookmarks = append(m.prefs.Bookmarks[:i], m.prefs.Bookmarks[i+1:]...)
+			updatedPreferences.Bookmarks = append(updatedPreferences.Bookmarks[:i], updatedPreferences.Bookmarks[i+1:]...)
 			break
 		}
 	}
-	_ = m.savePreferences()
+	if err := m.persistPreferences(updatedPreferences); err != nil {
+		m.logger.Error("Failed to delete bookmark", "err", err)
+		return m, preferenceErrorCommand("Failed to delete bookmark", err)
+	}
+	*m.prefs = updatedPreferences
 
 	return m, nil
+}
+
+func cloneSettings(settings *Settings) Settings {
+	cloned := *settings
+	cloned.Bookmarks = append([]Bookmark(nil), settings.Bookmarks...)
+	return cloned
+}
+
+func preferenceErrorCommand(action string, err error) tea.Cmd {
+	return func() tea.Msg {
+		return errorMsg{text: fmt.Sprintf("%s: %v", action, err)}
+	}
 }
 
 func (m *Model) handleFilesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

@@ -293,11 +293,9 @@ func (s *JoinServerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case JoinServerConnectMsg:
 		return s, s.model.handleJoinServerConnectMsg(msg)
 	case JoinServerBookmarkSavedMsg:
-		s.model.handleJoinServerBookmarkSavedMsg(msg)
-		return s, nil
+		return s, s.model.handleJoinServerBookmarkSavedMsg(msg)
 	case JoinServerBookmarkCreatedMsg:
-		s.model.handleJoinServerBookmarkCreatedMsg(msg)
-		return s, nil
+		return s, s.model.handleJoinServerBookmarkCreatedMsg(msg)
 	case JoinServerCancelledMsg:
 		s.model.handleJoinServerCancelledMsg(msg)
 		return s, nil
