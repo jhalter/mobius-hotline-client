@@ -60,7 +60,8 @@ type Model struct {
 	debugBuffer       *DebugBuffer
 	soundPlayer       *SoundPlayer
 
-	msgHandlers map[reflect.Type]msgHandler
+	msgHandlers        map[reflect.Type]msgHandler
+	screenActionOwners map[reflect.Type]Screen
 
 	// Screen state (for pre-connection/global screens)
 	screenHistory []Screen // Stack of screens, current screen is last element
@@ -120,6 +121,7 @@ func NewModel(cfgPath string, logger *slog.Logger, db *DebugBuffer) *Model {
 
 	return &Model{
 		msgHandlers:        make(map[reflect.Type]msgHandler),
+		screenActionOwners: make(map[reflect.Type]Screen),
 		cfgPath:            cfgPath,
 		prefs:              prefs,
 		logger:             logger,

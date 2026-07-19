@@ -19,7 +19,7 @@ func TestHomeScreenLifecycleAndPresentation(t *testing.T) {
 	if screen.Init() != nil {
 		t.Fatal("home Init unexpectedly returned a command")
 	}
-	if screen.width != m.width || screen.height != m.height || screen.welcomeBanner != m.welcomeBanner || screen.model != m {
+	if screen.width != m.width || screen.height != m.height || screen.welcomeBanner != m.welcomeBanner {
 		t.Fatalf("home constructor state = %#v", screen)
 	}
 	view := screen.View()
@@ -113,7 +113,7 @@ func TestHomeRootRoutesActionsAndNavigation(t *testing.T) {
 func TestLoadingScreenLifecycleAnimationAndCancellation(t *testing.T) {
 	m := newTestModel(t)
 	screen, initialCmd := NewLoadingScreen("Connecting safely", m)
-	if screen.model != m || screen.message != "Connecting safely" || screen.width != m.width || screen.height != m.height || initialCmd == nil || screen.Init() == nil {
+	if screen.message != "Connecting safely" || screen.width != m.width || screen.height != m.height || initialCmd == nil || screen.Init() == nil {
 		t.Fatalf("loading constructor state = %#v, command %v", screen, initialCmd != nil)
 	}
 	if screen.spinner.Spinner.Frames[0] == "" {
@@ -203,7 +203,7 @@ func TestTasksScreenLifecycleAndNavigation(t *testing.T) {
 	}
 
 	m.screenHistory = []Screen{ScreenHome, ScreenTasks}
-	_, cmd = screen.Update(TasksCancelledMsg{})
+	_, cmd = m.Update(TasksCancelledMsg{})
 	if cmd != nil || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("direct task cancellation = cmd %v, screen %v", cmd != nil, m.CurrentScreen())
 	}

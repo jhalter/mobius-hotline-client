@@ -216,6 +216,7 @@ func TestAccountsScreenSortingRefreshAndActions(t *testing.T) {
 
 func TestAccountsScreenPermissionAndCancellationBehavior(t *testing.T) {
 	m := newTestModel(t)
+	m.registerSessionNewsActionHandlers()
 	screen := NewAccountsScreen(nil, hotline.AccessBitmap{}, m)
 	if screen.keys.New.Enabled() {
 		t.Fatal("new-account key enabled without create permission")
@@ -229,9 +230,9 @@ func TestAccountsScreenPermissionAndCancellationBehavior(t *testing.T) {
 		t.Fatal("edit command emitted without an account")
 	}
 
-	m.PushScreen(ScreenSettings)
+	activateTestSessionScreen(m, "accounts-cancel", ScreenAccounts)
 	before := len(m.screenHistory)
-	_, cmd = screen.Update(AccountsCancelledMsg{})
+	_, cmd = m.Update(AccountsCancelledMsg{})
 	if cmd != nil || len(m.screenHistory) != before-1 {
 		t.Fatalf("cancel update = cmd %v, history %v", cmd != nil, m.screenHistory)
 	}

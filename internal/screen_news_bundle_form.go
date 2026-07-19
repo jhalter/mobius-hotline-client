@@ -22,7 +22,6 @@ type NewsBundleFormScreen struct {
 	form          *huh.Form
 	path          []string
 	width, height int
-	model         *Model
 }
 
 // NewNewsBundleFormScreen creates a new screen for creating a news bundle
@@ -65,7 +64,6 @@ func NewNewsBundleFormScreen(path []string, m *Model) (*NewsBundleFormScreen, te
 		path:   pathCopy,
 		width:  m.width,
 		height: m.height,
-		model:  m,
 	}
 
 	cmd := form.Init()
@@ -84,14 +82,6 @@ func (s *NewsBundleFormScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.width = msg.Width
 		s.height = msg.Height
-		return s, nil
-
-	case NewsBundleCreatedMsg:
-		s.model.handleNewsBundleCreatedMsg(msg)
-		return s, nil
-
-	case NewsBundleFormCancelledMsg:
-		s.model.PopScreen()
 		return s, nil
 
 	case tea.KeyPressMsg:

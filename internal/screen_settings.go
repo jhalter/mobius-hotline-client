@@ -86,7 +86,6 @@ type SettingsCancelledMsg struct{}
 type SettingsScreen struct {
 	form          *huh.Form
 	width, height int
-	model         *Model
 	help          help.Model
 	keys          settingsKeyMap
 
@@ -154,7 +153,6 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 	screen := &SettingsScreen{
 		width:        m.width,
 		height:       m.height,
-		model:        m,
 		help:         style.NewHelp(),
 		keys:         newSettingsKeyMap(),
 		username:     prefs.Username,

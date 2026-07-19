@@ -24,7 +24,6 @@ type TrackerCancelledMsg struct{}
 type TrackerScreen struct {
 	list          list.Model
 	width, height int
-	model         *Model
 }
 
 // NewTrackerScreen creates a new tracker screen with the given server list
@@ -47,7 +46,6 @@ func NewTrackerScreen(servers []hotline.ServerRecord, m *Model) *TrackerScreen {
 		list:   l,
 		width:  m.width,
 		height: m.height,
-		model:  m,
 	}
 }
 

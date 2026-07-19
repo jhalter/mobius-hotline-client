@@ -47,6 +47,7 @@ func TestNewsArticlePostScreenConstructorKeysSizingAndView(t *testing.T) {
 
 func TestNewsArticlePostScreenCompletesAndCancelsForm(t *testing.T) {
 	m := newTestModel(t)
+	m.registerSessionNewsActionHandlers()
 	screen, _ := NewNewsArticlePostScreen([]string{"General"}, 42, "", m)
 
 	newsFormEnterText(t, screen.form, "Release notes")
@@ -76,13 +77,13 @@ func TestNewsArticlePostScreenCompletesAndCancelsForm(t *testing.T) {
 	_, cmd = cancelled.Update(struct{}{})
 	runCommandAs[NewsArticlePostCancelledMsg](t, cmd)
 
-	m.PushScreen(ScreenNewsArticlePost)
-	_, _ = cancelled.Update(NewsArticlePostCancelledMsg{})
+	activateTestSessionScreen(m, "article-post-cancel", ScreenNewsArticlePost)
+	_, _ = m.Update(NewsArticlePostCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("cancel message left current screen at %v", m.CurrentScreen())
 	}
 	// With no active session, delegation is intentionally a harmless no-op.
-	_, cmd = cancelled.Update(NewsArticlePostedMsg{Subject: "ignored", Body: "ignored"})
+	_, cmd = m.Update(NewsArticlePostedMsg{Subject: "ignored", Body: "ignored"})
 	if cmd != nil {
 		t.Fatal("article post delegation without a session returned a command")
 	}
@@ -156,6 +157,7 @@ func TestNewsAndComposeFormsRejectBlankRequiredValues(t *testing.T) {
 
 func TestNewsArticleViewScreenReplyPermissionNavigationAndView(t *testing.T) {
 	m := newTestModel(t)
+	m.registerSessionNewsActionHandlers()
 	path := []string{"General"}
 	screen := NewNewsArticleViewScreen(99, "Project Update", "Alice", [8]byte{}, strings.Repeat("body ", 80), path, m)
 	if screen.Init() != nil || len(screen.keys.ShortHelp()) != 6 || len(screen.keys.FullHelp()) != 1 {
@@ -206,12 +208,12 @@ func TestNewsArticleViewScreenReplyPermissionNavigationAndView(t *testing.T) {
 	_, _ = screen.Update(specialKey(tea.KeyDown))
 	_, _ = screen.Update(struct{}{})
 
-	m.PushScreen(ScreenNewsArticleView)
-	_, _ = screen.Update(NewsArticleViewCancelledMsg{})
+	activateTestSessionScreen(m, "article-view-cancel", ScreenNewsArticleView)
+	_, _ = m.Update(NewsArticleViewCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("article cancel left current screen at %v", m.CurrentScreen())
 	}
-	_, cmd = screen.Update(NewsArticleViewReplyMsg{ArticleID: 1, Subject: "Re: x"})
+	_, cmd = m.Update(NewsArticleViewReplyMsg{ArticleID: 1, Subject: "Re: x"})
 	if cmd != nil {
 		t.Fatal("reply delegation without a session returned a command")
 	}
@@ -219,6 +221,7 @@ func TestNewsArticleViewScreenReplyPermissionNavigationAndView(t *testing.T) {
 
 func TestNewsBundleFormScreenCompletesCancelsAndSizes(t *testing.T) {
 	m := newTestModel(t)
+	m.registerSessionNewsActionHandlers()
 	path := []string{"Top"}
 	screen, initCmd := NewNewsBundleFormScreen(path, m)
 	if initCmd == nil || screen.Init() == nil {
@@ -253,16 +256,17 @@ func TestNewsBundleFormScreenCompletesCancelsAndSizes(t *testing.T) {
 	runCommandAs[NewsBundleFormCancelledMsg](t, cmd)
 	_, cmd = cancelled.Update(specialKey(tea.KeyEscape))
 	runCommandAs[NewsBundleFormCancelledMsg](t, cmd)
-	m.PushScreen(ScreenNewsBundleForm)
-	_, _ = cancelled.Update(NewsBundleFormCancelledMsg{})
+	activateTestSessionScreen(m, "bundle-form-cancel", ScreenNewsBundleForm)
+	_, _ = m.Update(NewsBundleFormCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("bundle cancel left current screen at %v", m.CurrentScreen())
 	}
-	_, _ = cancelled.Update(NewsBundleCreatedMsg{Name: "ignored"})
+	_, _ = m.Update(NewsBundleCreatedMsg{Name: "ignored"})
 }
 
 func TestNewsCategoryFormScreenCompletesCancelsAndSizes(t *testing.T) {
 	m := newTestModel(t)
+	m.registerSessionNewsActionHandlers()
 	path := []string{"Top"}
 	screen, initCmd := NewNewsCategoryFormScreen(path, m)
 	if initCmd == nil || screen.Init() == nil {
@@ -297,16 +301,17 @@ func TestNewsCategoryFormScreenCompletesCancelsAndSizes(t *testing.T) {
 	runCommandAs[NewsCategoryFormCancelledMsg](t, cmd)
 	_, cmd = cancelled.Update(specialKey(tea.KeyEscape))
 	runCommandAs[NewsCategoryFormCancelledMsg](t, cmd)
-	m.PushScreen(ScreenNewsCategoryForm)
-	_, _ = cancelled.Update(NewsCategoryFormCancelledMsg{})
+	activateTestSessionScreen(m, "category-form-cancel", ScreenNewsCategoryForm)
+	_, _ = m.Update(NewsCategoryFormCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("category cancel left current screen at %v", m.CurrentScreen())
 	}
-	_, _ = cancelled.Update(NewsCategoryCreatedMsg{Name: "ignored"})
+	_, _ = m.Update(NewsCategoryCreatedMsg{Name: "ignored"})
 }
 
 func TestLegacyNewsPostScreenCompletesCancelsAndSizes(t *testing.T) {
 	m := newTestModel(t)
+	m.registerSessionNewsActionHandlers()
 	screen, initCmd := NewLegacyNewsPostScreen(m)
 	if initCmd == nil || screen.Init() == nil {
 		t.Fatal("legacy news form did not return initialization commands")
@@ -339,12 +344,12 @@ func TestLegacyNewsPostScreenCompletesCancelsAndSizes(t *testing.T) {
 	cancelled, _ = NewLegacyNewsPostScreen(m)
 	_, cmd = cancelled.Update(specialKey(tea.KeyEscape))
 	runCommandAs[LegacyNewsPostCancelledMsg](t, cmd)
-	m.PushScreen(ScreenLegacyNewsPost)
-	_, _ = cancelled.Update(LegacyNewsPostCancelledMsg{})
+	activateTestSessionScreen(m, "legacy-post-cancel", ScreenLegacyNewsPost)
+	_, _ = m.Update(LegacyNewsPostCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("legacy cancel left current screen at %v", m.CurrentScreen())
 	}
-	_, _ = cancelled.Update(LegacyNewsPostedMsg{Content: "ignored"})
+	_, _ = m.Update(LegacyNewsPostedMsg{Content: "ignored"})
 }
 
 func TestComposeMessageScreenCompletesCancelsSizesAndViewsQuote(t *testing.T) {
@@ -379,12 +384,12 @@ func TestComposeMessageScreenCompletesCancelsSizesAndViewsQuote(t *testing.T) {
 	runCommandAs[ComposeMessageCancelledMsg](t, cmd)
 	_, cmd = cancelled.Update(specialKey(tea.KeyEscape))
 	runCommandAs[ComposeMessageCancelledMsg](t, cmd)
-	m.PushScreen(ScreenComposeMessage)
-	_, cmd = cancelled.Update(ComposeMessageCancelledMsg{})
+	activateTestSessionScreen(m, "compose-cancel", ScreenComposeMessage)
+	_, cmd = m.Update(ComposeMessageCancelledMsg{})
 	if cmd != nil || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("compose cancellation returned %v or left current screen at %v", cmd != nil, m.CurrentScreen())
 	}
-	_, cmd = cancelled.Update(ComposeMessageSentMsg{TargetID: targetID, Text: "ignored"})
+	_, cmd = m.Update(ComposeMessageSentMsg{TargetID: targetID, Text: "ignored"})
 	if cmd != nil {
 		t.Fatal("compose send delegation without a session returned a command")
 	}

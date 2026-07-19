@@ -10,6 +10,7 @@ import (
 func TestNewsScreenUpdateDispatchAndNavigationEdges(t *testing.T) {
 	t.Run("message dispatch without session", func(t *testing.T) {
 		m := newTestModel(t)
+		m.registerSessionNewsActionHandlers()
 		screen := NewNewsScreen(m)
 		for _, msg := range []tea.Msg{
 			NewsNavigateToCategoryMsg{Path: []string{"General"}},
@@ -25,9 +26,9 @@ func TestNewsScreenUpdateDispatchAndNavigationEdges(t *testing.T) {
 			}
 		}
 		m.PushScreen(ScreenNews)
-		_, _ = screen.Update(NewsCancelledMsg{})
-		if m.CurrentScreen() != ScreenHome {
-			t.Fatalf("NewsCancelledMsg left current screen at %v", m.CurrentScreen())
+		_, _ = m.Update(NewsCancelledMsg{})
+		if m.CurrentScreen() != ScreenNews {
+			t.Fatalf("stale NewsCancelledMsg changed current screen to %v", m.CurrentScreen())
 		}
 		_, _ = screen.Update(struct{}{})
 	})

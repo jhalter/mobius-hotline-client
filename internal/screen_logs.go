@@ -35,7 +35,6 @@ func (k logsScreenKeyMap) FullHelp() [][]key.Binding {
 type LogsScreen struct {
 	viewport      viewport.Model
 	width, height int
-	model         *Model
 	help          help.Model
 	keys          logsScreenKeyMap
 	debugBuffer   *DebugBuffer
@@ -66,7 +65,6 @@ func NewLogsScreen(debugBuffer *DebugBuffer, m *Model) *LogsScreen {
 		viewport:    vp,
 		width:       m.width,
 		height:      m.height,
-		model:       m,
 		help:        style.NewHelp(),
 		keys:        keys,
 		debugBuffer: debugBuffer,

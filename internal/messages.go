@@ -14,6 +14,14 @@ type SessionMsg struct {
 	Msg       tea.Msg
 }
 
+// sessionScreenActionMsg binds a user action emitted by a session-owned screen
+// to the session that produced it. This prevents a delayed command from being
+// applied to another active session showing the same screen type.
+type sessionScreenActionMsg struct {
+	sessionID string
+	msg       tea.Msg
+}
+
 // disconnectSessionMsg is sent when a specific session disconnects
 type disconnectSessionMsg struct {
 	sessionID string

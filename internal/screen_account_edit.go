@@ -34,7 +34,6 @@ func (k accountEditScreenKeyMap) FullHelp() [][]key.Binding {
 // AccountEditScreen is a full-screen view for editing a single user account
 type AccountEditScreen struct {
 	width, height int
-	model         *Model
 
 	// Account data
 	isNewAccount   bool
@@ -133,7 +132,6 @@ func NewAccountEditScreen(account *accountItem, userAccess hotline.AccessBitmap,
 	screen := &AccountEditScreen{
 		width:      m.width,
 		height:     m.height,
-		model:      m,
 		userAccess: userAccess,
 		help:       style.NewHelp(),
 		keys:       keys,

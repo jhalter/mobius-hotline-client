@@ -21,7 +21,6 @@ type FilePickerCancelledMsg struct{}
 type FilePickerScreen struct {
 	filePicker    filepicker.Model
 	width, height int
-	model         *Model
 
 	// Remember last location for next time
 	lastLocation string
@@ -40,7 +39,6 @@ func NewFilePickerScreen(startDir string, m *Model) *FilePickerScreen {
 		filePicker:   fp,
 		width:        m.width,
 		height:       m.height,
-		model:        m,
 		lastLocation: startDir,
 	}
 }

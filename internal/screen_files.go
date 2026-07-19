@@ -39,7 +39,6 @@ type FilesNavigateMsg struct {
 type FilesScreen struct {
 	list          list.Model
 	width, height int
-	model         *Model
 
 	// Screen-specific state
 	filePath []string // Current folder path for navigation
@@ -61,7 +60,6 @@ func NewFilesScreen(m *Model) *FilesScreen {
 		list:     l,
 		width:    m.width,
 		height:   m.height,
-		model:    m,
 		filePath: []string{},
 	}
 }
@@ -76,25 +74,6 @@ func (s *FilesScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.SetSize(msg.Width, msg.Height)
-		return s, nil
-
-	// Handle screen messages by delegating to parent methods
-	case FilesCancelledMsg:
-		s.model.PopScreen()
-		return s, nil
-
-	case FilesDownloadMsg:
-		return s, s.model.handleFilesDownloadMsg(msg)
-
-	case FilesGetInfoMsg:
-		s.model.handleFilesGetInfoMsg(msg)
-		return s, nil
-
-	case FilesUploadMsg:
-		return s, s.model.handleFilesUploadMsg()
-
-	case FilesNavigateMsg:
-		s.model.handleFilesNavigateMsg(msg)
 		return s, nil
 
 	case tea.KeyPressMsg:

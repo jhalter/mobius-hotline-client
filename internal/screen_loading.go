@@ -15,7 +15,6 @@ type LoadingScreen struct {
 	spinner       spinner.Model
 	message       string
 	width, height int
-	model         *Model
 }
 
 // NewLoadingScreen creates a new loading screen instance
@@ -29,7 +28,6 @@ func NewLoadingScreen(message string, m *Model) (*LoadingScreen, tea.Cmd) {
 		message: message,
 		width:   m.width,
 		height:  m.height,
-		model:   m,
 	}
 
 	return screen, screen.spinner.Tick

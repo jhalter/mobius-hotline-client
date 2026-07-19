@@ -540,14 +540,13 @@ func TestMessageBoardScreenContentKeysAccessAndSizing(t *testing.T) {
 
 func TestMessageBoardScreenMessageTransitions(t *testing.T) {
 	m := newTestModel(t)
-	screen := NewMessageBoardScreen("content", m)
-	m.PushScreen(ScreenMessageBoard)
-	_, _ = screen.Update(MessageBoardCancelledMsg{})
+	activateTestSessionScreen(m, "message-board-transitions", ScreenMessageBoard)
+	_, _ = m.Update(MessageBoardCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("message-board cancellation left screen at %v", m.CurrentScreen())
 	}
 
-	_, cmd := screen.Update(MessageBoardPostRequestedMsg{})
+	_, cmd := m.Update(MessageBoardPostRequestedMsg{})
 	if cmd != nil || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("post without an active session returned cmd=%v or changed screen to %v", cmd, m.CurrentScreen())
 	}

@@ -37,7 +37,6 @@ type BookmarkDeletedMsg struct {
 type BookmarkScreen struct {
 	list          list.Model
 	width, height int
-	model         *Model
 }
 
 // NewBookmarkScreen creates a new bookmark screen with the given bookmarks
@@ -59,7 +58,6 @@ func NewBookmarkScreen(bookmarks []Bookmark, m *Model) *BookmarkScreen {
 		list:   l,
 		width:  m.width,
 		height: m.height,
-		model:  m,
 	}
 }
 

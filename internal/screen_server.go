@@ -178,37 +178,6 @@ func (s *ServerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
-	// Handle screen messages by delegating to parent methods
-	case ServerDisconnectRequestedMsg:
-		return s, s.model.handleServerDisconnectRequestedMsg()
-
-	case ServerSendChatMsg:
-		s.model.handleServerSendChatMsg(msg)
-		return s, nil
-
-	case ServerOpenNewsMsg:
-		s.model.handleServerOpenNewsMsg()
-		return s, nil
-
-	case ServerOpenMessageBoardMsg:
-		s.model.handleServerOpenMessageBoardMsg()
-		return s, nil
-
-	case ServerOpenFilesMsg:
-		s.model.handleServerOpenFilesMsg()
-		return s, nil
-
-	case ServerOpenAccountsMsg:
-		s.model.handleServerOpenAccountsMsg()
-		return s, nil
-
-	case ServerComposeMessageMsg:
-		return s, s.model.handleServerComposeMessageMsg(msg)
-
-	case ServerOpenTasksMsg:
-		s.model.handleServerOpenTasksMsg()
-		return s, nil
-
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
 	}

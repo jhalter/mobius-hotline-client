@@ -36,9 +36,6 @@ type ModalScreen struct {
 	// Screen dimensions
 	width, height int
 
-	// Reference to parent model
-	model *Model
-
 	// Modal state
 	modalType ModalType
 	title     string
@@ -59,7 +56,6 @@ func NewModalScreen(modalType ModalType, title, content string, buttons []string
 		buttons:   buttons,
 		width:     m.width,
 		height:    m.height,
-		model:     m,
 	}
 
 	s.initForm()

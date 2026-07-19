@@ -24,8 +24,8 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(serverConnectedMsg{}, m.handleServerConnectedMsg)
 	m.registerHandler(serverConnectionAttemptMsg{}, m.handleServerConnectionAttemptMsg)
 	m.registerHandler(trackerListMsg{}, m.handleTrackerListMsg)
-	m.registerHandler(SettingsSavedMsg{}, m.handleSettingsSavedMsg)
-	m.registerHandler(SettingsCancelledMsg{}, m.handleSettingsCancelledMsg)
+	m.registerScreenActionHandler(ScreenSettings, SettingsSavedMsg{}, m.handleSettingsSavedMsg)
+	m.registerScreenActionHandler(ScreenSettings, SettingsCancelledMsg{}, m.handleSettingsCancelledMsg)
 
 	m.registerHandler(filesMsg{}, m.handleFilesMsg)
 	m.registerHandler(newsCategoriesMsg{}, m.handleNewsCategoriesMsg)
@@ -33,12 +33,12 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(newsArticleDataMsg{}, m.handleNewsArticleDataMsg)
 	m.registerHandler(fileInfoMsg{}, m.handleFileInfoMsg)
 	m.registerHandler(accountListMsg{}, m.handleAccountListMsg)
-	m.registerHandler(AccountEditRequestMsg{}, m.handleAccountEditRequestMsg)
-	m.registerHandler(AccountNewRequestMsg{}, m.handleAccountNewRequestMsg)
-	m.registerHandler(AccountEditCancelledMsg{}, m.handleAccountEditCancelledMsg)
-	m.registerHandler(AccountsSaveMsg{}, m.handleAccountsSaveMsg)
+	m.registerScreenActionHandler(ScreenAccounts, AccountEditRequestMsg{}, m.handleAccountEditRequestMsg)
+	m.registerScreenActionHandler(ScreenAccounts, AccountNewRequestMsg{}, m.handleAccountNewRequestMsg)
+	m.registerScreenActionHandler(ScreenAccountEdit, AccountEditCancelledMsg{}, m.handleAccountEditCancelledMsg)
+	m.registerScreenActionHandler(ScreenAccountEdit, AccountsSaveMsg{}, m.handleAccountsSaveMsg)
 	m.registerHandler(accountSaveSuccessMsg{}, m.handleAccountSaveSuccessMsg)
-	m.registerHandler(AccountsDeleteMsg{}, m.handleAccountsDeleteMsg)
+	m.registerScreenActionHandler(ScreenAccountEdit, AccountsDeleteMsg{}, m.handleAccountsDeleteMsg)
 	m.registerHandler(accountDeleteSuccessMsg{}, m.handleAccountDeleteSuccessMsg)
 	m.registerHandler(taskProgressMsg{}, m.handleTaskProgressMsg)
 	m.registerHandler(taskStatusMsg{}, m.handleTaskStatusMsg)
@@ -46,15 +46,25 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(fileUploadPreparedMsg{}, m.handleFileUploadPreparedMsg)
 	m.registerHandler(downloadReplyMsg{}, m.handleDownloadReplyMsg)
 	m.registerHandler(uploadReplyMsg{}, m.handleUploadReplyMsg)
-	m.registerHandler(ModalButtonClickedMsg{}, m.handleModalButtonClickedMsgHandler)
-	m.registerHandler(ModalCancelledMsg{}, m.handleModalCancelledMsgHandler)
-	m.registerHandler(LoadingCancelledMsg{}, m.handleLoadingCancelledMsgHandler)
+	m.registerScreenActionHandler(ScreenModal, ModalButtonClickedMsg{}, m.handleModalButtonClickedMsgHandler)
+	m.registerScreenActionHandler(ScreenModal, ModalCancelledMsg{}, m.handleModalCancelledMsgHandler)
+	m.registerScreenActionHandler(ScreenLoading, LoadingCancelledMsg{}, m.handleLoadingCancelledMsgHandler)
 	m.registerGlobalScreenActionHandlers()
+	m.registerSessionCoreActionHandlers()
+	m.registerSessionNewsActionHandlers()
 
 	return nil
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if scoped, ok := msg.(sessionScreenActionMsg); ok {
+		session := m.activeSession()
+		if session == nil || session.ID != scoped.sessionID {
+			return m, nil
+		}
+		msg = scoped.msg
+	}
+
 	m.logger.Debug("Update UI", "tea.Msg", fmt.Sprintf("%v", msg), "currentScreen", m.CurrentScreen())
 
 	// Handle global keybindings
@@ -155,10 +165,38 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if screen := m.currentScreen(); screen != nil {
 		_, cmd := screen.Update(msg)
+		visibleScreen := m.visibleScreen()
+		if session := m.activeSession(); session != nil && isServerScreen(visibleScreen) {
+			cmd = m.scopeSessionScreenActionCommand(session.ID, cmd)
+		}
 		return m, cmd
 	}
 
 	return m, nil
+}
+
+func (m *Model) scopeSessionScreenActionCommand(sessionID string, cmd tea.Cmd) tea.Cmd {
+	if cmd == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		msg := cmd()
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			scoped := make(tea.BatchMsg, len(batch))
+			for index, batchCmd := range batch {
+				scoped[index] = m.scopeSessionScreenActionCommand(sessionID, batchCmd)
+			}
+			return scoped
+		}
+		if _, alreadyScoped := msg.(sessionScreenActionMsg); alreadyScoped {
+			return msg
+		}
+		owner, isAction := m.screenActionOwners[reflect.TypeOf(msg)]
+		if !isAction || !isServerScreen(owner) {
+			return msg
+		}
+		return sessionScreenActionMsg{sessionID: sessionID, msg: msg}
+	}
 }
 
 func (m *Model) View() tea.View {

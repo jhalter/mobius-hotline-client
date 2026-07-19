@@ -17,7 +17,6 @@ type LegacyNewsPostCancelledMsg struct{}
 type LegacyNewsPostScreen struct {
 	form          *huh.Form
 	width, height int
-	model         *Model
 }
 
 // NewLegacyNewsPostScreen creates a new screen for posting legacy-style news
@@ -44,7 +43,6 @@ func NewLegacyNewsPostScreen(m *Model) (*LegacyNewsPostScreen, tea.Cmd) {
 		form:   form,
 		width:  m.width,
 		height: m.height,
-		model:  m,
 	}
 
 	cmd := form.Init()
@@ -63,14 +61,6 @@ func (s *LegacyNewsPostScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.width = msg.Width
 		s.height = msg.Height
-		return s, nil
-
-	case LegacyNewsPostedMsg:
-		s.model.handleLegacyNewsPostedMsg(msg)
-		return s, nil
-
-	case LegacyNewsPostCancelledMsg:
-		s.model.PopScreen()
 		return s, nil
 
 	case tea.KeyPressMsg:

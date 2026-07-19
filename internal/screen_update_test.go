@@ -14,7 +14,8 @@ func TestFilesScreenUpdateRoutesMessages(t *testing.T) {
 	conn := attachRecordingClient(m, session)
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
-	m.screenHistory = []Screen{ScreenServerUI, ScreenFiles}
+	m.NavigateTo(ScreenServerUI)
+	m.PushScreen(ScreenFiles)
 	screen := NewFilesScreen(m)
 	session.filesScreen = screen
 
@@ -22,23 +23,23 @@ func TestFilesScreenUpdateRoutesMessages(t *testing.T) {
 	if screen.width != 120 || screen.height != 50 {
 		t.Fatalf("files size = %dx%d", screen.width, screen.height)
 	}
-	_, _ = screen.Update(FilesGetInfoMsg{FileName: "file.txt"})
-	_, _ = screen.Update(FilesNavigateMsg{Path: []string{"Folder"}})
+	_, _ = m.Update(FilesGetInfoMsg{FileName: "file.txt"})
+	_, _ = m.Update(FilesNavigateMsg{Path: []string{"Folder"}})
 	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{hotline.TranGetFileInfo, hotline.TranGetFileNameList}) {
 		t.Fatalf("file transaction types = %v", got)
 	}
 
-	_, cmd := screen.Update(FilesDownloadMsg{FileName: "file.txt"})
+	_, cmd := m.Update(FilesDownloadMsg{FileName: "file.txt"})
 	if cmd == nil || len(m.taskManager.GetActive()) != 1 {
 		t.Fatal("download message did not create task and command")
 	}
-	_, cmd = screen.Update(FilesUploadMsg{})
+	m.PushScreen(ScreenFiles)
+	_, cmd = m.Update(FilesUploadMsg{})
 	if cmd == nil || m.CurrentScreen() != ScreenFilePicker {
 		t.Fatal("upload message did not open picker")
 	}
 	m.PopScreen()
-	m.PushScreen(ScreenFiles)
-	_, _ = screen.Update(FilesCancelledMsg{})
+	_, _ = m.Update(FilesCancelledMsg{})
 	if m.CurrentScreen() != ScreenServerUI {
 		t.Fatalf("files cancel screen = %v, want server", m.CurrentScreen())
 	}
@@ -49,19 +50,21 @@ func TestFilesScreenUpdateRoutesMessages(t *testing.T) {
 
 func TestNewsScreenUpdateRoutesMessages(t *testing.T) {
 	m := newTestModel(t)
+	m.registerSessionNewsActionHandlers()
 	session := newTestSession("one")
 	conn := attachRecordingClient(m, session)
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
-	m.screenHistory = []Screen{ScreenServerUI, ScreenNews}
+	m.NavigateTo(ScreenServerUI)
+	m.PushScreen(ScreenNews)
 	screen := NewNewsScreen(m)
 	screen.SetPath([]string{"General"})
 	session.newsScreen = screen
 
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
-	_, _ = screen.Update(NewsNavigateToCategoryMsg{Path: []string{"General"}})
-	_, _ = screen.Update(NewsNavigateToBundleMsg{Path: []string{"Top"}})
-	_, _ = screen.Update(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 7})
+	_, _ = m.Update(NewsNavigateToCategoryMsg{Path: []string{"General"}})
+	_, _ = m.Update(NewsNavigateToBundleMsg{Path: []string{"Top"}})
+	_, _ = m.Update(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 7})
 	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{
 		hotline.TranGetNewsArtNameList,
 		hotline.TranGetNewsCatNameList,
@@ -70,22 +73,22 @@ func TestNewsScreenUpdateRoutesMessages(t *testing.T) {
 		t.Fatalf("news transaction types = %v", got)
 	}
 
-	_, cmd := screen.Update(NewsPostArticleMsg{Subject: "Subject", ParentID: 7})
+	_, cmd := m.Update(NewsPostArticleMsg{Subject: "Subject", ParentID: 7})
 	if cmd == nil || session.newsArticlePostScreen == nil || m.CurrentScreen() != ScreenNewsArticlePost {
 		t.Fatal("post message did not open article form")
 	}
 	m.NavigateTo(ScreenNews)
-	_, cmd = screen.Update(NewsCreateBundleMsg{})
+	_, cmd = m.Update(NewsCreateBundleMsg{})
 	if cmd == nil || session.newsBundleFormScreen == nil || m.CurrentScreen() != ScreenNewsBundleForm {
 		t.Fatal("bundle message did not open bundle form")
 	}
 	m.NavigateTo(ScreenNews)
-	_, cmd = screen.Update(NewsCreateCategoryMsg{})
+	_, cmd = m.Update(NewsCreateCategoryMsg{})
 	if cmd == nil || session.newsCategoryFormScreen == nil || m.CurrentScreen() != ScreenNewsCategoryForm {
 		t.Fatal("category message did not open category form")
 	}
 	m.NavigateTo(ScreenNews)
-	_, _ = screen.Update(NewsCancelledMsg{})
+	_, _ = m.Update(NewsCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("news cancel screen = %v, want home", m.CurrentScreen())
 	}
@@ -106,11 +109,11 @@ func TestServerScreenUpdateRoutesMessages(t *testing.T) {
 	session.serverScreen = screen
 
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
-	_, _ = screen.Update(ServerSendChatMsg{Text: "hello"})
-	_, _ = screen.Update(ServerOpenNewsMsg{})
-	_, _ = screen.Update(ServerOpenMessageBoardMsg{})
-	_, _ = screen.Update(ServerOpenFilesMsg{})
-	_, _ = screen.Update(ServerOpenAccountsMsg{})
+	_, _ = m.Update(ServerSendChatMsg{Text: "hello"})
+	_, _ = m.Update(ServerOpenNewsMsg{})
+	_, _ = m.Update(ServerOpenMessageBoardMsg{})
+	_, _ = m.Update(ServerOpenFilesMsg{})
+	_, _ = m.Update(ServerOpenAccountsMsg{})
 	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{
 		hotline.TranChatSend,
 		hotline.TranGetNewsCatNameList,
@@ -121,17 +124,17 @@ func TestServerScreenUpdateRoutesMessages(t *testing.T) {
 		t.Fatalf("server transaction types = %v", got)
 	}
 
-	_, cmd := screen.Update(ServerComposeMessageMsg{TargetUserID: [2]byte{0, 1}})
+	_, cmd := m.Update(ServerComposeMessageMsg{TargetUserID: [2]byte{0, 1}})
 	if cmd == nil || session.composeMessageScreen == nil || m.CurrentScreen() != ScreenComposeMessage {
 		t.Fatal("compose message did not open compose screen")
 	}
 	m.NavigateTo(ScreenServerUI)
-	_, _ = screen.Update(ServerOpenTasksMsg{})
+	_, _ = m.Update(ServerOpenTasksMsg{})
 	if m.tasksScreen == nil || m.CurrentScreen() != ScreenTasks {
 		t.Fatal("tasks message did not open task screen")
 	}
 	m.NavigateTo(ScreenServerUI)
-	_, cmd = screen.Update(ServerDisconnectRequestedMsg{})
+	_, cmd = m.Update(ServerDisconnectRequestedMsg{})
 	if cmd == nil || m.modalScreen == nil || m.CurrentScreen() != ScreenModal {
 		t.Fatal("disconnect message did not open modal")
 	}
@@ -173,8 +176,7 @@ func TestServerScreenScrollAndBoundaryKeys(t *testing.T) {
 func TestTasksScreenUpdateCancels(t *testing.T) {
 	m := newTestModel(t)
 	m.screenHistory = []Screen{ScreenHome, ScreenTasks}
-	screen := NewTasksScreen(m)
-	_, _ = screen.Update(TasksCancelledMsg{})
+	_, _ = m.Update(TasksCancelledMsg{})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("task cancel screen = %v, want home", m.CurrentScreen())
 	}

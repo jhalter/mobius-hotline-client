@@ -1,6 +1,10 @@
 package internal
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"reflect"
+
+	tea "charm.land/bubbletea/v2"
+)
 
 func (m *Model) registerGlobalScreenActionHandlers() {
 	m.registerScreenActionHandler(ScreenHome, HomeJoinServerMsg{}, m.handleHomeJoinServerAction)
@@ -36,12 +40,27 @@ func (m *Model) registerGlobalScreenActionHandlers() {
 }
 
 func (m *Model) registerScreenActionHandler(screen Screen, msg tea.Msg, handler msgHandler) {
+	if m.screenActionOwners == nil {
+		m.screenActionOwners = make(map[reflect.Type]Screen)
+	}
+	m.screenActionOwners[reflect.TypeOf(msg)] = screen
 	m.registerHandler(msg, func(msg tea.Msg) (tea.Model, tea.Cmd) {
-		if m.CurrentScreen() != screen {
+		if !m.screenActionIsCurrent(screen) {
 			return m, nil
 		}
 		return handler(msg)
 	})
+}
+
+func (m *Model) screenActionIsCurrent(screen Screen) bool {
+	if !isServerScreen(screen) {
+		return m.CurrentScreen() == screen
+	}
+	if !isServerScreen(m.CurrentScreen()) {
+		return false
+	}
+	session := m.activeSession()
+	return session != nil && session.CurrentScreen() == screen
 }
 
 func (m *Model) handleHomeJoinServerAction(tea.Msg) (tea.Model, tea.Cmd) {

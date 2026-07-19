@@ -153,9 +153,6 @@ type AccountsScreen struct {
 	// Screen dimensions
 	width, height int
 
-	// Reference to parent model for callbacks
-	model *Model
-
 	// Screen-specific state
 	allAccounts []accountItem // Complete account dataset
 
@@ -207,7 +204,6 @@ func NewAccountsScreen(accounts []accountItem, userAccess hotline.AccessBitmap, 
 		list:        l,
 		width:       m.width,
 		height:      m.height,
-		model:       m,
 		allAccounts: accounts,
 		userAccess:  userAccess,
 		help:        style.NewHelp(),
@@ -232,10 +228,6 @@ func (s *AccountsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.SetSize(msg.Width, msg.Height)
-		return s, nil
-
-	case AccountsCancelledMsg:
-		s.model.PopScreen()
 		return s, nil
 
 	case tea.KeyPressMsg:

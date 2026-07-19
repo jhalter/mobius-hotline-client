@@ -45,7 +45,6 @@ func (k messageBoardScreenKeyMap) FullHelp() [][]key.Binding {
 type MessageBoardScreen struct {
 	viewport      viewport.Model
 	width, height int
-	model         *Model
 	help          help.Model
 	keys          messageBoardScreenKeyMap
 	content       string
@@ -87,7 +86,6 @@ func NewMessageBoardScreen(content string, m *Model) *MessageBoardScreen {
 		viewport: vp,
 		width:    m.width,
 		height:   m.height,
-		model:    m,
 		help:     style.NewHelp(),
 		keys:     keys,
 		content:  content,
@@ -105,13 +103,6 @@ func (s *MessageBoardScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
-
-	case MessageBoardCancelledMsg:
-		s.model.PopScreen()
-		return s, nil
-
-	case MessageBoardPostRequestedMsg:
-		return s, s.model.handleMessageBoardPostRequestedMsg()
 
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)

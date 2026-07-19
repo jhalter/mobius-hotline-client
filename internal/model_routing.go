@@ -42,6 +42,21 @@ func (m *Model) PushScreen(screen Screen) {
 // PopScreen removes current screen and returns to previous
 // Returns the screen we're now on
 func (m *Model) PopScreen() Screen {
+	rootScreen := m.CurrentScreen()
+	if session := m.activeSession(); session != nil && isServerScreen(rootScreen) && len(session.screenHistory) > 1 {
+		visibleSessionScreen := session.CurrentScreen()
+		session.PopScreen()
+		nextSessionScreen := session.CurrentScreen()
+		if len(m.screenHistory) > 1 && rootScreen == visibleSessionScreen {
+			m.screenHistory = m.screenHistory[:len(m.screenHistory)-1]
+		} else if len(m.screenHistory) == 0 {
+			m.screenHistory = []Screen{nextSessionScreen}
+		} else {
+			m.screenHistory[len(m.screenHistory)-1] = nextSessionScreen
+		}
+		return m.CurrentScreen()
+	}
+
 	if len(m.screenHistory) <= 1 {
 		m.screenHistory = []Screen{ScreenHome}
 		return ScreenHome
@@ -53,6 +68,17 @@ func (m *Model) PopScreen() Screen {
 		session.PopScreen()
 	}
 	return m.screenHistory[len(m.screenHistory)-1]
+}
+
+// visibleScreen returns the concrete screen currently displayed. Root history
+// only needs to identify session ownership; the active session owns its exact
+// screen history.
+func (m *Model) visibleScreen() Screen {
+	rootScreen := m.CurrentScreen()
+	if session := m.activeSession(); session != nil && isServerScreen(rootScreen) {
+		return session.CurrentScreen()
+	}
+	return rootScreen
 }
 
 // ReplaceScreen replaces the current screen without adding to history
@@ -167,7 +193,7 @@ func (m *Model) hasActiveSessions() bool {
 
 // currentScreen returns the current screen as a ScreenModel interface
 func (m *Model) currentScreen() ScreenModel {
-	screen := m.CurrentScreen()
+	screen := m.visibleScreen()
 
 	// Check if this is a server-specific screen that belongs to the active session
 	if session := m.activeSession(); session != nil && isServerScreen(screen) {

@@ -50,7 +50,6 @@ func (k newsArticleViewScreenKeyMap) FullHelp() [][]key.Binding {
 type NewsArticleViewScreen struct {
 	viewport      viewport.Model
 	width, height int
-	model         *Model
 	help          help.Model
 	keys          newsArticleViewScreenKeyMap
 
@@ -106,7 +105,6 @@ func NewNewsArticleViewScreen(
 		viewport:  vp,
 		width:     m.width,
 		height:    m.height,
-		model:     m,
 		help:      style.NewHelp(),
 		keys:      keys,
 		articleID: articleID,
@@ -162,13 +160,6 @@ func (s *NewsArticleViewScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
-
-	case NewsArticleViewCancelledMsg:
-		s.model.PopScreen()
-		return s, nil
-
-	case NewsArticleViewReplyMsg:
-		return s, s.model.handleNewsArticleViewReplyMsg(msg)
 
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)

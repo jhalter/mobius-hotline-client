@@ -29,7 +29,6 @@ A typical screen follows this shape:
 type ExampleScreen struct {
     list          list.Model
     width, height int
-    model         *Model
 }
 
 func (s *ExampleScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
@@ -37,11 +36,10 @@ func (s *ExampleScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
     case tea.WindowSizeMsg:
         s.SetSize(msg.Width, msg.Height)
         return s, nil
-    case ExampleCancelledMsg:
-        s.model.PopScreen()
-        return s, nil
     case tea.KeyPressMsg:
-        return s.handleKeys(msg)
+        if msg.String() == "esc" {
+            return s, func() tea.Msg { return ExampleCancelledMsg{} }
+        }
     }
 
     var cmd tea.Cmd
@@ -123,12 +121,16 @@ session's current screen model.
 4. Look up a root handler registered by concrete message type in `Model.Init`.
 5. Forward an otherwise-unhandled message to the current `ScreenModel`.
 
-This is a hybrid routing model. Network results and global cross-screen actions
-use registered handlers grouped by domain in `internal/handlers_*.go`;
+Network results and cross-screen actions use registered handlers grouped by
+domain in `internal/handlers_*.go`;
 [`internal/handlers_msg.go`](../internal/handlers_msg.go) contains the small
-handler registry. Session screens are being migrated to the same pattern;
-unregistered actions still reach the active screen, whose `Update` method may
-call a parent handler directly.
+handler registry. Screen action registrations are scoped to their owning screen
+so delayed commands from a hidden screen cannot mutate the visible screen.
+Commands emitted by session-owned screens are also tagged with their originating
+session ID, preventing an action from crossing to another server after a tab
+switch.
+Unregistered component and input messages reach the active screen for local
+state reduction.
 
 `Model.View` obtains the current `tea.View`, adds the server tab bar when
 appropriate, applies the global foreground/background colors, and enables the
@@ -216,8 +218,9 @@ server's news workflow independently.
 ## Adding a screen
 
 1. Add `internal/screen_<name>.go` and define the screen's typed action messages.
-2. Implement `Update(tea.Msg) (ScreenModel, tea.Cmd)` and `View() tea.View`.
-3. Add `Init` or `SetSize` when the components used by the screen require them.
+2. Implement `Update(tea.Msg) (ScreenModel, tea.Cmd)`, `View() tea.View`, and
+   `SetSize(width, height int)`.
+3. Add `Init` when the components used by the screen require an initial command.
 4. Add a `Screen` constant in `internal/model.go`.
 5. Decide whether the screen is global or session-owned. Add its pointer to
    `Model` or `ServerSession`, then add one nil-safe descriptor to the matching

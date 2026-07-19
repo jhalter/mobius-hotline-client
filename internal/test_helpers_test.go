@@ -36,6 +36,15 @@ func newTestModel(t *testing.T) *Model {
 	return m
 }
 
+func activateTestSessionScreen(m *Model, id string, screen Screen) *ServerSession {
+	session := newTestSession(id)
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+	m.screenHistory = []Screen{ScreenHome}
+	m.PushScreen(screen)
+	return session
+}
+
 type recordingConn struct {
 	mu     sync.Mutex
 	buffer bytes.Buffer

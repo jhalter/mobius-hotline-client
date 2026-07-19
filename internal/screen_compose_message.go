@@ -26,7 +26,6 @@ type ComposeMessageCancelledMsg struct{}
 type ComposeMessageScreen struct {
 	form          *huh.Form
 	width, height int
-	model         *Model
 
 	targetID   [2]byte
 	targetName string
@@ -63,7 +62,6 @@ func NewComposeMessageScreen(targetID [2]byte, targetName string, quoteText stri
 		form:       form,
 		width:      m.width,
 		height:     m.height,
-		model:      m,
 		targetID:   targetID,
 		targetName: targetName,
 		quoteText:  quoteText,
@@ -86,13 +84,6 @@ func (s *ComposeMessageScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.width = msg.Width
 		s.height = msg.Height
 		return s, nil
-
-	// Handle screen messages by delegating to parent methods
-	case ComposeMessageSentMsg:
-		return s, s.model.handleComposeMessageSentMsg(msg)
-
-	case ComposeMessageCancelledMsg:
-		return s, s.model.handleComposeMessageCancelledMsg()
 
 	case tea.KeyPressMsg:
 		if msg.String() == "esc" {

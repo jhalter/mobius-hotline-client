@@ -18,7 +18,6 @@ type QuickMenuCancelledMsg struct{}
 type QuickMenuScreen struct {
 	width, height int
 	selectedIndex int // For arrow key navigation (0=Join, 1=Bookmarks, 2=Tracker)
-	model         *Model
 }
 
 // NewQuickMenuScreen creates a new quick menu screen
@@ -27,7 +26,6 @@ func NewQuickMenuScreen(m *Model) *QuickMenuScreen {
 		width:         m.width,
 		height:        m.height,
 		selectedIndex: 0,
-		model:         m,
 	}
 }
 

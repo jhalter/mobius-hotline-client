@@ -80,7 +80,6 @@ type JoinServerScreen struct {
 	editingBookmarkIndex int
 	backPage             Screen
 	width, height        int
-	model                *Model
 	help                 help.Model
 	keys                 joinServerKeyMap
 
@@ -199,7 +198,6 @@ func NewJoinServerScreen(m *Model) (*JoinServerScreen, tea.Cmd) {
 		backPage:             ScreenHome,
 		width:                m.width,
 		height:               m.height,
-		model:                m,
 		help:                 style.NewHelp(),
 		keys:                 newJoinServerKeyMap(),
 	}
@@ -218,7 +216,6 @@ func NewJoinServerScreenForConnect(displayName, serverAddr, login, password stri
 		backPage:             backPage,
 		width:                m.width,
 		height:               m.height,
-		model:                m,
 		help:                 style.NewHelp(),
 		keys:                 newJoinServerKeyMap(),
 		name:                 displayName,
@@ -242,7 +239,6 @@ func NewJoinServerScreenForEdit(bm Bookmark, index int, m *Model) (*JoinServerSc
 		backPage:             ScreenBookmarks,
 		width:                m.width,
 		height:               m.height,
-		model:                m,
 		help:                 style.NewHelp(),
 		keys:                 newJoinServerKeyMap(),
 		name:                 bm.Name,
@@ -266,7 +262,6 @@ func NewJoinServerScreenForCreate(m *Model) (*JoinServerScreen, tea.Cmd) {
 		backPage:             ScreenBookmarks,
 		width:                m.width,
 		height:               m.height,
-		model:                m,
 		help:                 style.NewHelp(),
 		keys:                 newJoinServerKeyMap(),
 	}

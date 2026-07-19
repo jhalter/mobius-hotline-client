@@ -106,7 +106,6 @@ func (i newsArticleItem) Description() string {
 type NewsScreen struct {
 	list          list.Model
 	width, height int
-	model         *Model
 
 	// News state
 	newsPath          []string          // Track current location in news hierarchy
@@ -129,7 +128,6 @@ func NewNewsScreen(m *Model) *NewsScreen {
 		list:             l,
 		width:            m.width,
 		height:           m.height,
-		model:            m,
 		newsPath:         []string{},
 		expandedArticles: make(map[uint32]bool),
 		allArticles:      []newsArticleItem{},
@@ -206,29 +204,6 @@ func (s *NewsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.height = msg.Height
 		s.list.SetSize(msg.Width-10, msg.Height-10)
 		return s, nil
-
-	// Handle screen messages by delegating to parent
-	case NewsCancelledMsg:
-		s.model.PopScreen()
-		return s, nil
-	case NewsNavigateToCategoryMsg:
-		s.model.handleNewsNavigateToCategoryMsg(msg)
-		return s, nil
-	case NewsNavigateToBundleMsg:
-		s.model.handleNewsNavigateToBundleMsg(msg)
-		return s, nil
-	case NewsRequestArticleMsg:
-		s.model.handleNewsRequestArticleMsg(msg)
-		return s, nil
-	case NewsPostArticleMsg:
-		cmd := s.model.handleNewsPostArticleMsg(msg)
-		return s, cmd
-	case NewsCreateBundleMsg:
-		cmd := s.model.handleNewsCreateBundleMsg()
-		return s, cmd
-	case NewsCreateCategoryMsg:
-		cmd := s.model.handleNewsCreateCategoryMsg()
-		return s, cmd
 
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)

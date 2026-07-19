@@ -26,7 +26,6 @@ type HomeRefreshBannerMsg struct{}
 type HomeScreen struct {
 	width, height int
 	welcomeBanner string
-	model         *Model
 }
 
 // NewHomeScreen creates a new home screen
@@ -35,7 +34,6 @@ func NewHomeScreen(m *Model) *HomeScreen {
 		width:         m.width,
 		height:        m.height,
 		welcomeBanner: m.welcomeBanner,
-		model:         m,
 	}
 }
 

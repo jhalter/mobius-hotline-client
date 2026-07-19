@@ -22,7 +22,6 @@ type NewsCategoryFormScreen struct {
 	form          *huh.Form
 	path          []string
 	width, height int
-	model         *Model
 }
 
 // NewNewsCategoryFormScreen creates a new screen for creating a news category
@@ -65,7 +64,6 @@ func NewNewsCategoryFormScreen(path []string, m *Model) (*NewsCategoryFormScreen
 		path:   pathCopy,
 		width:  m.width,
 		height: m.height,
-		model:  m,
 	}
 
 	cmd := form.Init()
@@ -84,14 +82,6 @@ func (s *NewsCategoryFormScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.width = msg.Width
 		s.height = msg.Height
-		return s, nil
-
-	case NewsCategoryCreatedMsg:
-		s.model.handleNewsCategoryCreatedMsg(msg)
-		return s, nil
-
-	case NewsCategoryFormCancelledMsg:
-		s.model.PopScreen()
 		return s, nil
 
 	case tea.KeyPressMsg:

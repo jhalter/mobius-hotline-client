@@ -25,7 +25,6 @@ type NewsArticlePostScreen struct {
 	parentID      uint32
 	path          []string
 	width, height int
-	model         *Model
 }
 
 // NewNewsArticlePostScreen creates a new screen for posting a news article
@@ -80,7 +79,6 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 		path:     pathCopy,
 		width:    m.width,
 		height:   m.height,
-		model:    m,
 	}
 
 	cmd := form.Init()
@@ -99,14 +97,6 @@ func (s *NewsArticlePostScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.width = msg.Width
 		s.height = msg.Height
-		return s, nil
-
-	case NewsArticlePostedMsg:
-		s.model.handleNewsArticlePostedMsg(msg)
-		return s, nil
-
-	case NewsArticlePostCancelledMsg:
-		s.model.PopScreen()
 		return s, nil
 
 	case tea.KeyPressMsg:
