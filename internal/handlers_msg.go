@@ -3,6 +3,7 @@ package internal
 import (
 	"encoding/binary"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -345,15 +346,21 @@ func (m *Model) handleTrackerListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) handleTrackerServerSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	serverMsg := msg.(TrackerServerSelectedMsg)
 	srv := serverMsg.Server
+	serverAddr := srv.Addr()
+	useTLS := false
+	if tlsPort := binary.BigEndian.Uint16(srv.TLSPort[:]); tlsPort != 0 {
+		serverAddr = net.JoinHostPort(net.IP(srv.IPAddr[:]).String(), fmt.Sprintf("%d", tlsPort))
+		useTLS = true
+	}
 
 	// Create join server screen with tracker server details
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(
 		string(srv.Name),
-		srv.Addr(),
+		serverAddr,
 		hotline.GuestAccount,
 		"",
-		false,
+		useTLS,
 		ScreenTracker,
 		m,
 	)
@@ -1327,7 +1334,10 @@ func (m *Model) refreshAccountList() tea.Cmd {
 	}
 	client := session.hlClient
 	return func() tea.Msg {
-		client.Send(hotline.NewTransaction(hotline.TranListUsers, [2]byte{}))
+		if err := client.Send(hotline.NewTransaction(hotline.TranListUsers, [2]byte{})); err != nil {
+			m.logger.Error("Error refreshing account list", "err", err)
+			return errorMsg{text: fmt.Sprintf("Error refreshing account list: %v", err)}
+		}
 		return nil
 	}
 }

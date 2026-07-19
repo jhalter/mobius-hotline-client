@@ -342,6 +342,11 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 	for _, f := range t.Fields {
 		m.logger.Debug("type", "f.Type", f.Type, "catlist", f.Type == hotline.FieldNewsCatListData15)
 		if f.Type == hotline.FieldNewsCatListData15 {
+			if validateErr := validateNewsCategoryListData15(f.Data); validateErr != nil {
+				m.logger.Error("Error parsing category data", "err", validateErr)
+				continue
+			}
+
 			var catData hotline.NewsCategoryListData15
 			_, err = catData.Write(f.Data)
 			if err != nil {
@@ -363,6 +368,30 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 	m.send(newsCategoriesMsg{categories: categories})
 
 	return res, err
+}
+
+func validateNewsCategoryListData15(data []byte) error {
+	// Type(2), count(2), and name length(1).
+	const baseHeaderSize = 5
+	if len(data) < baseHeaderSize {
+		return fmt.Errorf("category list record is %d bytes, want at least %d", len(data), baseHeaderSize)
+	}
+
+	nameLengthOffset := 4
+	if bytes.Equal(data[:2], hotline.NewsCategory[:]) {
+		// Categories include GUID(16), AddSN(4), and DeleteSN(4).
+		nameLengthOffset += 24
+		if len(data) <= nameLengthOffset {
+			return fmt.Errorf("category list record is %d bytes, missing category metadata or name length", len(data))
+		}
+	}
+
+	nameSize := int(data[nameLengthOffset])
+	nameOffset := nameLengthOffset + 1
+	if nameSize > len(data)-nameOffset {
+		return fmt.Errorf("category name length %d exceeds remaining payload %d", nameSize, len(data)-nameOffset)
+	}
+	return nil
 }
 
 func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
