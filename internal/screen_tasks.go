@@ -186,6 +186,9 @@ func (s *TasksScreen) renderTask(task *Task) string {
 	var eta string
 	if task.Speed > 0 {
 		remaining := task.TotalBytes - task.TransferredBytes
+		if remaining < 0 {
+			remaining = 0
+		}
 		etaSeconds := float64(remaining) / task.Speed
 		eta = formatDuration(time.Duration(etaSeconds) * time.Second)
 	} else {

@@ -259,6 +259,27 @@ func TestPerformFileUploadSendsDataAndResourceForks(t *testing.T) {
 	}
 }
 
+func TestFileTransferWorkersReportConnectionFailures(t *testing.T) {
+	serverAddr := closedTransferServerAddr(t)
+	m := newTestModel(t)
+
+	download := m.performFileTransfer(serverAddr, t.TempDir(), "download", "file.bin", [4]byte{}, 0)
+	downloadStatus, ok := download.(taskStatusMsg)
+	if !ok || downloadStatus.status != TaskFailed || downloadStatus.err == nil || !strings.Contains(downloadStatus.err.Error(), "connection failed") {
+		t.Fatalf("download status = %#v, want connection failure", download)
+	}
+
+	localPath := filepath.Join(t.TempDir(), "upload.bin")
+	if err := os.WriteFile(localPath, []byte("payload"), 0o600); err != nil {
+		t.Fatalf("write upload file: %v", err)
+	}
+	upload := m.performFileUpload(serverAddr, "upload", localPath, [4]byte{})
+	uploadStatus, ok := upload.(taskStatusMsg)
+	if !ok || uploadStatus.status != TaskFailed || uploadStatus.err == nil || !strings.Contains(uploadStatus.err.Error(), "connection failed") {
+		t.Fatalf("upload status = %#v, want connection failure", upload)
+	}
+}
+
 func TestWriteAppleDoubleHeaderPropagatesWriterErrors(t *testing.T) {
 	m := newTestModel(t)
 	for failAfter := 0; failAfter < 8; failAfter++ {
@@ -308,6 +329,22 @@ func startTransferServer(t *testing.T, serve func(net.Conn) error) (string, <-ch
 		done <- serve(conn)
 	}()
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(transferPort-1)), done
+}
+
+func closedTransferServerAddr(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	transferPort := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		t.Fatalf("close listener: %v", err)
+	}
+	if transferPort <= 1 {
+		t.Fatalf("transfer port = %d, cannot derive server port", transferPort)
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(transferPort-1))
 }
 
 func assertServerDone(t *testing.T, done <-chan error) {

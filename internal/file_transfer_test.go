@@ -114,6 +114,33 @@ func TestProgressCopiesRejectShortInputAndWrites(t *testing.T) {
 	}
 }
 
+func TestProgressCopiesRejectStalledReadersAndWriteErrors(t *testing.T) {
+	wantErr := errors.New("injected write failure")
+	tests := []struct {
+		name string
+		copy func(*Model, io.Writer, io.Reader, int64, string) error
+	}{
+		{name: "download", copy: (*Model).copyWithProgress},
+		{name: "upload", copy: (*Model).copyWithProgressUpload},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name+" stalled reader", func(t *testing.T) {
+			m := newTestModel(t)
+			if err := tt.copy(m, io.Discard, stalledReader{}, 1, "task-1"); !errors.Is(err, io.ErrNoProgress) {
+				t.Fatalf("copy error = %v, want %v", err, io.ErrNoProgress)
+			}
+		})
+
+		t.Run(tt.name+" writer error", func(t *testing.T) {
+			m := newTestModel(t)
+			if err := tt.copy(m, errorWriter{err: wantErr}, bytes.NewBufferString("x"), 1, "task-1"); !errors.Is(err, wantErr) {
+				t.Fatalf("copy error = %v, want %v", err, wantErr)
+			}
+		})
+	}
+}
+
 type shortWriter struct{}
 
 func (shortWriter) Write(p []byte) (int, error) {
@@ -122,6 +149,16 @@ func (shortWriter) Write(p []byte) (int, error) {
 	}
 	return len(p) - 1, nil
 }
+
+type stalledReader struct{}
+
+func (stalledReader) Read([]byte) (int, error) { return 0, nil }
+
+type errorWriter struct {
+	err error
+}
+
+func (w errorWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestWriteAppleDoubleHeaderMatchesResourceOffset(t *testing.T) {
 	m := newTestModel(t)

@@ -68,6 +68,9 @@ func (m *Model) resizeAllScreens(w, h int) {
 	if m.loadingScreen != nil {
 		m.loadingScreen.SetSize(w, h)
 	}
+	if m.quickMenuScreen != nil {
+		m.quickMenuScreen.SetSize(w, h)
+	}
 
 	// Resize all session-specific screens
 	for _, session := range m.sessions {
@@ -650,9 +653,7 @@ func (m *Model) handleNewsArticleDataMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			path,
 			m,
 		)
-		if session.userAccess.IsSet(hotline.AccessNewsPostArt) {
-			session.newsArticleViewScreen.SetUserAccess(session.userAccess)
-		}
+		session.newsArticleViewScreen.SetUserAccess(session.userAccess)
 		m.PushScreen(ScreenNewsArticleView)
 	}
 	return m, nil
