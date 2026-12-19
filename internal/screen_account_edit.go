@@ -41,7 +41,11 @@ type AccountEditScreen struct {
 	editedLogin    string
 	editedName     string
 	editedPassword string
-	selectedPerms  []int // Selected permission bit numbers for MultiSelect
+	// selectedPerms holds the selected permission bits of each category in
+	// accessBitsByCategory, one slice per MultiSelect. Each MultiSelect
+	// overwrites its bound slice with only its own selections, so the
+	// categories must not share one.
+	selectedPerms [][]int
 
 	// UI state
 	form       *huh.Form
@@ -51,7 +55,7 @@ type AccountEditScreen struct {
 }
 
 // buildAccountForm creates a huh form for Login, Name, Password fields and permissions MultiSelects
-func buildAccountForm(login, name, password *string, selectedPerms *[]int, accessBits hotline.AccessBitmap, formHeight int) *huh.Form {
+func buildAccountForm(login, name, password *string, selectedPerms [][]int, accessBits hotline.AccessBitmap, formHeight int) *huh.Form {
 	fields := []huh.Field{
 		huh.NewInput().
 			Key("login").
@@ -71,7 +75,7 @@ func buildAccountForm(login, name, password *string, selectedPerms *[]int, acces
 	}
 
 	// Add a MultiSelect for each permission category
-	for _, category := range accessBitsByCategory {
+	for i, category := range accessBitsByCategory {
 		var permOptions []huh.Option[int]
 		for _, bit := range category.bits {
 			opt := huh.NewOption(bit.name, bit.bit)
@@ -91,7 +95,7 @@ func buildAccountForm(login, name, password *string, selectedPerms *[]int, acces
 				Key("perms_"+category.category).
 				Title(category.category).
 				Options(permOptions...).
-				Value(selectedPerms).
+				Value(&selectedPerms[i]).
 				Height(height),
 		)
 	}
@@ -156,11 +160,12 @@ func NewAccountEditScreen(account *accountItem, userAccess hotline.AccessBitmap,
 	}
 
 	// Initialize selectedPerms from accessBits
-	screen.selectedPerms = []int{}
-	for _, category := range accessBitsByCategory {
+	screen.selectedPerms = make([][]int, len(accessBitsByCategory))
+	for i, category := range accessBitsByCategory {
+		screen.selectedPerms[i] = []int{}
 		for _, bit := range category.bits {
 			if accessBits.IsSet(bit.bit) {
-				screen.selectedPerms = append(screen.selectedPerms, bit.bit)
+				screen.selectedPerms[i] = append(screen.selectedPerms[i], bit.bit)
 			}
 		}
 	}
@@ -169,7 +174,7 @@ func NewAccountEditScreen(account *accountItem, userAccess hotline.AccessBitmap,
 	// Reserve space for: title (1), borders (2), padding (2), help bar (1)
 	formHeight := m.height - 10
 	screen.form = buildAccountForm(&screen.editedLogin, &screen.editedName, &screen.editedPassword,
-		&screen.selectedPerms, accessBits, formHeight)
+		screen.selectedPerms, accessBits, formHeight)
 
 	cmd := screen.form.Init()
 	return screen, cmd
@@ -243,23 +248,17 @@ func (s *AccountEditScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cm
 		if f, ok := form.(*huh.Form); ok {
 			s.form = f
 		}
-		// Convert selectedPerms slice to AccessBitmap
-		accessBits := hotline.AccessBitmap{}
-		for _, bit := range s.selectedPerms {
-			accessBits.Set(bit)
+		// Copy the values now: the command runs off the Update goroutine.
+		// A non-empty password means it was changed for an existing account.
+		save := AccountsSaveMsg{
+			Login:           s.editedLogin,
+			Name:            s.editedName,
+			Password:        s.editedPassword,
+			PasswordChanged: s.editedPassword != "",
+			AccessBits:      s.selectedAccessBits(),
+			IsNew:           s.isNewAccount,
 		}
-		// Check if password was changed (non-empty means changed for existing accounts)
-		passwordChanged := s.editedPassword != ""
-		return s, func() tea.Msg {
-			return AccountsSaveMsg{
-				Login:           s.editedLogin,
-				Name:            s.editedName,
-				Password:        s.editedPassword,
-				PasswordChanged: passwordChanged,
-				AccessBits:      accessBits,
-				IsNew:           s.isNewAccount,
-			}
-		}
+		return s, func() tea.Msg { return save }
 	}
 
 	// Delete account
@@ -279,4 +278,15 @@ func (s *AccountEditScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cm
 	}
 
 	return s, cmd
+}
+
+// selectedAccessBits combines the selections of every permission category.
+func (s *AccountEditScreen) selectedAccessBits() hotline.AccessBitmap {
+	accessBits := hotline.AccessBitmap{}
+	for _, category := range s.selectedPerms {
+		for _, bit := range category {
+			accessBits.Set(bit)
+		}
+	}
+	return accessBits
 }

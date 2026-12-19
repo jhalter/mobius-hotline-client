@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"github.com/jhalter/mobius/hotline"
 )
 
@@ -60,8 +61,9 @@ func TestAccountEditScreenConstructorsAndPermissions(t *testing.T) {
 		if !screen.keys.Enter.Enabled() || !screen.keys.Delete.Enabled() {
 			t.Fatalf("editable account keys = enter %v, delete %v", screen.keys.Enter.Enabled(), screen.keys.Delete.Enabled())
 		}
+		selected := screen.selectedAccessBits()
 		for _, want := range []int{hotline.AccessDownloadFile, hotline.AccessReadChat} {
-			if !containsPermission(screen.selectedPerms, want) {
+			if !selected.IsSet(want) {
 				t.Fatalf("selected permissions %v omitted %d", screen.selectedPerms, want)
 			}
 		}
@@ -97,7 +99,7 @@ func TestAccountEditScreenActionsAndUpdates(t *testing.T) {
 	screen.editedLogin = "new-login"
 	screen.editedName = "New Name"
 	screen.editedPassword = "secret"
-	screen.selectedPerms = []int{hotline.AccessReadChat, hotline.AccessDownloadFile}
+	screen.selectedPerms[0] = []int{hotline.AccessReadChat, hotline.AccessDownloadFile}
 
 	_, cmd := screen.handleKeys(specialKey(tea.KeyEnter))
 	saved := runCommandAs[AccountsSaveMsg](t, cmd)
@@ -156,10 +158,10 @@ func TestAccountScreenHelpAndFormBuilders(t *testing.T) {
 	}
 
 	login, name, password := "login", "name", "password"
-	selected := []int{}
+	selected := make([][]int, len(accessBitsByCategory))
 	access := hotline.AccessBitmap{}
 	access.Set(hotline.AccessUploadFile)
-	form := buildAccountForm(&login, &name, &password, &selected, access, 20)
+	form := buildAccountForm(&login, &name, &password, selected, access, 20)
 	if form == nil || form.Init() == nil || form.View() == "" {
 		t.Fatal("account form was not fully initialized")
 	}
@@ -525,11 +527,33 @@ func TestSettingsScreenHelpAndFormBuilder(t *testing.T) {
 	}
 }
 
-func containsPermission(perms []int, want int) bool {
-	for _, permission := range perms {
-		if permission == want {
-			return true
+// TestAccountEditScreenKeepsPermissionsOfUnvisitedCategories guards against
+// the permission MultiSelects sharing one bound slice: huh rewrites a
+// MultiSelect's value with only its own selections whenever it gains or loses
+// focus, which used to drop every other category's permissions on save.
+func TestAccountEditScreenKeepsPermissionsOfUnvisitedCategories(t *testing.T) {
+	m := newTestModel(t)
+	want := []int{hotline.AccessDownloadFile, hotline.AccessReadChat, hotline.AccessCreateUser, hotline.AccessNewsReadArt}
+	accountAccess := hotline.AccessBitmap{}
+	for _, bit := range want {
+		accountAccess.Set(bit)
+	}
+	userAccess := hotline.AccessBitmap{}
+	userAccess.Set(hotline.AccessModifyUser)
+	account := accountItem{login: "admin", name: "Admin", access: accountAccess}
+	screen, _ := NewAccountEditScreen(&account, userAccess, m)
+
+	// Move focus from the login input through name and password and across
+	// the first two permission groups, as Tab does.
+	for range 5 {
+		screen.Update(huh.NextField())
+	}
+
+	_, cmd := screen.handleKeys(specialKey(tea.KeyEnter))
+	saved := runCommandAs[AccountsSaveMsg](t, cmd)
+	for _, bit := range want {
+		if !saved.AccessBits.IsSet(bit) {
+			t.Errorf("saved access bits %v dropped permission %d", saved.AccessBits, bit)
 		}
 	}
-	return false
 }
