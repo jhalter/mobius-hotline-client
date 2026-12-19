@@ -270,15 +270,27 @@ func (m *Model) handleBookmarkDeletedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	bm := bookmarkMsg.Bookmark
 	updatedPreferences := cloneSettings(m.prefs)
 
-	// Remove from prefs by finding matching bookmark
-	for i, b := range updatedPreferences.Bookmarks {
-		if b.Name == bm.Name && b.Addr == bm.Addr {
-			updatedPreferences.Bookmarks = append(updatedPreferences.Bookmarks[:i], updatedPreferences.Bookmarks[i+1:]...)
-			break
+	// Remove the bookmark at the index the screen reported, falling back to a
+	// search if that slot no longer holds it.
+	index := bookmarkMsg.Index
+	if index < 0 || index >= len(updatedPreferences.Bookmarks) || updatedPreferences.Bookmarks[index] != bm {
+		index = -1
+		for i, b := range updatedPreferences.Bookmarks {
+			if b == bm {
+				index = i
+				break
+			}
 		}
 	}
+	if index < 0 {
+		m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
+		return m, nil
+	}
+	updatedPreferences.Bookmarks = append(updatedPreferences.Bookmarks[:index], updatedPreferences.Bookmarks[index+1:]...)
 	if err := m.persistPreferences(updatedPreferences); err != nil {
 		m.logger.Error("Failed to delete bookmark", "err", err)
+		// The screen already removed the row; show the saved list again.
+		m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
 		return m, preferenceErrorCommand("Failed to delete bookmark", err)
 	}
 	*m.prefs = updatedPreferences

@@ -31,6 +31,8 @@ type BookmarkCancelledMsg struct{}
 
 type BookmarkDeletedMsg struct {
 	Bookmark Bookmark
+	// Index is the bookmark's position in the saved bookmarks.
+	Index int
 }
 
 // BookmarkScreen is a self-contained BubbleTea model for browsing bookmarks
@@ -107,11 +109,11 @@ func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 			case "x":
 				if item, ok := s.list.SelectedItem().(bookmarkItem); ok {
 					bm := item.bookmark
-					// Remove from list UI
-					index := s.list.Index()
-					if index >= 0 && index < len(s.list.Items()) {
-						s.list.RemoveItem(index)
-					}
+					idx := item.index
+					// Remove from list UI. GlobalIndex is the item's position
+					// in the unfiltered list; Index is its position among the
+					// filtered items.
+					filterCmd := s.removeBookmark(s.list.GlobalIndex())
 					// Emit message for parent to handle persistence
 					var statusCmd tea.Cmd
 					if len(s.list.Items()) == 0 {
@@ -120,8 +122,9 @@ func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 						statusCmd = s.list.NewStatusMessage("Deleted bookmark")
 					}
 					return s, tea.Batch(
+						filterCmd,
 						statusCmd,
-						func() tea.Msg { return BookmarkDeletedMsg{Bookmark: bm} },
+						func() tea.Msg { return BookmarkDeletedMsg{Bookmark: bm, Index: idx} },
 					)
 				}
 				return s, nil
@@ -214,4 +217,27 @@ func newBookmarkDelegate() list.DefaultDelegate {
 	}
 
 	return d
+}
+
+// removeBookmark removes the item at position globalIndex of the unfiltered
+// list and renumbers the items after it, so each item's index keeps matching
+// its bookmark's position in the saved bookmarks. While a filter is applied
+// it returns the command that refilters the remaining items.
+func (s *BookmarkScreen) removeBookmark(globalIndex int) tea.Cmd {
+	items := s.list.Items()
+	if globalIndex < 0 || globalIndex >= len(items) {
+		return nil
+	}
+	remaining := make([]list.Item, 0, len(items)-1)
+	for i, it := range items {
+		if i == globalIndex {
+			continue
+		}
+		if bm, ok := it.(bookmarkItem); ok {
+			bm.index = len(remaining)
+			it = bm
+		}
+		remaining = append(remaining, it)
+	}
+	return s.list.SetItems(remaining)
 }
