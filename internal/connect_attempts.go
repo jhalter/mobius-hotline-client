@@ -57,8 +57,14 @@ func (m *Model) startConnectAttempt() (uint64, context.Context) {
 
 // showConnectAttemptLoading pushes a loading screen tied to the attempt.
 func (m *Model) showConnectAttemptLoading(attemptID uint64, message string) tea.Cmd {
-	var cmd tea.Cmd
-	m.loadingScreen, cmd = NewLoadingScreen(message, m)
+	screen, cmd := NewLoadingScreen(message, m)
+	return m.showConnectAttemptScreen(attemptID, screen, cmd)
+}
+
+// showConnectAttemptScreen pushes the given loading screen, tied to the
+// attempt; cmd is the screen's own start command.
+func (m *Model) showConnectAttemptScreen(attemptID uint64, screen *LoadingScreen, cmd tea.Cmd) tea.Cmd {
+	m.loadingScreen = screen
 	m.loadingScreen.attemptID = attemptID
 	m.PushScreen(ScreenLoading)
 	return tea.Batch(cmd, tea.Tick(connectTimeout, func(time.Time) tea.Msg {

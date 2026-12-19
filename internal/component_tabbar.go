@@ -22,7 +22,7 @@ func tabStyles() (active, inactive, activity, bar lipgloss.Style) {
 	t := style.CurrentTheme
 	active = lipgloss.NewStyle().
 		Bold(true).
-		Foreground(t.TextColor).
+		Foreground(t.TextOnHighlight).
 		Background(t.Highlight).
 		Padding(0, 1)
 	inactive = lipgloss.NewStyle().
@@ -39,10 +39,7 @@ func tabStyles() (active, inactive, activity, bar lipgloss.Style) {
 
 // tabLabel returns the display label for a session's tab.
 func tabLabel(session *ServerSession, isActive bool) string {
-	label := session.DisplayName
-	if label == "" {
-		label = session.Address
-	}
+	label := session.tabName()
 	// Active tabs get more space; truncate by display width so multi-byte
 	// characters are never split.
 	maxWidth := 15

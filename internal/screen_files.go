@@ -51,6 +51,7 @@ func NewFilesScreen(m *Model) *FilesScreen {
 	delegate := newFileDelegate()
 	listWidth, listHeight := subscreenListSize(m.width, m.height)
 	l := list.New([]list.Item{}, delegate, listWidth, listHeight)
+	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
 	l.SetShowTitle(false)
 	l.SetShowStatusBar(true)
@@ -244,4 +245,10 @@ func (s *FilesScreen) GetFilePath() []string {
 // SetFilePath sets the current file path
 func (s *FilesScreen) SetFilePath(path []string) {
 	s.filePath = path
+}
+
+// restyle takes on the current theme after it changes.
+func (s *FilesScreen) restyle() {
+	s.list.SetDelegate(newFileDelegate())
+	style.StyleList(&s.list)
 }

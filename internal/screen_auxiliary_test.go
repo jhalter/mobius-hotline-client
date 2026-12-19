@@ -138,12 +138,14 @@ func TestTrackerScreenItemsKeysFilteringAndView(t *testing.T) {
 	if !ok {
 		t.Fatalf("tracker item has type %T", screen.list.Items()[0])
 	}
-	if item.FilterValue() != "Secure Place" || item.Title() != "🔒 Secure Place (7 🟢)" || item.Description() != "A friendly server" {
-		t.Fatalf("tracker presentation = %q / %q / %q", item.FilterValue(), item.Title(), item.Description())
+	cells := item.Cells()
+	if item.FilterValue() != "Secure Place" || cells[0] != "🔒 Secure Place" ||
+		ansi.Strip(cells[1]) != "● 7" || cells[2] != "A friendly server" {
+		t.Fatalf("tracker presentation = %q / %q", item.FilterValue(), cells)
 	}
 	plain := trackerItem{server: hotline.ServerRecord{Name: []byte("Plain")}}
-	if plain.Title() != "Plain" {
-		t.Fatalf("plain tracker title = %q", plain.Title())
+	if cells := plain.Cells(); cells[0] != "Plain" || cells[1] != "–" {
+		t.Fatalf("plain tracker cells = %q", cells)
 	}
 	delegate := newTrackerDelegate()
 	if len(delegate.ShortHelp()) != 2 || len(delegate.FullHelp()) != 1 {

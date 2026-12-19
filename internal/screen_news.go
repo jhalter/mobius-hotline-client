@@ -151,6 +151,7 @@ type NewsScreen struct {
 func NewNewsScreen(m *Model) *NewsScreen {
 	listWidth, listHeight := subscreenListSize(m.width, m.height)
 	l := list.New([]list.Item{}, newNewsBundleDelegate(), listWidth, listHeight)
+	style.StyleList(&l)
 	l.SetShowTitle(false)
 	l.SetFilteringEnabled(true)
 	l.SetShowStatusBar(true)
@@ -176,6 +177,7 @@ func (s *NewsScreen) SetCategories(categories []newsItem) {
 
 	listWidth, listHeight := subscreenListSize(s.width, s.height)
 	s.list = list.New(items, newNewsBundleDelegate(), listWidth, listHeight)
+	style.StyleList(&s.list)
 	s.list.SetShowTitle(false)
 	s.list.SetFilteringEnabled(true)
 	s.list.SetShowStatusBar(true)
@@ -201,6 +203,7 @@ func (s *NewsScreen) SetArticles(articles []newsArticleItem) {
 
 	listWidth, listHeight := subscreenListSize(s.width, s.height)
 	s.list = list.New(items, newNewsArticleDelegate(), listWidth, listHeight)
+	style.StyleList(&s.list)
 
 	// Build title with category name
 	title := "Articles"
@@ -643,4 +646,14 @@ func newNewsArticleDelegate() list.DefaultDelegate {
 	}
 
 	return d
+}
+
+// restyle takes on the current theme after it changes.
+func (s *NewsScreen) restyle() {
+	if s.isViewingCategory {
+		s.list.SetDelegate(newNewsArticleDelegate())
+	} else {
+		s.list.SetDelegate(newNewsBundleDelegate())
+	}
+	style.StyleList(&s.list)
 }

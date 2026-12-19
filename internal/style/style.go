@@ -3,14 +3,13 @@ package style
 import (
 	"hash/fnv"
 	"image/color"
+	"regexp"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/list"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/compat"
-	"charm.land/tone"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
 )
@@ -47,10 +46,17 @@ var (
 	TableHeaderStyle         lipgloss.Style
 	TableCellStyle           lipgloss.Style
 	TableBorderStyle         lipgloss.Style
-	Subtle                   color.Color
-	FormTheme                huh.Theme
-	ListItemStyles           list.DefaultItemStyles
-	HelpStyles               help.Styles
+	MentionMarkerStyle       lipgloss.Style
+	BroadcastMarkerStyle     lipgloss.Style
+	BroadcastLabelStyle      lipgloss.Style
+	BroadcastTextStyle       lipgloss.Style
+	DayDividerStyle          lipgloss.Style
+	// MentionBackground tints chat lines that mention the user.
+	MentionBackground color.Color
+	Subtle            color.Color
+	FormTheme         huh.Theme
+	ListItemStyles    list.DefaultItemStyles
+	HelpStyles        help.Styles
 )
 
 func init() {
@@ -133,7 +139,7 @@ func regenerateStyles() {
 	ScrollbackIndicatorStyle = lipgloss.NewStyle().
 		Bold(true).
 		Padding(0, 1).
-		Foreground(t.TextColor).
+		Foreground(t.TextOnHighlight).
 		Background(t.Highlight)
 
 	// DialogBoxStyle has no border color of its own: RenderDialog adds the
@@ -156,7 +162,7 @@ func regenerateStyles() {
 		Underline(true)
 
 	SelectedRowStyle = lipgloss.NewStyle().
-		Foreground(t.TextColor).
+		Foreground(t.TextOnHighlight).
 		Background(t.Highlight).
 		Bold(true)
 
@@ -169,7 +175,7 @@ func regenerateStyles() {
 		Background(t.BackgroundRaised)
 
 	StatusBarAccentStyle = lipgloss.NewStyle().
-		Foreground(t.TextColor).
+		Foreground(t.TextOnHighlight).
 		Background(t.Highlight).
 		Bold(true).
 		Padding(0, 1)
@@ -197,16 +203,32 @@ func regenerateStyles() {
 	TableBorderStyle = lipgloss.NewStyle().
 		Foreground(t.BorderMuted)
 
+	MentionMarkerStyle = lipgloss.NewStyle().Foreground(t.Highlight).Bold(true)
+	MentionBackground = mix(t.BackgroundPanel, t.Highlight, 0.22)
+
+	BroadcastMarkerStyle = lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
+	BroadcastLabelStyle = lipgloss.NewStyle().
+		Foreground(t.Accent).
+		Background(t.BackgroundRaised).
+		Bold(true)
+	BroadcastTextStyle = lipgloss.NewStyle().
+		Foreground(t.TextColor).
+		Background(t.BackgroundRaised)
+
+	DayDividerStyle = lipgloss.NewStyle().Foreground(t.TextMuted)
+
 	Subtle = t.Subtle
 
 	// Form theme for huh forms - uses a ThemeFunc to implement the Theme interface
 	FormTheme = huh.ThemeFunc(func(isDark bool) *huh.Styles {
-		styles := huh.ThemeCharm(isDark)
+		// The theme paints its own background, so its own darkness
+		// decides the base styles rather than the terminal's.
+		styles := huh.ThemeCharm(t.Dark)
 		styles.Focused.Title = styles.Focused.Title.Foreground(t.Highlight)
 		styles.Focused.SelectSelector = styles.Focused.SelectSelector.Foreground(t.Highlight)
 		styles.Focused.SelectedOption = styles.Focused.SelectedOption.Foreground(t.Highlight)
 		styles.Focused.FocusedButton = styles.Focused.FocusedButton.
-			Foreground(tone.Ash).
+			Foreground(t.TextOnHighlight).
 			Background(t.Highlight)
 		styles.Focused.BlurredButton = styles.Focused.BlurredButton.
 			Foreground(t.TextMuted).
@@ -217,7 +239,7 @@ func regenerateStyles() {
 		styles.Blurred.TextInput.Prompt = styles.Blurred.TextInput.Prompt.Foreground(t.TextMuted)
 		styles.Blurred.SelectedOption = styles.Blurred.SelectedOption.Foreground(t.Highlight)
 		styles.Blurred.FocusedButton = styles.Blurred.FocusedButton.
-			Foreground(tone.Ash).
+			Foreground(t.TextOnHighlight).
 			Background(t.Highlight)
 		styles.Blurred.BlurredButton = styles.Blurred.BlurredButton.
 			Foreground(t.TextMuted).
@@ -226,7 +248,12 @@ func regenerateStyles() {
 	})
 
 	// List item styles for bubbles/list component
-	ListItemStyles = list.NewDefaultItemStyles(compat.HasDarkBackground)
+	ListItemStyles = list.NewDefaultItemStyles(t.Dark)
+	ListItemStyles.NormalTitle = ListItemStyles.NormalTitle.Foreground(t.TextColor)
+	ListItemStyles.NormalDesc = ListItemStyles.NormalDesc.Foreground(t.TextMuted)
+	ListItemStyles.DimmedTitle = ListItemStyles.DimmedTitle.Foreground(t.TextMuted)
+	ListItemStyles.DimmedDesc = ListItemStyles.DimmedDesc.Foreground(t.TextDim)
+	ListItemStyles.FilterMatch = ListItemStyles.FilterMatch.Foreground(t.Accent)
 	ListItemStyles.SelectedTitle = ListItemStyles.SelectedTitle.
 		Foreground(t.Highlight).
 		BorderForeground(t.Accent)
@@ -244,6 +271,34 @@ func regenerateStyles() {
 		FullDesc:       lipgloss.NewStyle().Foreground(t.TextSubtle),
 		FullSeparator:  lipgloss.NewStyle().Foreground(t.BorderMuted),
 	}
+}
+
+// ListStyles returns the bubbles/list chrome (title, filter, status bar,
+// pagination) in the current theme.
+func ListStyles() list.Styles {
+	t := CurrentTheme
+	s := list.DefaultStyles(t.Dark)
+	s.Title = s.Title.Foreground(t.TextOnHighlight).Background(t.Highlight).Bold(true)
+	s.Spinner = s.Spinner.Foreground(t.Accent)
+	s.Filter.Focused.Prompt = s.Filter.Focused.Prompt.Foreground(t.Accent)
+	s.Filter.Blurred.Prompt = s.Filter.Blurred.Prompt.Foreground(t.TextMuted)
+	s.Filter.Cursor.Color = t.Highlight
+	s.StatusBar = s.StatusBar.Foreground(t.TextMuted)
+	s.StatusEmpty = s.StatusEmpty.Foreground(t.TextMuted)
+	s.StatusBarActiveFilter = s.StatusBarActiveFilter.Foreground(t.TextColor)
+	s.StatusBarFilterCount = s.StatusBarFilterCount.Foreground(t.TextDim)
+	s.NoItems = s.NoItems.Foreground(t.TextMuted)
+	s.ArabicPagination = s.ArabicPagination.Foreground(t.TextMuted)
+	s.ActivePaginationDot = s.ActivePaginationDot.Foreground(t.Accent)
+	s.InactivePaginationDot = s.InactivePaginationDot.Foreground(t.BorderMuted)
+	s.DividerDot = s.DividerDot.Foreground(t.BorderMuted)
+	return s
+}
+
+// StyleList applies the current theme to a list's chrome and help.
+func StyleList(l *list.Model) {
+	l.Styles = ListStyles()
+	l.Help.Styles = HelpStyles
 }
 
 // NewHelp creates a help.Model with the application's HelpStyles applied.
@@ -459,6 +514,34 @@ func RenderDialog(title, content string) string {
 	}
 	parts = append(parts, content)
 	return RenderGradientBorder(DialogBoxStyle, lipgloss.JoinVertical(lipgloss.Left, parts...), CurrentTheme.FocusGradient...)
+}
+
+// RenderErrorDialog wraps content in the dialog box with the title and
+// border in the theme's error color, so failures stand apart from ordinary
+// dialogs.
+func RenderErrorDialog(title, content string) string {
+	t := CurrentTheme
+	if !strings.HasPrefix(title, "✖") && !strings.HasPrefix(title, "✗") {
+		title = "✖ " + title
+	}
+	glow := mix(t.Error, t.TextColor, 0.35)
+	deep := mix(t.Error, t.BackgroundPanel, 0.35)
+	heading := Gradient(lipgloss.NewStyle().Bold(true), title, t.Error, glow)
+	body := lipgloss.JoinVertical(lipgloss.Left, heading, "", content)
+	return RenderGradientBorder(DialogBoxStyle, body, deep, t.Error, glow, t.Error, deep)
+}
+
+// sgrReset matches the SGR sequences that reset every attribute, the
+// background included.
+var sgrReset = regexp.MustCompile(`\x1b\[0?m`)
+
+// Tint paints bg behind a rendered line and pads it to width. Styled text in
+// the line resets its attributes when it ends, so the background is put back
+// after every reset rather than wrapping the line in one style.
+func Tint(line string, bg color.Color, width int) string {
+	on := ansi.Style{}.BackgroundColor(bg).String()
+	pad := max(width-ansi.StringWidth(line), 0)
+	return on + sgrReset.ReplaceAllString(line, "${0}"+on) + strings.Repeat(" ", pad) + "\x1b[m"
 }
 
 func RenderSubscreen(w, h int, title, content string) string {

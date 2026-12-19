@@ -399,3 +399,11 @@ func (s *JoinServerScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
 }
+
+// restyle takes on the current theme after it changes.
+func (s *JoinServerScreen) restyle() {
+	if s.form != nil {
+		s.form = s.form.WithTheme(style.FormTheme)
+	}
+	s.help.Styles = style.HelpStyles
+}

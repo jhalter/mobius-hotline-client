@@ -116,11 +116,16 @@ func (k serverScreenKeyMap) FullHelp() [][]key.Binding {
 	}
 }
 
-// chatEntry is one chat line with the time it arrived.
-type chatEntry struct {
-	at   time.Time
-	text string
-}
+// chatKind says how a chat entry is drawn.
+type chatKind int
+
+const (
+	chatPlain     chatKind = iota // text drawn as given
+	chatSpeech                    // "name: message" from a user
+	chatMention                   // speech that mentions the user
+	chatBroadcast                 // a server notice, wrapped in <<< >>>
+	chatSystem                    // the client's own notice, such as a join
+)
 
 // ServerScreen represents the main server UI after connecting
 type ServerScreen struct {
@@ -139,7 +144,8 @@ type ServerScreen struct {
 	model *Model
 
 	// Screen-specific state
-	chatMessages    []string    // Store original formatted messages for re-wrapping
+	chatMessages    []string    // Text of each chat entry, styled when the chat is rebuilt
+	chatKinds       []chatKind  // How each entry in chatMessages is drawn
 	chatTimes       []time.Time // Arrival time of each entry in chatMessages
 	chatContent     string      // Rendered chat content
 	chatGutter      []string    // Timestamp gutter for each rendered chat line
@@ -162,12 +168,10 @@ func NewServerScreen(m *Model) *ServerScreen {
 	chatInput.Placeholder = "Say something nice…"
 	chatInput.Prompt = "❯ "
 	chatInput.SetWidth(80)
-	inputStyles := chatInput.Styles()
-	inputStyles.Focused.Prompt = inputStyles.Focused.Prompt.Foreground(style.CurrentTheme.Accent)
-	inputStyles.Blurred.Prompt = inputStyles.Blurred.Prompt.Foreground(style.CurrentTheme.TextMuted)
-	inputStyles.Focused.Placeholder = inputStyles.Focused.Placeholder.Foreground(style.CurrentTheme.TextDim)
-	inputStyles.Blurred.Placeholder = inputStyles.Blurred.Placeholder.Foreground(style.CurrentTheme.TextDim)
-	chatInput.SetStyles(inputStyles)
+	styleChatInput(&chatInput)
+	// The terminal draws the cursor itself: a blinking bar in the theme's
+	// color, rather than a block painted into the text.
+	chatInput.SetVirtualCursor(false)
 	chatInput.Focus()
 
 	keys := serverScreenKeyMap{
@@ -270,6 +274,30 @@ func NewServerScreen(m *Model) *ServerScreen {
 	s.chatViewport.LeftGutterFunc = s.chatGutterLine
 	s.refreshUserList()
 	return s
+}
+
+// styleChatInput applies the current theme to the chat input.
+func styleChatInput(input *textinput.Model) {
+	theme := style.CurrentTheme
+	inputStyles := textinput.DefaultStyles(theme.Dark)
+	inputStyles.Focused.Prompt = inputStyles.Focused.Prompt.Foreground(theme.Accent)
+	inputStyles.Blurred.Prompt = inputStyles.Blurred.Prompt.Foreground(theme.TextMuted)
+	inputStyles.Focused.Text = inputStyles.Focused.Text.Foreground(theme.TextColor)
+	inputStyles.Blurred.Text = inputStyles.Blurred.Text.Foreground(theme.TextMuted)
+	inputStyles.Focused.Placeholder = inputStyles.Focused.Placeholder.Foreground(theme.TextDim)
+	inputStyles.Blurred.Placeholder = inputStyles.Blurred.Placeholder.Foreground(theme.TextDim)
+	inputStyles.Cursor.Color = theme.Highlight
+	inputStyles.Cursor.Shape = tea.CursorBar
+	inputStyles.Cursor.Blink = true
+	input.SetStyles(inputStyles)
+}
+
+// restyle takes on the current theme after it changes.
+func (s *ServerScreen) restyle() {
+	styleChatInput(&s.chatInput)
+	s.help.Styles = style.HelpStyles
+	s.refreshUserList()
+	s.RefreshChat()
 }
 
 // Init returns initial commands
@@ -458,6 +486,13 @@ func (s *ServerScreen) View() tea.View {
 		chatInput = chatInput.BorderForeground(style.CurrentTheme.Highlight)
 	}
 	inputView := chatInput.Render(s.chatInput.View())
+	// The input box's border and padding put its text one row down and two
+	// columns in.
+	cursor := s.chatInput.Cursor()
+	if cursor != nil {
+		cursor.X += 2
+		cursor.Y += lipgloss.Height(chatView) + 1
+	}
 	if s.chatError != "" {
 		inputView = lipgloss.JoinVertical(
 			lipgloss.Left,
@@ -497,6 +532,7 @@ func (s *ServerScreen) View() tea.View {
 	)
 	view := tea.NewView(content)
 	view.Images = images
+	view.Cursor = cursor
 	return view
 }
 
@@ -634,8 +670,10 @@ func (s *ServerScreen) layout() {
 		s.bannerRows, s.bannerFit = bannerBox(s.banner.frames[0], s.model.imageCells, chatWidth+1, maxRows)
 	}
 	chatHeight := s.height - chatChromeLines - s.bannerRows
+	// The short help is cut to the window's width rather than running off
+	// its edge.
+	s.help.SetWidth(s.width - 1)
 	if s.help.ShowAll {
-		s.help.SetWidth(s.width)
 		chatHeight -= lipgloss.Height(s.help.View(s.keys)) - 1
 	}
 	chatHeight = max(chatHeight, 1)
@@ -860,12 +898,18 @@ func (s *ServerScreen) SetUserList(users []hotline.User) {
 	s.refreshUserList()
 }
 
-// AddChatMessage adds a new chat message and updates the viewport
-func (s *ServerScreen) AddChatMessage(formattedMsg string) {
+// AddChatMessage adds text to the chat, drawn as given.
+func (s *ServerScreen) AddChatMessage(text string) {
+	s.AddChatEntry(text, chatPlain)
+}
+
+// AddChatEntry adds a chat entry of the given kind and updates the viewport.
+func (s *ServerScreen) AddChatEntry(text string, kind chatKind) {
 	// Track if viewport was at bottom before adding
 	wasAtBottom := s.chatViewport.AtBottom()
 
-	s.chatMessages = append(s.chatMessages, formattedMsg)
+	s.chatMessages = append(s.chatMessages, text)
+	s.chatKinds = append(s.chatKinds, kind)
 	s.chatTimes = append(s.chatTimes, s.model.now)
 	s.rebuildChatContent()
 
@@ -914,25 +958,124 @@ func (s *ServerScreen) chatGutterLine(ctx viewport.GutterContext) string {
 	return s.chatGutter[ctx.Index]
 }
 
+// RefreshChat redraws the chat, for instance when the day turns over or the
+// theme changes, staying pinned to the latest message if it was there.
+func (s *ServerScreen) RefreshChat() {
+	wasAtBottom := s.chatViewport.AtBottom()
+	s.rebuildChatContent()
+	if wasAtBottom {
+		s.chatViewport.GotoBottom()
+	}
+	s.syncScrollback()
+}
+
+// renderChatEntry styles one chat entry, before it is wrapped.
+func renderChatEntry(text string, kind chatKind) string {
+	switch kind {
+	case chatSpeech, chatMention:
+		// Color the speaker so each person keeps the same color.
+		match := chatSpeakerPattern.FindString(text)
+		if match == "" {
+			return text
+		}
+		speaker := strings.TrimSuffix(strings.TrimSpace(match), ":")
+		return style.UsernameStyle.Foreground(style.NickColor(speaker)).Render(match) + strings.TrimPrefix(text, match)
+	case chatBroadcast:
+		body := strings.TrimSpace(strings.NewReplacer("<<<", "", ">>>", "").Replace(text))
+		return style.BroadcastLabelStyle.Render(" ✦ SERVER ") + " " + style.BroadcastTextStyle.Render(body)
+	case chatSystem:
+		return style.SystemMessageStyle.Render(text)
+	}
+	return text
+}
+
+// chatDay is midnight on the day of t, in t's location.
+func chatDay(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+// dayLabel names the day of t relative to now: Today, Yesterday or a date.
+func dayLabel(t, now time.Time) string {
+	day := chatDay(t)
+	if !now.IsZero() {
+		today := chatDay(now.In(t.Location()))
+		switch {
+		case day.Equal(today):
+			return "Today"
+		case day.Equal(today.AddDate(0, 0, -1)):
+			return "Yesterday"
+		case day.Year() == today.Year():
+			return day.Format("Monday, January 2")
+		}
+	}
+	return day.Format("Monday, January 2, 2006")
+}
+
+// dayDivider renders the centered rule that separates one day's chat from
+// the next.
+func dayDivider(label string, width int) string {
+	return lipgloss.PlaceHorizontal(width, lipgloss.Center,
+		style.DayDividerStyle.Bold(true).Render(" "+label+" "),
+		lipgloss.WithWhitespaceChars("─"),
+		lipgloss.WithWhitespaceStyle(style.DayDividerStyle),
+	)
+}
+
 // rebuildChatContent rebuilds entire chat content from stored messages,
 // applying word-wrapping based on current viewport width
 func (s *ServerScreen) rebuildChatContent() {
 	var content strings.Builder
-	blank := strings.Repeat(" ", chatGutterWidth)
+	width := s.chatWrapWidth()
+	blankStamp := strings.Repeat(" ", chatGutterWidth-1)
 	s.chatGutter = s.chatGutter[:0]
+	var day time.Time
 	for i, msg := range s.chatMessages {
-		wrapped := s.wrapChatMessage(msg)
-		content.WriteString(wrapped)
+		var at time.Time
+		if i < len(s.chatTimes) {
+			at = s.chatTimes[i]
+		}
+		kind := chatPlain
+		if i < len(s.chatKinds) {
+			kind = s.chatKinds[i]
+		}
+
+		// A rule marks where a new day's chat begins.
+		if !at.IsZero() {
+			if !day.IsZero() && !chatDay(at).Equal(day) {
+				content.WriteString(dayDivider(dayLabel(at, s.model.now), width))
+				content.WriteString("\n")
+				s.chatGutter = append(s.chatGutter, blankStamp+" ")
+			}
+			day = chatDay(at)
+		}
+
+		lines := strings.Split(s.wrapChatMessage(renderChatEntry(msg, kind)), "\n")
+		// Mentions and server notices get a bar in the gutter and a tinted
+		// background, so they stand out while scrolling.
+		marker := " "
+		switch kind {
+		case chatMention:
+			marker = style.MentionMarkerStyle.Render("▌")
+			for j, line := range lines {
+				lines[j] = style.Tint(line, style.MentionBackground, width)
+			}
+		case chatBroadcast:
+			marker = style.BroadcastMarkerStyle.Render("▌")
+			for j, line := range lines {
+				lines[j] = style.Tint(line, style.CurrentTheme.BackgroundRaised, width)
+			}
+		}
+		content.WriteString(strings.Join(lines, "\n"))
 		content.WriteString("\n")
 
-		stamp := blank
-		if i < len(s.chatTimes) && !s.chatTimes[i].IsZero() {
-			stamp = style.TimestampStyle.Render(s.chatTimes[i].Format("15:04")) + " "
+		stamp := blankStamp
+		if !at.IsZero() {
+			stamp = style.TimestampStyle.Render(at.Format("15:04"))
 		}
-		lines := strings.Count(wrapped, "\n") + 1
-		s.chatGutter = append(s.chatGutter, stamp)
-		for range lines - 1 {
-			s.chatGutter = append(s.chatGutter, blank)
+		s.chatGutter = append(s.chatGutter, stamp+marker)
+		for range len(lines) - 1 {
+			s.chatGutter = append(s.chatGutter, blankStamp+marker)
 		}
 	}
 

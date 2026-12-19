@@ -176,3 +176,8 @@ func (s *MessageBoardScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.C
 func (s *MessageBoardScreen) SetUserAccess(access hotline.AccessBitmap) {
 	s.keys.Post.SetEnabled(access.IsSet(hotline.AccessNewsPostArt))
 }
+
+// restyle takes on the current theme after it changes.
+func (s *MessageBoardScreen) restyle() {
+	s.help.Styles = style.HelpStyles
+}

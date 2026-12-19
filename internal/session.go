@@ -70,6 +70,15 @@ type ServerSession struct {
 }
 
 // CurrentScreen returns the current screen for this session
+// tabName is the name the session goes by in its tab and in messages: its
+// display name, or its address when it has none.
+func (s *ServerSession) tabName() string {
+	if s.DisplayName != "" {
+		return s.DisplayName
+	}
+	return s.Address
+}
+
 func (s *ServerSession) CurrentScreen() Screen {
 	if len(s.screenHistory) == 0 {
 		return ScreenServerUI

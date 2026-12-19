@@ -158,3 +158,10 @@ func (s *NewsArticlePostScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
 }
+
+// restyle takes on the current theme after it changes.
+func (s *NewsArticlePostScreen) restyle() {
+	if s.form != nil {
+		s.form = s.form.WithTheme(style.FormTheme)
+	}
+}

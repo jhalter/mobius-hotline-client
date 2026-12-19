@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
 
@@ -19,48 +18,87 @@ func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
-	m.addChatMessage(session, msg.text)
+	kind := m.addChatMessage(session, msg.text)
 	if m.inBackground() {
 		m.unreadWhileBlurred++
 	}
+
+	mention := kind == chatMention
+	// A mention is in view when its chat is on screen in a focused window.
+	inView := session == m.activeSession() && m.visibleScreen() == ScreenServerUI && !m.inBackground()
+	var cmd tea.Cmd
+	if mention && !inView {
+		speaker, _ := splitChatSpeaker(msg.text)
+		text := speaker + " mentioned you"
+		if session != m.activeSession() {
+			text += " on " + session.tabName()
+		}
+		cmd = m.pushToast(toastMention, text)
+	}
+
 	if session != m.activeSession() {
 		session.hasUnreadActivity = true
-		return nil
+		// A mention still calls for attention from a background tab.
+		if mention && m.prefs.EnableBell {
+			return tea.Batch(cmd, m.ringBell())
+		}
+		return cmd
 	}
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundChatMsg)
 	}
 	// Ring for attention only when the window is in the background, or when
-	// the terminal doesn't report focus at all.
-	if m.prefs.EnableBell && (!m.focusReported || m.blurred) {
-		return m.ringBell()
+	// the terminal doesn't report focus at all, or for a mention out of view.
+	if m.prefs.EnableBell && (!m.focusReported || m.blurred || (mention && !inView)) {
+		return tea.Batch(cmd, m.ringBell())
 	}
-	return nil
+	return cmd
 }
 
 // chatSpeakerPattern matches the speaker prefix of a chat line, such as
 // "  alice:  ".
 var chatSpeakerPattern = regexp.MustCompile(`^[^:]*:`)
 
-func (m *Model) addChatMessage(session *ServerSession, text string) {
-	var formattedMsg string
+// splitChatSpeaker splits a chat line into its speaker's name and the
+// message after the colon. A line without a speaker returns an empty name.
+func splitChatSpeaker(text string) (speaker, message string) {
+	match := chatSpeakerPattern.FindString(text)
+	return strings.TrimSpace(strings.TrimSuffix(match, ":")), strings.TrimPrefix(text, match)
+}
 
-	// Check if this is a system message (already styled, starts with <<<)
-	if strings.Contains(text, "<<<") {
-		// System messages are already styled, use as-is
-		formattedMsg = text
-	} else {
-		// Color the speaker so each person keeps the same color.
-		match := chatSpeakerPattern.FindString(text)
-		message := strings.TrimPrefix(text, match)
-		speaker := strings.TrimSuffix(strings.TrimSpace(match), ":")
-		formattedMsg = style.UsernameStyle.Foreground(style.NickColor(speaker)).Render(match) + message
+// isBroadcast reports whether a chat line is a server notice. Hotline
+// servers wrap these in <<< >>>.
+func isBroadcast(text string) bool {
+	return strings.Contains(text, "<<<")
+}
+
+// mentions reports whether message names user as a whole word, ignoring
+// case.
+func mentions(message, user string) bool {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return false
 	}
+	pattern := `(?i)(^|[^\pL\pN_])` + regexp.QuoteMeta(user) + `($|[^\pL\pN_])`
+	matched, err := regexp.MatchString(pattern, message)
+	return err == nil && matched
+}
 
-	// Add to server screen if it exists
+// addChatMessage adds a line from the server's chat and returns how it was
+// classified.
+func (m *Model) addChatMessage(session *ServerSession, text string) chatKind {
+	kind := chatSpeech
+	switch speaker, message := splitChatSpeaker(text); {
+	case isBroadcast(text):
+		kind = chatBroadcast
+	case speaker != "" && !strings.EqualFold(speaker, strings.TrimSpace(m.prefs.Username)) &&
+		mentions(message, m.prefs.Username):
+		kind = chatMention
+	}
 	if session.serverScreen != nil {
-		session.serverScreen.AddChatMessage(formattedMsg)
+		session.serverScreen.AddChatEntry(text, kind)
 	}
+	return kind
 }
 
 // addSystemMessage adds a muted, single-line notice such as a join or leave
@@ -69,7 +107,7 @@ func (m *Model) addSystemMessage(session *ServerSession, icon, text string) {
 	if session.serverScreen == nil {
 		return
 	}
-	session.serverScreen.AddChatMessage(style.SystemMessageStyle.Render(icon + " " + text))
+	session.serverScreen.AddChatEntry(icon+" "+text, chatSystem)
 }
 
 // handleSessionMsg applies transaction results to their originating session on

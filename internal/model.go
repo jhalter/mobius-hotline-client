@@ -12,6 +12,7 @@ import (
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
+	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
 
@@ -131,6 +132,7 @@ type Model struct {
 	now                time.Time // advanced by clockTickMsg
 	toasts             []toast
 	nextToastID        uint64
+	toastsAnimating    bool                // a toast slide frame is scheduled
 	focusReported      bool                // the terminal has reported focus at least once
 	blurred            bool                // the terminal window is in the background
 	unreadWhileBlurred int                 // chat messages received while in the background
@@ -166,6 +168,8 @@ func newModelWithDependencies(
 	if prefs == nil {
 		return nil, fmt.Errorf("load config %q: no settings returned", cfgPath)
 	}
+	// Apply the theme before any screen copies its styles.
+	style.SetTheme(prefs.Theme)
 
 	home, err := dependencies.homeDirectory()
 	if err != nil {

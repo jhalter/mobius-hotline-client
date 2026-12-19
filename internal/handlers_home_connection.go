@@ -4,8 +4,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
 
@@ -67,6 +69,9 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			settings.EnableBell = settingsMsg.EnableBell
 			settings.EnableSounds = settingsMsg.EnableSounds
 			settings.DisableMouse = settingsMsg.DisableMouse
+			if settingsMsg.Theme != "" {
+				settings.Theme = settingsMsg.Theme
+			}
 			return settings, true
 		},
 		onSaved: func() tea.Cmd {
@@ -78,10 +83,15 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.soundPlayer.SetEnabled(m.prefs.EnableSounds)
 			}
 
+			var themeCmd tea.Cmd
+			if m.prefs.Theme != "" && !strings.EqualFold(m.prefs.Theme, style.CurrentTheme.Name) {
+				themeCmd = m.applyTheme(m.prefs.Theme)
+			}
+
 			if m.CurrentScreen() == ScreenSettings {
 				m.PopScreen()
 			}
-			return m.pushToast(toastSuccess, "Settings saved")
+			return tea.Batch(themeCmd, m.pushToast(toastSuccess, "Settings saved"))
 		},
 	})
 }
@@ -182,7 +192,8 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 
 	// Show loading screen while connecting
 	attemptID, ctx := m.startConnectAttempt()
-	loadingCmd := m.showConnectAttemptLoading(attemptID, "Connecting to server...")
+	loadingScreen, spinnerCmd := NewConnectingScreen(displayName, request.username, request.useTLS, m)
+	loadingCmd := m.showConnectAttemptScreen(attemptID, loadingScreen, spinnerCmd)
 
 	// Connect to server asynchronously
 	dial := m.resolvedDialContext()
@@ -245,8 +256,12 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 	m.activeSessionIndex = len(m.sessions) - 1
 
 	// Connection succeeded - keep loading screen until serverConnectedMsg
-	// arrives. The attempt stays tracked so the loading screen can still be
-	// cancelled, or time out, while the server considers the login.
+	// arrives, with the first step checked off. The attempt stays tracked so
+	// the loading screen can still be cancelled, or time out, while the
+	// server considers the login.
+	if m.loadingScreen != nil {
+		m.loadingScreen.CompleteStep()
+	}
 	attempt.sessionID = attemptMsg.session.ID
 	return m, tea.Batch(
 		m.waitForSessionDisconnect(

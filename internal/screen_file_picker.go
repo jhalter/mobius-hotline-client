@@ -172,3 +172,8 @@ func (s *FilePickerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd
 func (s *FilePickerScreen) GetLastLocation() string {
 	return s.lastLocation
 }
+
+// restyle takes on the current theme after it changes.
+func (s *FilePickerScreen) restyle() {
+	s.help.Styles = style.HelpStyles
+}

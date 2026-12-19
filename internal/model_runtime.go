@@ -31,6 +31,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(connectAttemptTimedOutMsg{}, m.handleConnectAttemptTimedOutMsg)
 	m.registerHandler(clockTickMsg{}, m.handleClockTick)
 	m.registerHandler(toastFadeMsg{}, m.handleToastFade)
+	m.registerHandler(toastFrameMsg{}, m.handleToastFrame)
 	m.registerHandler(toastExpiredMsg{}, m.handleToastExpired)
 	m.registerHandler(tea.FocusMsg{}, m.handleFocus)
 	m.registerHandler(tea.ImageSupportMsg{}, m.handleImageSupport)
@@ -290,11 +291,13 @@ func (m *Model) View() tea.View {
 
 	var content string
 	var images []tea.Image
+	var cursor *tea.Cursor
 	visible := m.visibleScreen()
 	if isOverlayScreen(visible) {
 		content, images = m.overlayView(screen.View().Content)
 	} else {
-		content, images = m.renderScreen(visible, screen)
+		view := m.renderScreen(visible, screen)
+		content, images, cursor = view.Content, view.Images, view.Cursor
 	}
 
 	if len(m.toasts) > 0 {
@@ -307,6 +310,7 @@ func (m *Model) View() tea.View {
 
 	v := tea.NewView(content)
 	v.Images = images
+	v.Cursor = cursor
 	// Set global background color
 	v.BackgroundColor = style.CurrentTheme.BackgroundPanel
 	v.ForegroundColor = style.CurrentTheme.TextColor

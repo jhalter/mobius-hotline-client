@@ -159,17 +159,34 @@ full-window screen beneath it in history, and hides any picture the dialog
 would cover.
 
 [`internal/model_chrome.go`](../internal/model_chrome.go) holds the root-level
-chrome that `Model.View` adds around screens: toasts (`pushToast`), the
-one-second clock tick behind the server status bar, terminal focus reports,
-the window title, the terminal progress bar for transfers, and the animation
-tick for the home banner, which only runs while the home screen is visible.
+chrome that `Model.View` adds around screens: toasts (`pushToast`), which
+slide in and out on a Harmonica spring driven by `toastFrameMsg` while any
+toast is moving, the one-second clock tick behind the server status bar (it
+also redraws chat day dividers at midnight), terminal focus reports, the
+window title, the terminal progress bar for transfers, and the animation tick
+for the home banner, which only runs while the home screen is visible.
 Messages that belong to components living outside the current screen, such as
 transfer progress-bar frames and each server's connection stopwatch, are
 registered at the root and forwarded to every owner, so they keep updating
 while another screen is in front.
 
+A screen may set `tea.View.Cursor` to use the terminal's own cursor, as the
+chat input does. `renderScreen` shifts it below the tab bar; dialogs drop the
+cursor of the screen beneath them.
+
 Window-size messages are registered at the root. `resizeAllScreens` walks the
 central registries to update every allocated global and session screen.
+
+## Themes
+
+Colors come from `style.CurrentTheme`; the themes are listed in
+[`internal/style/theme.go`](../internal/style/theme.go) and chosen in
+Settings. `style.SetTheme` rebuilds the package's styles. Most rendering reads
+those styles when it draws, but Bubbles and Huh components copy them when
+built, so screens that hold such components implement `restyle()`.
+`Model.applyTheme` walks both screen registries and calls it on every
+allocated screen. Build lists with `style.StyleList` so their chrome and help
+follow the theme too.
 
 ## Typed messages and commands
 

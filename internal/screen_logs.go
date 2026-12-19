@@ -140,3 +140,8 @@ func (s *LogsScreen) RefreshContent() {
 	s.viewport.SetContent(s.debugBuffer.String())
 	s.viewport.GotoBottom()
 }
+
+// restyle takes on the current theme after it changes.
+func (s *LogsScreen) restyle() {
+	s.help.Styles = style.HelpStyles
+}

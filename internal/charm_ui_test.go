@@ -65,10 +65,23 @@ func TestToastsStackFadeAndExpire(t *testing.T) {
 		t.Fatalf("toasts after expiry = %#v", m.toasts)
 	}
 
+	settleToasts(t, m)
 	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(view, "three") || !strings.Contains(view, "four") {
 		t.Fatalf("view omitted toasts: %q", view)
 	}
+}
+
+// settleToasts runs the toasts' slide animation until they come to rest.
+func settleToasts(t *testing.T, m *Model) {
+	t.Helper()
+	for range 10 * toastFPS {
+		if !m.toastsAnimating {
+			return
+		}
+		_, _ = m.Update(toastFrameMsg{})
+	}
+	t.Fatal("toasts never came to rest")
 }
 
 func TestTransferCompletionShowsToast(t *testing.T) {
@@ -481,6 +494,7 @@ func TestToastsSitBottomRightClearOfTheBanner(t *testing.T) {
 
 	_ = m.pushToast(toastInfo, "older")
 	_ = m.pushToast(toastSuccess, "Transfer complete: katamari.zip")
+	settleToasts(t, m)
 	screenHeight := lipgloss.Height(m.View().Content)
 	_, areas := m.toastLayers(screenHeight)
 	newest, older := areas[0], areas[1]

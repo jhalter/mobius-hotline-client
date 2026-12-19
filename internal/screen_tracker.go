@@ -35,6 +35,7 @@ func NewTrackerScreen(servers []hotline.ServerRecord, m *Model) *TrackerScreen {
 	}
 
 	l := list.New(items, newTrackerDelegate(), max(m.width-8, 1), max(m.height-8, 1))
+	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
 	l.SetShowTitle(false)
 	// The column header replaces the status bar, which would otherwise sit
@@ -110,23 +111,6 @@ type trackerItem struct {
 
 func (i trackerItem) FilterValue() string { return hotlineText(i.server.Name) }
 
-func (i trackerItem) Title() string {
-	name := hotlineText(i.server.Name)
-	if i.server.TLSPort != [2]byte{0, 0} {
-		name = "🔒 " + name
-	}
-
-	// Append user count if > 0
-	numUsers := binary.BigEndian.Uint16(i.server.NumUsers[:])
-	if numUsers > 0 {
-		name += fmt.Sprintf(" (%d 🟢)", numUsers)
-	}
-
-	return name
-}
-
-func (i trackerItem) Description() string { return hotlineText(i.server.Description) }
-
 // Cells renders the server as a table row: name, users, description.
 func (i trackerItem) Cells() []string {
 	name := hotlineText(i.server.Name)
@@ -191,4 +175,9 @@ func fetchTrackerListWithContext(parent context.Context, tracker string, dialCon
 
 		return trackerListMsg{servers: listing}
 	}
+}
+
+// restyle takes on the current theme after it changes.
+func (s *TrackerScreen) restyle() {
+	style.StyleList(&s.list)
 }

@@ -250,3 +250,9 @@ func (s *NewsArticleViewScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, te
 func (s *NewsArticleViewScreen) SetUserAccess(access hotline.AccessBitmap) {
 	s.keys.Reply.SetEnabled(access.IsSet(hotline.AccessNewsPostArt))
 }
+
+// restyle takes on the current theme after it changes.
+func (s *NewsArticleViewScreen) restyle() {
+	s.help.Styles = style.HelpStyles
+	s.updateViewportContent()
+}

@@ -145,3 +145,16 @@ func TestGradientsHaveNoStrayChannels(t *testing.T) {
 		}
 	}
 }
+
+func TestTintKeepsBackgroundAfterResets(t *testing.T) {
+	bg := lipgloss.Color("#223344")
+	on := ansi.Style{}.BackgroundColor(bg).String()
+	line := lipgloss.NewStyle().Bold(true).Render("alice:") + " hi"
+	got := Tint(line, bg, 12)
+	if ansi.Strip(got) != "alice: hi   " {
+		t.Fatalf("tinted text = %q", ansi.Strip(got))
+	}
+	if !strings.HasPrefix(got, on) || !strings.Contains(got, "\x1b[m"+on+" hi") {
+		t.Fatalf("background not restored after the reset: %q", got)
+	}
+}

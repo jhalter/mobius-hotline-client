@@ -246,17 +246,11 @@ func (s *ModalScreen) View() tea.View {
 			Render(s.form.View()))
 	}
 
-	box := style.RenderDialog(s.title, lipgloss.JoinVertical(lipgloss.Left, parts...))
+	body := lipgloss.JoinVertical(lipgloss.Left, parts...)
 	if s.modalType == ModalTypeError {
-		box = style.DialogBoxStyle.BorderForeground(style.CurrentTheme.Error).Render(
-			lipgloss.JoinVertical(lipgloss.Left,
-				lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.Error).Render(s.title),
-				"",
-				lipgloss.JoinVertical(lipgloss.Left, parts...),
-			),
-		)
+		return tea.NewView(style.RenderErrorDialog(s.title, body))
 	}
-	return tea.NewView(box)
+	return tea.NewView(style.RenderDialog(s.title, body))
 }
 
 // SetSize updates dimensions

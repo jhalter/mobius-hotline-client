@@ -80,6 +80,8 @@ type SettingsSavedMsg struct {
 	EnableBell   bool
 	EnableSounds bool
 	DisableMouse bool
+	// Theme is the chosen theme's name; empty keeps the current theme.
+	Theme string
 }
 
 type SettingsCancelledMsg struct{}
@@ -99,12 +101,13 @@ type SettingsScreen struct {
 	enableBell   bool
 	enableSounds bool
 	enableMouse  bool
+	theme        string
 }
 
 // buildSettingsForm creates a Huh form for editing settings
 // defaultDownloadDir is shown as the download directory's placeholder, since
 // leaving the field blank selects it.
-func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDownloadDir string, enableBell, enableSounds, enableMouse *bool) *huh.Form {
+func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse *bool) *huh.Form {
 	downloadPlaceholder := "Download Directory"
 	if defaultDownloadDir != "" {
 		downloadPlaceholder = defaultDownloadDir
@@ -135,6 +138,14 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDo
 				Description("Leave blank for the default.").
 				Placeholder(downloadPlaceholder).
 				Value(downloadDir),
+
+			huh.NewSelect[string]().
+				Key("theme").
+				Title("Theme").
+				Description("←/→ to choose").
+				Options(huh.NewOptions(style.ThemeNames()...)...).
+				Inline(true).
+				Value(theme),
 
 			huh.NewConfirm().
 				Key("enableBell").
@@ -180,9 +191,10 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 		enableBell:   prefs.EnableBell,
 		enableSounds: prefs.EnableSounds,
 		enableMouse:  !prefs.DisableMouse,
+		theme:        style.CurrentTheme.Name,
 	}
 
-	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.enableBell, &screen.enableSounds, &screen.enableMouse)
+	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse)
 
 	cmd := screen.form.Init()
 	return screen, cmd
@@ -243,6 +255,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 	enableBell := s.enableBell
 	enableSounds := s.enableSounds
 	disableMouse := !s.enableMouse
+	theme := s.theme
 
 	iconID := 0
 	if id, err := strconv.Atoi(s.iconID); err == nil {
@@ -258,6 +271,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 			EnableBell:   enableBell,
 			EnableSounds: enableSounds,
 			DisableMouse: disableMouse,
+			Theme:        theme,
 		}
 	}
 }
@@ -277,4 +291,12 @@ func (s *SettingsScreen) View() tea.View {
 func (s *SettingsScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+}
+
+// restyle takes on the current theme after it changes.
+func (s *SettingsScreen) restyle() {
+	if s.form != nil {
+		s.form = s.form.WithTheme(style.FormTheme)
+	}
+	s.help.Styles = style.HelpStyles
 }

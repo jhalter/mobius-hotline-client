@@ -182,6 +182,7 @@ func NewAccountsScreen(accounts []accountItem, userAccess hotline.AccessBitmap, 
 	}
 
 	l := list.New(items, newAccountDelegate(), m.width-8, m.height-11)
+	style.StyleList(&l)
 	l.SetShowTitle(false)
 	l.SetFilteringEnabled(true)
 	l.SetShowStatusBar(false)
@@ -443,4 +444,10 @@ func (m *Model) deleteAccount(session *ServerSession, login string) tea.Cmd {
 			return accountDeleteSuccessMsg{}
 		},
 	})
+}
+
+// restyle takes on the current theme after it changes.
+func (s *AccountsScreen) restyle() {
+	style.StyleList(&s.list)
+	s.help.Styles = style.HelpStyles
 }

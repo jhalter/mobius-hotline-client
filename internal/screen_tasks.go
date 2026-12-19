@@ -224,3 +224,9 @@ func (s *TasksScreen) renderCompletedTask(task *Task) string {
 
 	return fmt.Sprintf("%s %s  %s", icon, task.DisplayName(), mutedStyle.Render(status))
 }
+
+// restyle takes on the current theme after it changes.
+func (s *TasksScreen) restyle() {
+	s.help.Styles = style.HelpStyles
+	s.bar = newTaskProgress(s.bar.Width())
+}

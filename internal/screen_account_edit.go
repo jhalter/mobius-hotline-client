@@ -289,3 +289,11 @@ func (s *AccountEditScreen) selectedAccessBits() hotline.AccessBitmap {
 	}
 	return accessBits
 }
+
+// restyle takes on the current theme after it changes.
+func (s *AccountEditScreen) restyle() {
+	if s.form != nil {
+		s.form = s.form.WithTheme(style.FormTheme)
+	}
+	s.help.Styles = style.HelpStyles
+}

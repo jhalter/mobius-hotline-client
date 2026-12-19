@@ -50,6 +50,7 @@ func NewBookmarkScreen(bookmarks []Bookmark, m *Model) *BookmarkScreen {
 
 	listWidth, listHeight := subscreenListSize(m.width, m.height)
 	l := list.New(items, newBookmarkDelegate(), listWidth, listHeight)
+	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
 	l.SetShowStatusBar(false)
 	l.SetShowTitle(false)
@@ -234,4 +235,10 @@ func (s *BookmarkScreen) removeBookmark(globalIndex int) tea.Cmd {
 		remaining = append(remaining, it)
 	}
 	return s.list.SetItems(remaining)
+}
+
+// restyle takes on the current theme after it changes.
+func (s *BookmarkScreen) restyle() {
+	s.list.SetDelegate(newBookmarkDelegate())
+	style.StyleList(&s.list)
 }

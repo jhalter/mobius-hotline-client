@@ -3,11 +3,13 @@ package internal
 import (
 	"fmt"
 	"image"
+	"math"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/harmonica"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
@@ -28,7 +30,16 @@ func clockTick() tea.Cmd {
 }
 
 func (m *Model) handleClockTick(msg tea.Msg) (tea.Model, tea.Cmd) {
+	previous := m.now
 	m.now = time.Time(msg.(clockTickMsg))
+	// Day dividers say Today and Yesterday, so redraw the chats at midnight.
+	if !previous.IsZero() && !chatDay(previous).Equal(chatDay(m.now)) {
+		for _, session := range m.sessions {
+			if session.serverScreen != nil {
+				session.serverScreen.RefreshChat()
+			}
+		}
+	}
 	return m, clockTick()
 }
 
@@ -41,19 +52,73 @@ const (
 	toastInfo toastKind = iota
 	toastSuccess
 	toastError
+	toastMention
 )
 
 const (
 	toastLifetime = 4 * time.Second
 	toastFadeTime = 700 * time.Millisecond
 	maxToasts     = 3
+	toastFPS      = 60
 )
+
+// toastSpring moves toasts in from the right edge with a little overshoot,
+// and back out as they fade.
+var toastSpring = harmonica.NewSpring(harmonica.FPS(toastFPS), 9.0, 0.6)
 
 type toast struct {
 	id     uint64
 	kind   toastKind
 	text   string
 	fading bool
+
+	// offset is how far right of its resting place the toast is drawn;
+	// the spring moves it toward target.
+	offset, velocity, target float64
+}
+
+// settled reports whether the toast has come to rest.
+func (t toast) settled() bool {
+	return math.Abs(t.offset-t.target) < 0.5 && math.Abs(t.velocity) < 0.5
+}
+
+// offscreen is the offset that puts the toast just past the right edge.
+func (t toast) offscreen() float64 {
+	return float64(lipgloss.Width(renderToast(t)) + 1)
+}
+
+// toastFrameMsg advances the toasts' slide animation one frame.
+type toastFrameMsg struct{}
+
+func toastFrame() tea.Cmd {
+	return tea.Tick(time.Second/toastFPS, func(time.Time) tea.Msg { return toastFrameMsg{} })
+}
+
+// animateToasts starts the slide animation unless it is already running.
+func (m *Model) animateToasts() tea.Cmd {
+	if m.toastsAnimating {
+		return nil
+	}
+	m.toastsAnimating = true
+	return toastFrame()
+}
+
+func (m *Model) handleToastFrame(msg tea.Msg) (tea.Model, tea.Cmd) {
+	moving := false
+	for i := range m.toasts {
+		t := &m.toasts[i]
+		if t.settled() {
+			t.offset, t.velocity = t.target, 0
+			continue
+		}
+		t.offset, t.velocity = toastSpring.Update(t.offset, t.velocity, t.target)
+		moving = true
+	}
+	if !moving {
+		m.toastsAnimating = false
+		return m, nil
+	}
+	return m, toastFrame()
 }
 
 // toastFadeMsg dims a toast shortly before it is removed.
@@ -66,11 +131,14 @@ type toastExpiredMsg struct{ id uint64 }
 func (m *Model) pushToast(kind toastKind, text string) tea.Cmd {
 	m.nextToastID++
 	id := m.nextToastID
-	m.toasts = append(m.toasts, toast{id: id, kind: kind, text: text})
+	t := toast{id: id, kind: kind, text: text}
+	t.offset = t.offscreen() // slide in from past the right edge
+	m.toasts = append(m.toasts, t)
 	if len(m.toasts) > maxToasts {
 		m.toasts = m.toasts[len(m.toasts)-maxToasts:]
 	}
 	return tea.Batch(
+		m.animateToasts(),
 		tea.Tick(toastLifetime-toastFadeTime, func(time.Time) tea.Msg { return toastFadeMsg{id: id} }),
 		tea.Tick(toastLifetime, func(time.Time) tea.Msg { return toastExpiredMsg{id: id} }),
 	)
@@ -81,9 +149,10 @@ func (m *Model) handleToastFade(msg tea.Msg) (tea.Model, tea.Cmd) {
 	for i := range m.toasts {
 		if m.toasts[i].id == id {
 			m.toasts[i].fading = true
+			m.toasts[i].target = m.toasts[i].offscreen() // slide back out
 		}
 	}
-	return m, nil
+	return m, m.animateToasts()
 }
 
 func (m *Model) handleToastExpired(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -105,6 +174,8 @@ func renderToast(t toast) string {
 		icon, color = "✓", theme.Success
 	case toastError:
 		icon, color = "✗", theme.Error
+	case toastMention:
+		icon, color = "@", theme.Highlight
 	}
 	box := style.ToastStyle.BorderForeground(color)
 	text := lipgloss.NewStyle().Background(theme.BackgroundRaised)
@@ -139,7 +210,19 @@ func (m *Model) toastLayers(screenHeight int) ([]*lipgloss.Layer, []image.Rectan
 		if y < 0 {
 			break
 		}
-		x := max(m.width-w-1, 0)
+		x := max(m.width-w-1+int(math.Round(m.toasts[i].offset)), 0)
+		if x >= m.width {
+			continue // still entirely past the right edge
+		}
+		// Cut off the part past the right edge, which would otherwise widen
+		// the view.
+		if visible := m.width - x; visible < w {
+			lines := strings.Split(rendered, "\n")
+			for j, line := range lines {
+				lines[j] = ansi.Truncate(line, visible, "")
+			}
+			rendered, w = strings.Join(lines, "\n"), visible
+		}
 		layers = append(layers, lipgloss.NewLayer(rendered).X(x).Y(y).Z(10))
 		areas = append(areas, image.Rect(x, y, x+w, y+h))
 	}
@@ -232,11 +315,7 @@ func (m *Model) inBackground() bool {
 func (m *Model) windowTitle() string {
 	title := "Mobius"
 	if session := m.activeSession(); session != nil {
-		name := session.DisplayName
-		if name == "" {
-			name = session.Address
-		}
-		title = "Mobius · " + name
+		title = "Mobius · " + session.tabName()
 	}
 	if m.unreadWhileBlurred > 0 {
 		title = fmt.Sprintf("(%d) %s", m.unreadWhileBlurred, title)
@@ -291,24 +370,28 @@ func (m *Model) baseScreen() (Screen, ScreenModel) {
 }
 
 // renderScreen renders a full-window screen, with the tab bar above server
-// screens.
-func (m *Model) renderScreen(screen Screen, model ScreenModel) (string, []tea.Image) {
+// screens. The screen's pictures and cursor are moved to match.
+func (m *Model) renderScreen(screen Screen, model ScreenModel) tea.View {
 	if model == nil {
-		return "", nil
+		return tea.View{}
 	}
 	view := model.View()
 	if len(m.sessions) == 0 || !isServerScreen(screen) {
-		return view.Content, view.Images
+		return view
 	}
 	tabBar := m.RenderTabBar()
 	offset := lipgloss.Height(tabBar)
 	for i := range view.Images {
 		view.Images[i].Y += offset
 	}
-	return lipgloss.NewCompositor(
+	if view.Cursor != nil {
+		view.Cursor.Y += offset
+	}
+	view.Content = lipgloss.NewCompositor(
 		lipgloss.NewLayer(tabBar),
 		lipgloss.NewLayer(view.Content).Y(offset),
-	).Render(), view.Images
+	).Render()
+	return view
 }
 
 // ---------------------------------------------------------------------------
@@ -436,7 +519,10 @@ func (m *Model) imageScene() imageScene {
 // overlayView composites a dialog over a dimmed copy of the screen beneath.
 func (m *Model) overlayView(dialog string) (string, []tea.Image) {
 	baseID, baseModel := m.baseScreen()
-	base, images := m.renderScreen(baseID, baseModel)
+	// The screen beneath keeps its pictures but not its cursor: typing goes
+	// to the dialog.
+	baseView := m.renderScreen(baseID, baseModel)
+	base, images := baseView.Content, baseView.Images
 	base = style.Backdrop(padLines(base, m.height), m.width)
 
 	area := m.dialogArea(dialog)
@@ -518,4 +604,38 @@ func (m *Model) handleStopwatchMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, tea.Batch(cmds...)
+}
+
+// ---------------------------------------------------------------------------
+// Themes
+
+// restyler is implemented by screens whose components copy theme styles
+// when they are built, so they can take on a new theme.
+type restyler interface {
+	restyle()
+}
+
+// applyTheme makes the named theme current and restyles every open screen
+// and transfer bar to match.
+func (m *Model) applyTheme(name string) tea.Cmd {
+	style.SetTheme(name)
+	for _, descriptor := range globalScreenRegistry {
+		if screen, ok := descriptor.get(m).(restyler); ok {
+			screen.restyle()
+		}
+	}
+	for _, session := range m.sessions {
+		for _, descriptor := range sessionScreenRegistry {
+			if screen, ok := descriptor.get(session).(restyler); ok {
+				screen.restyle()
+			}
+		}
+	}
+	var cmds []tea.Cmd
+	for id, bar := range m.taskProgress {
+		fresh := newTaskProgress(bar.Width())
+		cmds = append(cmds, fresh.SetPercent(bar.Percent()))
+		m.taskProgress[id] = fresh
+	}
+	return tea.Batch(cmds...)
 }
