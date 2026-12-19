@@ -1,8 +1,6 @@
 package internal
 
 import (
-	"fmt"
-
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
@@ -10,9 +8,10 @@ import (
 
 // Files screen
 type fileItem struct {
-	name     string
+	name     string // the server's bytes for the name, sent back in requests
+	label    string // the name decoded for display; empty means name
 	isFolder bool
-	size     uint32 // size in KB
+	size     uint32 // size in bytes
 	fileType [4]byte
 	creator  [4]byte
 }
@@ -23,7 +22,7 @@ func fileTypeEmoji(typeCode [4]byte) string {
 
 	switch tc {
 	case "JPEG", "GIFf", "PNGf", "TIFF", "BMPf":
-		return "🖼️" // Image files
+		return "🎨" // Image files (no variation selector: terminals disagree on its width)
 	case "PDF ":
 		return "📄" // PDF documents
 	case "MooV", "MPEG":
@@ -41,19 +40,27 @@ func fileTypeEmoji(typeCode [4]byte) string {
 	}
 }
 
-func (i fileItem) FilterValue() string { return i.name }
+func (i fileItem) FilterValue() string { return i.displayName() }
 func (i fileItem) Title() string {
 	if i.isFolder {
-		return "📁 " + i.name
+		return "📁 " + i.displayName()
 	}
 	emoji := fileTypeEmoji(i.fileType)
-	return emoji + " " + i.name
+	return emoji + " " + i.displayName()
+}
+
+// displayName is the name as it should be shown.
+func (i fileItem) displayName() string {
+	if i.label != "" {
+		return i.label
+	}
+	return i.name
 }
 func (i fileItem) Description() string {
 	if i.isFolder {
 		return "Folder"
 	}
-	return fmt.Sprintf("%d KB", i.size)
+	return formatBytes(int64(i.size))
 }
 
 // newFileDelegate creates a custom delegate for file list items

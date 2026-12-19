@@ -18,6 +18,7 @@ func (m *Model) registerSessionHandlers(session *ServerSession) {
 
 	c.HandleFunc(hotline.TranAgreed, m.makeSessionHandler(sid, m.HandleTranAgreed))
 	c.HandleFunc(hotline.TranChatMsg, m.makeSessionHandler(sid, m.HandleClientChatMsg))
+	c.HandleFunc(hotline.TranDownloadBanner, m.makeSessionHandler(sid, m.HandleDownloadBanner))
 	c.HandleFunc(hotline.TranDownloadFile, m.makeSessionHandler(sid, m.HandleDownloadFile))
 	c.HandleFunc(hotline.TranDownloadFldr, m.makeSessionHandler(sid, m.HandleDownloadFolder))
 	c.HandleFunc(hotline.TranGetFileInfo, m.makeSessionHandler(sid, m.HandleGetFileInfo))

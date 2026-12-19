@@ -37,6 +37,7 @@ type TasksScreen struct {
 	model         *Model
 	help          help.Model
 	keys          tasksScreenKeyMap
+	bar           progress.Model // renders each task's progress statically
 }
 
 // NewTasksScreen creates a new tasks screen
@@ -54,6 +55,7 @@ func NewTasksScreen(m *Model) *TasksScreen {
 		model:  m,
 		help:   style.NewHelp(),
 		keys:   keys,
+		bar:    newTaskProgress(40),
 	}
 }
 
@@ -152,20 +154,15 @@ func (s *TasksScreen) renderTask(task *Task) string {
 
 	// File name
 	highlightStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.Highlight)
-	b.WriteString(highlightStyle.Render(task.FileName))
+	b.WriteString(highlightStyle.Render(task.DisplayName()))
 	b.WriteString("\n")
 
-	// Progress bar (40 chars)
-	prog := float64(task.TransferredBytes) / float64(task.TotalBytes)
-	if task.TotalBytes == 0 {
-		prog = 0
+	// Progress bar
+	prog := 0.0
+	if task.TotalBytes > 0 {
+		prog = min(float64(task.TransferredBytes)/float64(task.TotalBytes), 1)
 	}
-	filled := int(prog * 40)
-	if filled > 40 {
-		filled = 40
-	}
-	bar := strings.Repeat("█", filled) + strings.Repeat("░", 40-filled)
-	b.WriteString(bar)
+	b.WriteString(s.bar.ViewAs(prog))
 	b.WriteString("\n")
 
 	// Stats
@@ -225,5 +222,5 @@ func (s *TasksScreen) renderCompletedTask(task *Task) string {
 		}
 	}
 
-	return fmt.Sprintf("%s %s  %s", icon, task.FileName, mutedStyle.Render(status))
+	return fmt.Sprintf("%s %s  %s", icon, task.DisplayName(), mutedStyle.Render(status))
 }

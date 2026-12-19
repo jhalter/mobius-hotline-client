@@ -119,10 +119,12 @@ session's current screen model.
 `Model.Update` processes a message in this order:
 
 1. Handle global key bindings such as quit, logs, quick menu, and session tabs.
-2. Handle session disconnect messages.
-3. Route `SessionMsg` to the session identified by `SessionID`.
-4. Look up a root handler registered by concrete message type in `Model.Init`.
-5. Forward an otherwise-unhandled message to the current `ScreenModel`.
+2. Route mouse input: clicks on the tab bar switch sessions, and other mouse
+   events reach the visible server screen in its own coordinates.
+3. Handle session disconnect messages.
+4. Route `SessionMsg` to the session identified by `SessionID`.
+5. Look up a root handler registered by concrete message type in `Model.Init`.
+6. Forward an otherwise-unhandled message to the current `ScreenModel`.
 
 Network results and cross-screen actions use registered handlers grouped by
 domain in `internal/handlers_*.go`;
@@ -150,6 +152,21 @@ func (s *ExampleScreen) View() tea.View {
     ))
 }
 ```
+
+Modal, Loading, and Quick menu are dialogs. Their `View` returns only the
+dialog box; `Model.View` draws it centered over a dimmed copy of the nearest
+full-window screen beneath it in history, and hides any picture the dialog
+would cover.
+
+[`internal/model_chrome.go`](../internal/model_chrome.go) holds the root-level
+chrome that `Model.View` adds around screens: toasts (`pushToast`), the
+one-second clock tick behind the server status bar, terminal focus reports,
+the window title, the terminal progress bar for transfers, and the animation
+tick for the home banner, which only runs while the home screen is visible.
+Messages that belong to components living outside the current screen, such as
+transfer progress-bar frames and each server's connection stopwatch, are
+registered at the root and forwarded to every owner, so they keep updating
+while another screen is in front.
 
 Window-size messages are registered at the root. `resizeAllScreens` walks the
 central registries to update every allocated global and session screen.

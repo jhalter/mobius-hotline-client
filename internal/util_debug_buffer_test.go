@@ -27,3 +27,14 @@ func TestDebugBufferSupportsConcurrentWritesAndReads(t *testing.T) {
 		t.Fatalf("buffer length = %d, want %d", got, want)
 	}
 }
+
+func TestDebugBufferKeepsLogsValidUTF8(t *testing.T) {
+	var db DebugBuffer
+	n, err := db.Write([]byte("name=It\xd5s\n"))
+	if err != nil || n != len("name=It\xd5s\n") {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	if got := db.String(); got != "name=It’s\n" {
+		t.Fatalf("buffer = %q", got)
+	}
+}

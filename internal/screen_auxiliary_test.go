@@ -146,7 +146,7 @@ func TestTrackerScreenItemsKeysFilteringAndView(t *testing.T) {
 		t.Fatalf("plain tracker title = %q", plain.Title())
 	}
 	delegate := newTrackerDelegate()
-	if len(delegate.ShortHelp()) != 1 || len(delegate.FullHelp()) != 1 {
+	if len(delegate.ShortHelp()) != 2 || len(delegate.FullHelp()) != 1 {
 		t.Fatal("tracker delegate help is incomplete")
 	}
 
@@ -178,8 +178,8 @@ func TestTrackerScreenItemsKeysFilteringAndView(t *testing.T) {
 	if !strings.Contains(view, "Tracker Servers") || !strings.Contains(view, "Secure Place") {
 		t.Fatalf("tracker view omitted content: %q", view)
 	}
-	if screen.list.Width() != 121 || screen.list.Height() != 42 {
-		t.Fatalf("tracker list size after View = %dx%d, want 121x42", screen.list.Width(), screen.list.Height())
+	if screen.list.Width() != 113 || screen.list.Height() != 40 {
+		t.Fatalf("tracker list size after SetSize = %dx%d, want 113x40", screen.list.Width(), screen.list.Height())
 	}
 }
 
@@ -222,9 +222,9 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 	if screen.selectedIndex != 0 {
 		t.Fatalf("down wrapped to %d, want 0", screen.selectedIndex)
 	}
-	_, _ = screen.Update(keyPress("k"))
+	_, _ = screen.Update(specialKey(tea.KeyUp))
 	if screen.selectedIndex != 2 {
-		t.Fatalf("k wrapped to %d, want 2", screen.selectedIndex)
+		t.Fatalf("up wrapped to %d, want 2", screen.selectedIndex)
 	}
 
 	for _, tt := range []struct {
@@ -451,7 +451,7 @@ func TestLogsScreenContentScrollingSizingAndCancellation(t *testing.T) {
 	buffer := &DebugBuffer{}
 	_, _ = buffer.Write([]byte(strings.Repeat("initial log line\n", 60)))
 	screen := NewLogsScreen(buffer, m)
-	if screen.Init() != nil || len(screen.keys.ShortHelp()) != 3 || len(screen.keys.FullHelp()) != 1 {
+	if screen.Init() != nil || len(screen.keys.ShortHelp()) != 2 || len(screen.keys.FullHelp()) != 2 {
 		t.Fatal("logs initialization or help is incomplete")
 	}
 	screen.SetSize(80, 20)
@@ -492,7 +492,7 @@ func TestMessageBoardScreenContentKeysAccessAndSizing(t *testing.T) {
 	m := newTestModel(t)
 	content := strings.Repeat("board message line\n", 50)
 	screen := NewMessageBoardScreen(content, m)
-	if screen.Init() != nil || screen.content != content || len(screen.keys.ShortHelp()) != 6 || len(screen.keys.FullHelp()) != 1 {
+	if screen.Init() != nil || screen.content != content || len(screen.keys.ShortHelp()) != 3 || len(screen.keys.FullHelp()) != 2 {
 		t.Fatal("message-board initialization or help is incomplete")
 	}
 	if screen.width != m.width || screen.height != m.height {

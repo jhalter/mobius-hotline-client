@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
@@ -103,6 +104,17 @@ type Model struct {
 	taskManager  *TaskManager
 	downloadDir  string
 	taskProgress map[string]progress.Model // task ID -> progress model
+
+	// Application chrome
+	now                time.Time // advanced by clockTickMsg
+	toasts             []toast
+	nextToastID        uint64
+	focusReported      bool                // the terminal has reported focus at least once
+	blurred            bool                // the terminal window is in the background
+	unreadWhileBlurred int                 // chat messages received while in the background
+	bannerAnimating    bool                // a home banner frame tick is scheduled
+	imageCells         tea.ImageSupportMsg // how the terminal draws images
+	imageCellsKnown    bool                // imageCells came from the terminal
 }
 
 func NewModel(cfgPath string, logger *slog.Logger, db *DebugBuffer) (*Model, error) {
@@ -177,6 +189,7 @@ func newModelWithDependencies(
 		lastPickerLocation: home,
 		taskProgress:       make(map[string]progress.Model),
 		screenHistory:      []Screen{ScreenHome},
+		now:                time.Now(),
 	}, nil
 }
 

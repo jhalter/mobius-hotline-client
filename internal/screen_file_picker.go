@@ -24,11 +24,11 @@ type filePickerKeyMap struct {
 }
 
 func (k filePickerKeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Open, k.Upload, k.Back, k.Cancel}
+	return []key.Binding{k.Upload, k.Cancel, moreHelpBinding}
 }
 
 func (k filePickerKeyMap) FullHelp() [][]key.Binding {
-	return [][]key.Binding{k.ShortHelp()}
+	return [][]key.Binding{{k.Open, k.Back}, {k.Upload, k.Cancel, lessHelpBinding}}
 }
 
 // FilePickerFileSelectedMsg signals user selected a file or folder for upload
@@ -108,15 +108,16 @@ func (s *FilePickerScreen) View() tea.View {
 		s.height,
 		lipgloss.Center,
 		lipgloss.Center,
-		style.SubScreenStyle.Width(s.width-20).Render(
+		style.RenderGradientBorder(style.SubScreenStyle.Width(s.width-20),
 			lipgloss.JoinVertical(
 				lipgloss.Left,
-				style.SubTitleStyle.Render("Select file or folder to upload"),
+				style.SubTitleStyle.Render(style.GradientTitle("Select file or folder to upload")),
 				s.filePicker.View(),
 				s.help.View(s.keys),
 			),
+			style.CurrentTheme.FocusGradient...,
 		),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Background(style.CurrentTheme.BorderMuted)),
+		style.BackdropWhitespace()...,
 	)
 	return tea.NewView(content)
 }
@@ -131,6 +132,9 @@ func (s *FilePickerScreen) SetSize(width, height int) {
 // handleKeys handles keyboard input
 func (s *FilePickerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	switch msg.String() {
+	case "?":
+		s.help.ShowAll = !s.help.ShowAll
+		return s, nil
 	case "esc":
 		return s, func() tea.Msg { return FilePickerCancelledMsg{} }
 	}

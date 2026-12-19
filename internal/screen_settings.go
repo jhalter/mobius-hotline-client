@@ -43,6 +43,7 @@ type Settings struct {
 	EnableBell   bool       `yaml:"EnableBell"`
 	EnableSounds bool       `yaml:"EnableSounds"`
 	DownloadDir  string     `yaml:"DownloadDir"`
+	DisableMouse bool       `yaml:"DisableMouse"`
 	Theme        string     `yaml:"Theme"`
 }
 
@@ -78,6 +79,7 @@ type SettingsSavedMsg struct {
 	DownloadDir  string
 	EnableBell   bool
 	EnableSounds bool
+	DisableMouse bool
 }
 
 type SettingsCancelledMsg struct{}
@@ -96,10 +98,11 @@ type SettingsScreen struct {
 	downloadDir  string
 	enableBell   bool
 	enableSounds bool
+	enableMouse  bool
 }
 
 // buildSettingsForm creates a Huh form for editing settings
-func buildSettingsForm(username, iconID, tracker, downloadDir *string, enableBell, enableSounds *bool) *huh.Form {
+func buildSettingsForm(username, iconID, tracker, downloadDir *string, enableBell, enableSounds, enableMouse *bool) *huh.Form {
 	return huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
@@ -139,6 +142,14 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, enableBel
 				Affirmative("On").
 				Negative("Off").
 				Value(enableSounds),
+
+			huh.NewConfirm().
+				Key("enableMouse").
+				Title("Mouse").
+				Description("Click tabs and users, scroll with the wheel. Hold shift (option in iTerm2) to select text.").
+				Affirmative("On").
+				Negative("Off").
+				Value(enableMouse),
 		),
 	).
 		WithWidth(50).
@@ -161,9 +172,10 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 		downloadDir:  prefs.DownloadDir,
 		enableBell:   prefs.EnableBell,
 		enableSounds: prefs.EnableSounds,
+		enableMouse:  !prefs.DisableMouse,
 	}
 
-	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, &screen.enableBell, &screen.enableSounds)
+	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, &screen.enableBell, &screen.enableSounds, &screen.enableMouse)
 
 	cmd := screen.form.Init()
 	return screen, cmd
@@ -223,6 +235,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 	downloadDir := s.downloadDir
 	enableBell := s.enableBell
 	enableSounds := s.enableSounds
+	disableMouse := !s.enableMouse
 
 	iconID := 0
 	if id, err := strconv.Atoi(s.iconID); err == nil {
@@ -237,6 +250,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 			DownloadDir:  downloadDir,
 			EnableBell:   enableBell,
 			EnableSounds: enableSounds,
+			DisableMouse: disableMouse,
 		}
 	}
 }

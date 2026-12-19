@@ -37,6 +37,12 @@ type Task struct {
 	uploadItems    []folderUploadItem
 }
 
+// DisplayName is the task's file name as it should be shown. FileName keeps
+// the server's bytes, which may be Mac Roman, for requests and local paths.
+func (t *Task) DisplayName() string {
+	return hotlineText([]byte(t.FileName))
+}
+
 type TaskManager struct {
 	mu    sync.RWMutex
 	tasks map[string]*Task

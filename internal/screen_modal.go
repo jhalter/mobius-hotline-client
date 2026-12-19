@@ -135,6 +135,13 @@ func (s *ModalScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
+
+	case tea.MouseClickMsg:
+		// The root model sends clicks in the dialog's own coordinates.
+		if i, ok := labelAt(s.View().Content, msg.X, msg.Y, 2, s.buttons...); ok {
+			return s, s.buttonClicked(s.buttons[i])
+		}
+		return s, nil
 	}
 
 	// Delegate to form component
@@ -194,6 +201,11 @@ func (s *ModalScreen) handleFormComplete() tea.Cmd {
 		buttonClicked = s.buttons[0] // Negative is first button
 	}
 
+	return s.buttonClicked(buttonClicked)
+}
+
+// buttonClicked reports that a button was chosen, by key or by mouse.
+func (s *ModalScreen) buttonClicked(buttonClicked string) tea.Cmd {
 	return func() tea.Msg {
 		return ModalButtonClickedMsg{
 			Title:          s.title,
@@ -206,50 +218,44 @@ func (s *ModalScreen) handleFormComplete() tea.Cmd {
 	}
 }
 
-// View renders the modal screen
+// View renders the modal dialog box. The root model draws it centered over
+// a dimmed copy of the screen beneath.
 func (s *ModalScreen) View() tea.View {
-	title := lipgloss.NewStyle().
-		Align(lipgloss.Center).
-		Render(style.Rainbow(lipgloss.NewStyle(), s.title, style.Blends))
+	const contentWidth = 56
 
-	var body string
+	var parts []string
 	if s.content != "" {
-		body = lipgloss.NewStyle().
-			Padding(1).
-			Render(wordwrap.String(s.content, 56))
+		parts = append(parts, lipgloss.NewStyle().MaxWidth(contentWidth).Render(wordwrap.String(s.content, contentWidth)), "")
 	}
 	if s.errorText != "" {
-		body = lipgloss.JoinVertical(
-			lipgloss.Left,
-			body,
+		parts = append(parts,
 			lipgloss.NewStyle().
 				Foreground(style.CurrentTheme.Error).
-				Width(56).
-				Render(wordwrap.String(s.errorText, 56)),
+				Width(contentWidth).
+				Render("✗ "+wordwrap.String(s.errorText, contentWidth-2)),
+			"",
 		)
 	}
 
 	// Render the huh form buttons
-	var buttons string
 	if s.form != nil {
-		buttons = lipgloss.NewStyle().
-			Width(50).
+		parts = append(parts, lipgloss.NewStyle().
+			Width(contentWidth).
 			Align(lipgloss.Center).
-			Render(s.form.View())
+			Render(s.form.View()))
 	}
 
-	content := lipgloss.Place(s.width, s.height,
-		lipgloss.Center, lipgloss.Center,
-		style.DialogBoxStyle.Render(lipgloss.JoinVertical(
-			lipgloss.Center,
-			title,
-			body,
-			buttons,
-		)),
-		lipgloss.WithWhitespaceChars(style.CurrentTheme.BackgroundChar),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(style.Subtle)),
-	)
-	return tea.NewView(content)
+	box := style.RenderDialog(s.title, lipgloss.JoinVertical(lipgloss.Left, parts...))
+	if s.modalType == ModalTypeError {
+		box = style.DialogBoxStyle.BorderForeground(style.CurrentTheme.Error).Render(
+			lipgloss.JoinVertical(lipgloss.Left,
+				lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.Error).Render(s.title),
+				"",
+				lipgloss.JoinVertical(lipgloss.Left, parts...),
+			),
+		)
+	}
+	return tea.NewView(box)
 }
 
 // SetSize updates dimensions

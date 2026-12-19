@@ -9,9 +9,9 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
-	"github.com/muesli/reflow/wordwrap"
 )
 
 // Messages sent from NewsArticleViewScreen to parent
@@ -37,12 +37,13 @@ type newsArticleViewScreenKeyMap struct {
 }
 
 func (k newsArticleViewScreenKeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.PageUp, k.PageDown, k.Reply, k.Back}
+	return []key.Binding{k.Reply, k.Back, moreHelpBinding}
 }
 
 func (k newsArticleViewScreenKeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Up, k.Down, k.PageUp, k.PageDown, k.Reply, k.Back},
+		{k.Up, k.Down, k.PageUp, k.PageDown},
+		{k.Reply, k.Back, lessHelpBinding},
 	}
 }
 
@@ -125,13 +126,13 @@ func (s *NewsArticleViewScreen) updateViewportContent() {
 	timestamp := hotline.Time(s.date).Format("Jan 2, 2006 at 3:04 PM")
 
 	// Build header
-	headerStyle := lipgloss.NewStyle().Bold(true)
-	metaStyle := lipgloss.NewStyle().Faint(true)
+	metaStyle := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted)
+	posterStyle := lipgloss.NewStyle().Foreground(style.NickColor(s.poster)).Bold(true)
 
 	header := lipgloss.JoinVertical(
 		lipgloss.Left,
-		headerStyle.Render(s.title),
-		metaStyle.Render(fmt.Sprintf("By %s on %s", s.poster, timestamp)),
+		style.GradientTitle(s.title),
+		metaStyle.Render("by ")+posterStyle.Render(s.poster)+metaStyle.Render(" · "+timestamp),
 	)
 
 	// Wrap content to fit viewport width
@@ -139,7 +140,7 @@ func (s *NewsArticleViewScreen) updateViewportContent() {
 	if contentWidth < 20 {
 		contentWidth = 20
 	}
-	wrappedContent := wordwrap.String(s.content, contentWidth)
+	wrappedContent := ansi.Wrap(linkify(s.content), contentWidth, "")
 
 	s.viewport.SetContent(lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -178,10 +179,10 @@ func (s *NewsArticleViewScreen) View() tea.View {
 		s.height-10,
 		lipgloss.Left,
 		lipgloss.Center,
-		style.SubScreenStyle.Render(
+		style.RenderGradientBorder(style.SubScreenStyle,
 			lipgloss.JoinVertical(
 				lipgloss.Left,
-				style.SubTitleStyle.Render("News Article"),
+				style.SubTitleStyle.Render(style.GradientTitle("News Article")),
 				s.viewport.View(),
 				" ",
 				lipgloss.JoinHorizontal(
@@ -191,9 +192,9 @@ func (s *NewsArticleViewScreen) View() tea.View {
 					fmt.Sprintf("%3.f%%", s.viewport.ScrollPercent()*100),
 				),
 			),
+			style.CurrentTheme.FocusGradient...,
 		),
-		lipgloss.WithWhitespaceChars(style.CurrentTheme.BackgroundChar),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(style.Subtle)),
+		style.BackdropWhitespace()...,
 	)
 	return tea.NewView(content)
 }
@@ -210,6 +211,9 @@ func (s *NewsArticleViewScreen) SetSize(width, height int) {
 // handleKeys handles keyboard input
 func (s *NewsArticleViewScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	switch msg.String() {
+	case "?":
+		s.help.ShowAll = !s.help.ShowAll
+		return s, nil
 	case "esc":
 		return s, func() tea.Msg { return NewsArticleViewCancelledMsg{} }
 

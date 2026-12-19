@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
@@ -36,10 +37,7 @@ func (m *Model) renderTaskWidget() string {
 	var content strings.Builder
 
 	// Title
-	title := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(style.CurrentTheme.Highlight).
-		Render("Recent Transfers")
+	title := style.GradientTitle("Transfers")
 	content.WriteString(title + "\n")
 
 	if len(displayTasks) == 0 {
@@ -65,10 +63,9 @@ func (m *Model) renderCompactTask(task *Task) string {
 	var lines []string
 
 	// Line 1: Filename (truncated) + status/percentage
-	fileName := task.FileName
-	if len(fileName) > 18 {
-		fileName = fileName[:15] + "..."
-	}
+	// The widget has 21 columns inside its border and padding: the name, then
+	// a four-column status.
+	fileName := ansi.Truncate(task.DisplayName(), 16, "…")
 
 	var statusStr string
 	switch task.Status {
@@ -79,14 +76,14 @@ func (m *Model) renderCompactTask(task *Task) string {
 		}
 		statusStr = style.TaskActiveStyle.Render(fmt.Sprintf("%3d%%", percent))
 	case TaskCompleted:
-		statusStr = style.TaskCompleteStyle.Render("Done")
+		statusStr = style.TaskCompleteStyle.Render("   ✓")
 	case TaskFailed:
-		statusStr = style.TaskFailedStyle.Render("Fail")
+		statusStr = style.TaskFailedStyle.Render("   ✗")
 	case TaskPending:
-		statusStr = lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("Wait")
+		statusStr = lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("   …")
 	}
 
-	line1 := fmt.Sprintf("%-18s %4s", fileName, statusStr)
+	line1 := lipgloss.NewStyle().Width(17).Render(fileName) + statusStr
 	lines = append(lines, line1)
 
 	// Line 2: Progress bar (only for active tasks)

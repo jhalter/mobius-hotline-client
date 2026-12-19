@@ -24,11 +24,11 @@ type logsScreenKeyMap struct {
 }
 
 func (k logsScreenKeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Back}
+	return []key.Binding{k.Back, moreHelpBinding}
 }
 
 func (k logsScreenKeyMap) FullHelp() [][]key.Binding {
-	return [][]key.Binding{{k.Up, k.Down, k.Back}}
+	return [][]key.Binding{{k.Up, k.Down}, {k.Back, lessHelpBinding}}
 }
 
 // LogsScreen is a self-contained BubbleTea model for viewing debug logs
@@ -122,6 +122,9 @@ func (s *LogsScreen) SetSize(width, height int) {
 // handleKeys handles keyboard input
 func (s *LogsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	switch msg.String() {
+	case "?":
+		s.help.ShowAll = !s.help.ShowAll
+		return s, nil
 	case "esc":
 		return s, func() tea.Msg { return LogsCancelledMsg{} }
 	}

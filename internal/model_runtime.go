@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 
+	"charm.land/bubbles/v2/progress"
+	"charm.land/bubbles/v2/stopwatch"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
@@ -24,6 +26,16 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(serverConnectedMsg{}, m.handleServerConnectedMsg)
 	m.registerHandler(serverConnectionAttemptMsg{}, m.handleServerConnectionAttemptMsg)
 	m.registerHandler(trackerListMsg{}, m.handleTrackerListMsg)
+	m.registerHandler(clockTickMsg{}, m.handleClockTick)
+	m.registerHandler(toastFadeMsg{}, m.handleToastFade)
+	m.registerHandler(toastExpiredMsg{}, m.handleToastExpired)
+	m.registerHandler(tea.FocusMsg{}, m.handleFocus)
+	m.registerHandler(tea.ImageSupportMsg{}, m.handleImageSupport)
+	m.registerHandler(tea.BlurMsg{}, m.handleBlur)
+	m.registerHandler(stopwatch.TickMsg{}, m.handleStopwatchMsg)
+	m.registerHandler(stopwatch.StartStopMsg{}, m.handleStopwatchMsg)
+	m.registerHandler(stopwatch.ResetMsg{}, m.handleStopwatchMsg)
+	m.registerHandler(homeBannerFrameMsg{}, m.handleHomeBannerFrame)
 	m.registerScreenActionHandler(ScreenSettings, SettingsSavedMsg{}, m.handleSettingsSavedMsg)
 	m.registerScreenActionHandler(ScreenSettings, SettingsCancelledMsg{}, m.handleSettingsCancelledMsg)
 
@@ -41,6 +53,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerScreenActionHandler(ScreenAccountEdit, AccountsDeleteMsg{}, m.handleAccountsDeleteMsg)
 	m.registerHandler(accountDeleteSuccessMsg{}, m.handleAccountDeleteSuccessMsg)
 	m.registerHandler(taskProgressMsg{}, m.handleTaskProgressMsg)
+	m.registerHandler(progress.FrameMsg{}, m.handleProgressFrameMsg)
 	m.registerHandler(taskStatusMsg{}, m.handleTaskStatusMsg)
 	m.registerHandler(transferRequestResultMsg{}, m.handleTransferRequestResultMsg)
 	m.registerHandler(fileUploadPreparedMsg{}, m.handleFileUploadPreparedMsg)
@@ -53,10 +66,30 @@ func (m *Model) Init() tea.Cmd {
 	m.registerSessionCoreActionHandlers()
 	m.registerSessionNewsActionHandlers()
 
-	return nil
+	m.bannerAnimating = true
+	return tea.Batch(clockTick(), homeBannerFrame())
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	scene := m.imageScene()
+	model, cmd := m.update(msg)
+	// Bubble Tea's renderer can lose track of the cells under a picture when
+	// the pictures on screen change, leaving stale characters (or Kitty's
+	// image placeholders, drawn as "�") behind. Repaint the whole screen
+	// whenever that happens.
+	if after := m.imageScene(); after != scene && (scene.bannerRows > 0 || after.bannerRows > 0) {
+		cmd = tea.Batch(cmd, tea.ClearScreen)
+	}
+	// The home banner animates only while it is on screen. Restart it when
+	// the user comes back home.
+	if !m.bannerAnimating && m.visibleScreen() == ScreenHome {
+		m.bannerAnimating = true
+		cmd = tea.Batch(cmd, homeBannerFrame())
+	}
+	return model, cmd
+}
+
+func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if scoped, ok := msg.(sessionScreenActionMsg); ok {
 		session := m.activeSession()
 		if session == nil || session.ID != scoped.sessionID {
@@ -107,6 +140,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.switchToNextSession()
 		case "ctrl+shift+tab":
 			return m, m.switchToPreviousSession()
+		}
+	}
+
+	if mouseMsg, ok := msg.(tea.MouseMsg); ok {
+		if model, cmd, handled := m.handleMouse(mouseMsg); handled {
+			return model, cmd
 		}
 	}
 
@@ -225,24 +264,34 @@ func (m *Model) View() tea.View {
 		return v
 	}
 
-	screenView := screen.View()
-
-	var v tea.View
-	// Show tab bar when connected to servers and on a server-related screen
-	if len(m.sessions) > 0 && isServerScreen(m.CurrentScreen()) {
-		tabBar := m.RenderTabBar()
-		tabBarHeight := lipgloss.Height(tabBar)
-		// Use lipgloss layers to compose tab bar above screen content
-		tabBarLayer := lipgloss.NewLayer(tabBar)
-		screenLayer := lipgloss.NewLayer(screenView.Content).Y(tabBarHeight)
-		compositor := lipgloss.NewCompositor(tabBarLayer, screenLayer)
-		v = tea.NewView(compositor.Render())
+	var content string
+	var images []tea.Image
+	visible := m.visibleScreen()
+	if isOverlayScreen(visible) {
+		content, images = m.overlayView(screen.View().Content)
 	} else {
-		v = screenView
+		content, images = m.renderScreen(visible, screen)
 	}
+
+	if len(m.toasts) > 0 {
+		toasts, areas := m.toastLayers(lipgloss.Height(content))
+		content = lipgloss.NewCompositor(append([]*lipgloss.Layer{lipgloss.NewLayer(content)}, toasts...)...).Render()
+		for _, area := range areas {
+			images = clipImagesAround(images, area)
+		}
+	}
+
+	v := tea.NewView(content)
+	v.Images = images
 	// Set global background color
 	v.BackgroundColor = style.CurrentTheme.BackgroundPanel
 	v.ForegroundColor = style.CurrentTheme.TextColor
+	v.WindowTitle = m.windowTitle()
+	v.ProgressBar = m.transferProgress()
+	v.ReportFocus = true
+	if m.prefs == nil || !m.prefs.DisableMouse {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 
 	v.AltScreen = true
 	return v

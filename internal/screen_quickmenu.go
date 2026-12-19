@@ -41,6 +41,14 @@ func (s *QuickMenuScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
+	case tea.MouseClickMsg:
+		// The root model sends clicks in the dialog's own coordinates.
+		if i, ok := labelAt(s.View().Content, msg.X, msg.Y, -1, quickMenuLabels...); ok {
+			s.selectedIndex = i
+			return s.selectCurrent()
+		}
+		return s, nil
+
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
 	}
@@ -48,33 +56,17 @@ func (s *QuickMenuScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	return s, nil
 }
 
-// View implements ScreenModel
+// View renders the quick menu dialog. The root model draws it centered over
+// a dimmed copy of the screen beneath.
 func (s *QuickMenuScreen) View() tea.View {
-	// Build menu items
 	items := []string{
-		s.renderItem(0, "j", "Join Server"),
-		s.renderItem(1, "b", "Bookmarks"),
-		s.renderItem(2, "t", "Browse Tracker"),
+		s.renderItem(0, "j", quickMenuLabels[0]),
+		s.renderItem(1, "b", quickMenuLabels[1]),
+		s.renderItem(2, "t", quickMenuLabels[2]),
 	}
-
-	menuContent := lipgloss.JoinVertical(lipgloss.Left, items...)
-
-	// Compact dialog box
-	dialogStyle := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(style.CurrentTheme.DialogBorder).
-		Padding(1, 2)
-
-	content := lipgloss.Place(
-		s.width,
-		s.height,
-		lipgloss.Center,
-		lipgloss.Center,
-		dialogStyle.Render(menuContent),
-		lipgloss.WithWhitespaceChars(style.CurrentTheme.BackgroundChar),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(style.Subtle)),
-	)
-	return tea.NewView(content)
+	hint := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("↑/↓ move · enter open · esc close")
+	menu := lipgloss.JoinVertical(lipgloss.Left, append(items, "", hint)...)
+	return tea.NewView(style.RenderDialog("Connect", menu))
 }
 
 // SetSize updates the screen dimensions
@@ -94,10 +86,10 @@ func (s *QuickMenuScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd)
 		return s, func() tea.Msg { return QuickMenuBookmarksMsg{} }
 	case "t":
 		return s, func() tea.Msg { return QuickMenuTrackerMsg{} }
-	case "up", "k":
+	case "up", "shift+tab":
 		s.selectedIndex = (s.selectedIndex - 1 + 3) % 3
 		return s, nil
-	case "down":
+	case "down", "tab":
 		s.selectedIndex = (s.selectedIndex + 1) % 3
 		return s, nil
 	case "enter":
@@ -119,17 +111,18 @@ func (s *QuickMenuScreen) selectCurrent() (ScreenModel, tea.Cmd) {
 	return s, nil
 }
 
+// quickMenuLabels are the menu's entries, in order.
+var quickMenuLabels = []string{"Join Server", "Bookmarks", "Browse Tracker"}
+
+// quickMenuWidth is the width of each menu row.
+const quickMenuWidth = 30
+
 // renderItem renders a menu item with hotkey, optionally highlighted
 func (s *QuickMenuScreen) renderItem(index int, hotkey, label string) string {
-	hotkeyPart := style.HotkeyStyle.Render("(" + hotkey + ")")
-	text := fmt.Sprintf("%s %s", hotkeyPart, label)
-
+	text := fmt.Sprintf("(%s) %s", hotkey, label)
 	if index == s.selectedIndex {
-		// Highlight selected item
-		return lipgloss.NewStyle().
-			Background(style.CurrentTheme.Accent).
-			Foreground(style.CurrentTheme.Admin).
-			Render(text)
+		return style.SelectedRowStyle.Width(quickMenuWidth).Render("❯ " + text)
 	}
-	return text
+	hotkeyPart := style.HotkeyStyle.Render("(" + hotkey + ")")
+	return lipgloss.NewStyle().Width(quickMenuWidth).Render("  " + hotkeyPart + " " + label)
 }

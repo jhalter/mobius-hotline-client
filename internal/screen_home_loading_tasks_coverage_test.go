@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"charm.land/lipgloss/v2"
 	"errors"
 	"strings"
 	"testing"
@@ -24,8 +25,8 @@ func TestHomeScreenLifecycleAndPresentation(t *testing.T) {
 	}
 	view := screen.View()
 	for _, want := range []string{"Welcome Test Banner", "Join Server", "Bookmarks", "Browse Tracker", "Settings", "Quit"} {
-		if !strings.Contains(view.Content, want) {
-			t.Fatalf("home view omitted %q: %q", want, view.Content)
+		if !strings.Contains(ansi.Strip(view.Content), want) {
+			t.Fatalf("home view omitted %q: %q", want, ansi.Strip(view.Content))
 		}
 	}
 
@@ -173,8 +174,8 @@ func TestTasksScreenLifecycleAndNavigation(t *testing.T) {
 		t.Fatalf("tasks key help = short %#v, full %#v", screen.keys.ShortHelp(), screen.keys.FullHelp())
 	}
 	view := screen.View()
-	if !strings.Contains(view.Content, "Tasks") || !strings.Contains(view.Content, "No active downloads") || strings.Contains(view.Content, "Recent Completed") {
-		t.Fatalf("empty tasks view = %q", view.Content)
+	if !strings.Contains(ansi.Strip(view.Content), "Tasks") || !strings.Contains(ansi.Strip(view.Content), "No active downloads") || strings.Contains(ansi.Strip(view.Content), "Recent Completed") {
+		t.Fatalf("empty tasks view = %q", ansi.Strip(view.Content))
 	}
 
 	updated, cmd := screen.Update(tea.WindowSizeMsg{Width: 88, Height: 33})
@@ -272,7 +273,7 @@ func TestTasksScreenRendersProgressBoundariesAndResults(t *testing.T) {
 	m.taskManager.Add(&Task{ID: "failed-generic", FileName: "generic.bin", Status: TaskFailed})
 	screen := NewTasksScreen(m)
 
-	view := screen.View().Content
+	view := ansi.Strip(screen.View().Content)
 	for _, want := range []string{"Active Downloads", "queued.bin", "over.bin", "Recent Completed", "done.bin", "failed.bin", "disk full", "generic.bin", "Failed"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("tasks view omitted %q: %q", want, view)
@@ -280,11 +281,11 @@ func TestTasksScreenRendersProgressBoundariesAndResults(t *testing.T) {
 	}
 
 	zero := screen.renderTask(&Task{FileName: "zero.bin", Status: TaskActive})
-	if !strings.Contains(zero, "0%") || !strings.Contains(zero, "0 B / 0 B") || !strings.Contains(zero, "ETA: --:--") || strings.Count(zero, "░") != 40 {
+	if !strings.Contains(zero, "0%") || !strings.Contains(zero, "0 B / 0 B") || !strings.Contains(zero, "ETA: --:--") || lipgloss.Width(strings.Split(zero, "\n")[1]) != 40 {
 		t.Fatalf("zero-size task = %q", zero)
 	}
 	over := screen.renderTask(m.taskManager.Get("over"))
-	if !strings.Contains(over, "100%") || strings.Count(over, "█") != 40 || strings.Contains(over, "ETA: -") || !strings.Contains(over, "ETA: 0:00") {
+	if !strings.Contains(over, "100%") || lipgloss.Width(strings.Split(over, "\n")[1]) != 40 || strings.Contains(over, "ETA: -") || !strings.Contains(over, "ETA: 0:00") {
 		t.Fatalf("over-complete task = %q", over)
 	}
 }

@@ -4,10 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -23,6 +21,9 @@ func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) {
 	m.addChatMessage(session, msg.text)
+	if m.inBackground() {
+		m.unreadWhileBlurred++
+	}
 	if session != m.activeSession() {
 		session.hasUnreadActivity = true
 		return
@@ -30,10 +31,16 @@ func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) {
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundChatMsg)
 	}
-	if m.prefs.EnableBell {
+	// Ring for attention only when the window is in the background, or when
+	// the terminal doesn't report focus at all.
+	if m.prefs.EnableBell && (!m.focusReported || m.blurred) {
 		m.ringBell()
 	}
 }
+
+// chatSpeakerPattern matches the speaker prefix of a chat line, such as
+// "  alice:  ".
+var chatSpeakerPattern = regexp.MustCompile(`^[^:]*:`)
 
 func (m *Model) addChatMessage(session *ServerSession, text string) {
 	var formattedMsg string
@@ -43,19 +50,26 @@ func (m *Model) addChatMessage(session *ServerSession, text string) {
 		// System messages are already styled, use as-is
 		formattedMsg = text
 	} else {
-		// Use regex to extract username (everything up to and including first colon)
-		re := regexp.MustCompile(`^[^:]*:`)
-		match := re.FindString(text)
-
-		// Apply bold styling to username
+		// Color the speaker so each person keeps the same color.
+		match := chatSpeakerPattern.FindString(text)
 		message := strings.TrimPrefix(text, match)
-		formattedMsg = style.UsernameStyle.Render(match) + message
+		speaker := strings.TrimSuffix(strings.TrimSpace(match), ":")
+		formattedMsg = style.UsernameStyle.Foreground(style.NickColor(speaker)).Render(match) + message
 	}
 
 	// Add to server screen if it exists
 	if session.serverScreen != nil {
 		session.serverScreen.AddChatMessage(formattedMsg)
 	}
+}
+
+// addSystemMessage adds a muted, single-line notice such as a join or leave
+// to a session's chat.
+func (m *Model) addSystemMessage(session *ServerSession, icon, text string) {
+	if session.serverScreen == nil {
+		return
+	}
+	session.serverScreen.AddChatMessage(style.SystemMessageStyle.Render(icon + " " + text))
 }
 
 // handleSessionMsg applies transaction results to their originating session on
@@ -117,7 +131,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		for _, user := range session.userList {
 			if user.ID == newUser.ID {
 				if user.Name != newUser.Name {
-					m.addChatMessage(session, fmt.Sprintf(" <<< %s is now known as %s >>>", user.Name, newUser.Name))
+					m.addSystemMessage(session, "✎", fmt.Sprintf("%s is now known as %s", user.Name, newUser.Name))
 				}
 				user = newUser
 				updated = true
@@ -131,9 +145,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 			} else if session != m.activeSession() {
 				session.hasUnreadActivity = true
 			}
-			joinStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
-			m.addChatMessage(session, joinStyle.Render(fmt.Sprintf(" <<<   %s has joined   >>>", newUser.Name)))
-			m.addChatMessage(session, joinStyle.Render(fmt.Sprintf(" <<<   %s    >>>", time.Now().Format("1/2/06 3:04:05 PM"))))
+			m.addSystemMessage(session, "→", newUser.Name+" joined")
 		}
 		session.userList = newUserList
 		if session.serverScreen != nil {
@@ -156,9 +168,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 			} else if session != m.activeSession() {
 				session.hasUnreadActivity = true
 			}
-			leaveStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
-			m.addChatMessage(session, leaveStyle.Render(fmt.Sprintf(" <<<   %s has left   >>>", leavingUsername)))
-			m.addChatMessage(session, leaveStyle.Render(fmt.Sprintf(" <<<   %s    >>>", time.Now().Format("1/2/06 3:04:05 PM"))))
+			m.addSystemMessage(session, "←", leavingUsername+" left")
 		}
 		session.userList = newUserList
 		if session.serverScreen != nil {
@@ -179,6 +189,26 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		if sessionUpdate.err != nil && session.serverScreen != nil {
 			session.serverScreen.restoreFailedChat(sessionUpdate.text, sessionUpdate.err.Error())
 		}
+
+	case bannerReplyMsg:
+		return m, m.reduceBannerReply(session, sessionUpdate)
+
+	case bannerLoadedMsg:
+		if session.serverScreen == nil {
+			return m, nil
+		}
+		cmd := session.serverScreen.SetBanner(session.ID, sessionUpdate.banner)
+		if !m.imageCellsKnown {
+			// Size the banner to the terminal's real cell shape.
+			cmd = tea.Batch(cmd, tea.RequestImageSupport)
+		}
+		return m, cmd
+
+	case bannerFrameMsg:
+		if session.serverScreen == nil {
+			return m, nil
+		}
+		return m, session.serverScreen.AdvanceBanner(session.ID, sessionUpdate.seq)
 
 	case downloadReplyMsg:
 		return m.handleDownloadReplyForSession(session, sessionUpdate)
@@ -265,13 +295,13 @@ func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.CurrentScreen() == ScreenLoading {
 		m.PopScreen()
 	}
-	return m, m.showOrDeferGlobalModal(ModalTypeError, "⚠️  Error", errorMessage.text, []string{"Close"})
+	return m, m.showOrDeferGlobalModal(ModalTypeError, "✖ Error", errorMessage.text, []string{"Close"})
 }
 
 func (m *Model) reduceSessionError(session *ServerSession, errorMessage errorMsg) tea.Cmd {
 	m.logger.Error("Received session error message", "sessionID", session.ID, "text", errorMessage.text)
 	if session != m.activeSession() {
-		return m.showOrDeferSessionModal(session, ModalTypeError, "⚠️  Error", errorMessage.text, []string{"Close"})
+		return m.showOrDeferSessionModal(session, ModalTypeError, "✖ Error", errorMessage.text, []string{"Close"})
 	}
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundError)
@@ -283,7 +313,7 @@ func (m *Model) reduceSessionError(session *ServerSession, errorMessage errorMsg
 	if m.CurrentScreen() == ScreenLoading {
 		m.PopScreen()
 	}
-	return m.showOrDeferSessionModal(session, ModalTypeError, "⚠️  Error", errorMessage.text, []string{"Close"})
+	return m.showOrDeferSessionModal(session, ModalTypeError, "✖ Error", errorMessage.text, []string{"Close"})
 }
 
 func (m *Model) handleServerMsgMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -452,10 +482,7 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	// Add initial join message to chat viewport
-	joinStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.TextMuted)
-	timestamp := time.Now().Format("1/2/06 3:04:05 PM")
-	session.serverScreen.AddChatMessage(joinStyle.Render(fmt.Sprintf(" <<<   %s has joined   >>>", m.prefs.Username)))
-	session.serverScreen.AddChatMessage(joinStyle.Render(fmt.Sprintf(" <<<   %s    >>>", timestamp)))
+	m.addSystemMessage(session, "→", fmt.Sprintf("you joined as %s · %s", m.prefs.Username, m.now.Format("Mon Jan 2 2006")))
 
-	return m, nil
+	return m, session.serverScreen.StartUptime()
 }

@@ -1,0 +1,147 @@
+package style
+
+import (
+	"image/color"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestGradientKeepsTextAndGraphemes(t *testing.T) {
+	if got := Gradient(lipgloss.NewStyle(), "", color.Black, color.White); got != "" {
+		t.Fatalf("empty gradient = %q", got)
+	}
+	for _, text := range []string{"A", "Hotline", "A界👍🏽"} {
+		got := Gradient(lipgloss.NewStyle(), text, color.Black, color.White)
+		if ansi.Strip(got) != text {
+			t.Fatalf("Gradient(%q) text = %q", text, ansi.Strip(got))
+		}
+	}
+	if got := ansi.Strip(GradientTitle("Files")); got != "Files" {
+		t.Fatalf("GradientTitle text = %q", got)
+	}
+}
+
+func TestHotlineBannerPreservesLayoutAndSweepsGlint(t *testing.T) {
+	art := " /\\ \n/__\\\n▒▒▒▒"
+	glinted := 0
+	for phase := range 200 {
+		got := HotlineBanner(art, phase)
+		if ansi.Strip(got) != art {
+			t.Fatalf("phase %d changed the art: %q", phase, ansi.Strip(got))
+		}
+		if got != HotlineBanner(art, 0) {
+			glinted++
+		}
+	}
+	// The glint passes, then rests off the art for a while.
+	if glinted == 0 || glinted == 199 {
+		t.Fatalf("%d of 199 frames differ from the resting frame", glinted)
+	}
+}
+
+func TestCometBorderRunsAroundTheBox(t *testing.T) {
+	same := func(a, b color.Color) bool {
+		ar, ag, ab, _ := a.RGBA()
+		br, bg, bb, _ := b.RGBA()
+		return ar>>8 == br>>8 && ag>>8 == bg>>8 && ab>>8 == bb>>8
+	}
+	for _, size := range [][2]int{{20, 5}, {70, 25}} {
+		colors := CometBorder(size[0], size[1], 0)
+		n := len(colors)
+		if n != (size[0]+size[1]+2)*2 {
+			t.Fatalf("got %d colors, want one per border cell", n)
+		}
+		// The cell just ahead of each head is at rest.
+		head, resting := colors[0], colors[1]
+		if same(head, resting) || !same(colors[n/2], head) || !same(colors[n/2+1], resting) {
+			t.Fatal("comet heads are not half a lap apart, trailing backwards")
+		}
+		// A quarter of the way through the lap, the heads have gone a
+		// quarter of the way round, whatever the box's size.
+		moved := CometBorder(size[0], size[1], cometLap/4)
+		at := (cometLap / 4) * n / cometLap
+		if !same(moved[at], head) || same(moved[0], head) {
+			t.Fatalf("%v box: heads not a quarter lap on", size)
+		}
+		if lap := CometBorder(size[0], size[1], cometLap); !same(lap[0], head) {
+			t.Fatal("comets are not back at the start after a lap")
+		}
+	}
+}
+
+func TestNickColorIsStable(t *testing.T) {
+	if NickColor("alice") != NickColor(" alice ") {
+		t.Fatal("nick color depends on surrounding whitespace")
+	}
+	seen := map[color.Color]bool{}
+	for _, name := range []string{"alice", "bob", "carol", "dave", "erin", "frank"} {
+		seen[NickColor(name)] = true
+	}
+	if len(seen) < 2 {
+		t.Fatal("nick colors are not spread across the palette")
+	}
+}
+
+func TestBackdropAndDialogRendering(t *testing.T) {
+	styled := lipgloss.NewStyle().Bold(true).Render("hello") + "\nworld"
+	backdrop := Backdrop(styled, 8)
+	if got := ansi.Strip(backdrop); got != "hello   \nworld   " {
+		t.Fatalf("Backdrop text = %q, want each line filled to the width", got)
+	}
+	if !strings.Contains(backdrop, "48;2;") {
+		t.Fatal("Backdrop has no background color")
+	}
+	dialog := ansi.Strip(RenderDialog("Title", "Body"))
+	if !strings.Contains(dialog, "Title") || !strings.Contains(dialog, "Body") || !strings.Contains(dialog, "╭") {
+		t.Fatalf("RenderDialog = %q", dialog)
+	}
+	view := ansi.Strip(RenderSubscreen(40, 10, "Title", "Body"))
+	if !strings.Contains(view, "Title") || !strings.Contains(view, "Body") {
+		t.Fatalf("RenderSubscreen omitted content: %q", view)
+	}
+	if NewHelp().Width() != 0 {
+		t.Fatal("new help has a width")
+	}
+}
+
+// greensIn returns the green channel of every true-color foreground in s.
+func greensIn(s string) []int {
+	var greens []int
+	for _, m := range regexp.MustCompile(`38;2;(\d+);(\d+);(\d+)`).FindAllStringSubmatch(s, -1) {
+		g, _ := strconv.Atoi(m[2])
+		greens = append(greens, g)
+	}
+	return greens
+}
+
+// x/ansi writes a 16-bit channel below 256 as if it were 8-bit, so a blend
+// with a nearly-zero channel showed stray bright values: fading from deep
+// red toward a red with a little green turned the first cells olive. Gradient
+// borders and blends round to 8 bits first, so no green above the stops'
+// can appear.
+func TestGradientsHaveNoStrayChannels(t *testing.T) {
+	deep, red := lipgloss.Color("#C4001A"), lipgloss.Color("#E8202A") // green 0 and 32
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder())
+	for _, size := range []int{5, 40, 120} {
+		content := strings.Repeat(strings.Repeat("x", size)+"\n", size/3+1)
+		greens := greensIn(RenderGradientBorder(box, content, deep, red, deep))
+		if len(greens) == 0 {
+			t.Fatal("no gradient colors rendered")
+		}
+		for _, g := range greens {
+			if g > 32 {
+				t.Fatalf("size %d: gradient between greens 0 and 32 emitted green %d", size, g)
+			}
+		}
+	}
+	for _, c := range Blend(300, deep, red) {
+		if _, g, _, _ := c.RGBA(); g>>8 > 32 {
+			t.Fatalf("Blend produced a stray green channel: %v", c)
+		}
+	}
+}

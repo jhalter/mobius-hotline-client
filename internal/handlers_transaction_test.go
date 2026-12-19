@@ -380,9 +380,10 @@ func TestLoginAndAgreementCallbacksEmitScopedStateAndRefreshUsers(t *testing.T) 
 		name    string
 		handler func(*Model, context.Context, *hotline.Client, *hotline.Transaction) ([]hotline.Transaction, error)
 		wantMsg tea.Msg
+		wantTx  []hotline.TranType
 	}{
-		{name: "login", handler: (*Model).HandleClientTranLogin, wantMsg: serverConnectedMsg{sessionID: "session-1"}},
-		{name: "agreed", handler: (*Model).HandleTranAgreed, wantMsg: SessionMsg{SessionID: "session-1", Msg: agreedMsg{}}},
+		{name: "login", handler: (*Model).HandleClientTranLogin, wantMsg: serverConnectedMsg{sessionID: "session-1"}, wantTx: []hotline.TranType{hotline.TranGetUserNameList, hotline.TranDownloadBanner}},
+		{name: "agreed", handler: (*Model).HandleTranAgreed, wantMsg: SessionMsg{SessionID: "session-1", Msg: agreedMsg{}}, wantTx: []hotline.TranType{hotline.TranGetUserNameList}},
 	}
 
 	for _, tt := range tests {
@@ -399,8 +400,8 @@ func TestLoginAndAgreementCallbacksEmitScopedStateAndRefreshUsers(t *testing.T) 
 			if len(messages) != 1 || reflect.TypeOf(messages[0]) != reflect.TypeOf(tt.wantMsg) {
 				t.Fatalf("messages = %#v, want %T", messages, tt.wantMsg)
 			}
-			if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{hotline.TranGetUserNameList}) {
-				t.Fatalf("transaction types = %v", got)
+			if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, tt.wantTx) {
+				t.Fatalf("transaction types = %v, want %v", got, tt.wantTx)
 			}
 		})
 	}

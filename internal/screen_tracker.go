@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -33,12 +34,12 @@ func NewTrackerScreen(servers []hotline.ServerRecord, m *Model) *TrackerScreen {
 		items[i] = trackerItem{server: srv}
 	}
 
-	h, v := style.AppStyle.GetFrameSize()
-
-	l := list.New(items, newTrackerDelegate(), h, m.height-v)
+	l := list.New(items, newTrackerDelegate(), max(m.width-8, 1), max(m.height-8, 1))
 	l.SetFilteringEnabled(true)
 	l.SetShowTitle(false)
-	l.SetShowStatusBar(true)
+	// The column header replaces the status bar, which would otherwise sit
+	// between the header and the rows.
+	l.SetShowStatusBar(false)
 	l.SetShowHelp(true)
 	l.DisableQuitKeybindings()
 
@@ -58,9 +59,7 @@ func (s *TrackerScreen) Init() tea.Cmd {
 func (s *TrackerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width = msg.Width
-		s.height = msg.Height
-		s.list.SetSize(msg.Width, msg.Height)
+		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 	case tea.KeyPressMsg:
 		// Handle custom keys when NOT actively filtering
@@ -88,16 +87,20 @@ func (s *TrackerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *TrackerScreen) View() tea.View {
-	s.list.SetSize(s.width, s.height-6)
-
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Tracker Servers", s.list.View()))
+	content := lipgloss.JoinVertical(lipgloss.Left,
+		newTrackerDelegate().Header(s.list.Width()),
+		s.list.View(),
+	)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Tracker Servers", content))
 }
 
 // SetSize updates the screen dimensions
+// The list sits inside the subscreen's border and padding, below the
+// column header.
 func (s *TrackerScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(width, height)
+	s.list.SetSize(max(width-8, 1), max(height-8, 1))
 }
 
 // trackerItem represents a server in the tracker list
@@ -105,10 +108,10 @@ type trackerItem struct {
 	server hotline.ServerRecord
 }
 
-func (i trackerItem) FilterValue() string { return string(i.server.Name) }
+func (i trackerItem) FilterValue() string { return hotlineText(i.server.Name) }
 
 func (i trackerItem) Title() string {
-	name := string(i.server.Name)
+	name := hotlineText(i.server.Name)
 	if i.server.TLSPort != [2]byte{0, 0} {
 		name = "🔒 " + name
 	}
@@ -122,38 +125,32 @@ func (i trackerItem) Title() string {
 	return name
 }
 
-func (i trackerItem) Description() string { return string(i.server.Description) }
+func (i trackerItem) Description() string { return hotlineText(i.server.Description) }
 
-// newTrackerDelegate creates a custom delegate for tracker list items
-func newTrackerDelegate() list.DefaultDelegate {
-	d := list.NewDefaultDelegate()
-	d.Styles = style.ListItemStyles
-
-	d.ShortHelpFunc = func() []key.Binding {
-		return []key.Binding{
-			key.NewBinding(
-				key.WithKeys("enter"),
-				key.WithHelp("enter", "choose"),
-			),
-		}
+// Cells renders the server as a table row: name, users, description.
+func (i trackerItem) Cells() []string {
+	name := hotlineText(i.server.Name)
+	if i.server.TLSPort != [2]byte{0, 0} {
+		name = "🔒 " + name
 	}
-
-	d.FullHelpFunc = func() [][]key.Binding {
-		return [][]key.Binding{
-			{
-				key.NewBinding(
-					key.WithKeys("enter"),
-					key.WithHelp("enter", "choose"),
-				),
-				key.NewBinding(
-					key.WithKeys("/"),
-					key.WithHelp("/", "filter"),
-				),
-			},
-		}
+	users := "–"
+	if numUsers := binary.BigEndian.Uint16(i.server.NumUsers[:]); numUsers > 0 {
+		users = lipgloss.NewStyle().Foreground(style.CurrentTheme.Success).Render("●") + fmt.Sprintf(" %d", numUsers)
 	}
+	return []string{name, users, hotlineText(i.server.Description)}
+}
 
-	return d
+// newTrackerDelegate creates a column delegate for tracker list items
+func newTrackerDelegate() columnDelegate {
+	return newColumnDelegate(
+		[]listColumn{
+			{Title: "Server", Width: 30},
+			{Title: "Users", Width: 6, Align: lipgloss.Right},
+			{Title: "Description"},
+		},
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose")),
+		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
+	)
 }
 
 const (

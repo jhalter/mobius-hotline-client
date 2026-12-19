@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"github.com/charmbracelet/x/ansi"
 	"reflect"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestNewsArticlePostScreenConstructorKeysSizingAndView(t *testing.T) {
 	if screen.width != m.width || screen.height != m.height {
 		t.Fatalf("initial size = %dx%d, want %dx%d", screen.width, screen.height, m.width, m.height)
 	}
-	if content := screen.View().Content; !strings.Contains(content, "New Article") {
+	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "New Article") {
 		t.Fatalf("new article view omitted title: %q", content)
 	}
 
@@ -40,7 +41,7 @@ func TestNewsArticlePostScreenConstructorKeysSizingAndView(t *testing.T) {
 	}
 
 	reply, _ := NewNewsArticlePostScreen([]string{"General"}, 7, "Re: Status", m)
-	if content := reply.View().Content; !strings.Contains(content, "Reply to Article") || !strings.Contains(content, "Re: Status") {
+	if content := ansi.Strip(reply.View().Content); !strings.Contains(content, "Reply to Article") || !strings.Contains(content, "Re: Status") {
 		t.Fatalf("reply view omitted title or prefill: %q", content)
 	}
 }
@@ -160,10 +161,10 @@ func TestNewsArticleViewScreenReplyPermissionNavigationAndView(t *testing.T) {
 	m.registerSessionNewsActionHandlers()
 	path := []string{"General"}
 	screen := NewNewsArticleViewScreen(99, "Project Update", "Alice", [8]byte{}, strings.Repeat("body ", 80), path, m)
-	if screen.Init() != nil || len(screen.keys.ShortHelp()) != 6 || len(screen.keys.FullHelp()) != 1 {
+	if screen.Init() != nil || len(screen.keys.ShortHelp()) != 3 || len(screen.keys.FullHelp()) != 2 {
 		t.Fatal("article view initialization or help is incomplete")
 	}
-	if content := screen.View().Content; !strings.Contains(content, "News Article") || !strings.Contains(content, "Project Update") || !strings.Contains(content, "Alice") {
+	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "News Article") || !strings.Contains(content, "Project Update") || !strings.Contains(content, "Alice") {
 		t.Fatalf("article view omitted content: %q", content)
 	}
 
@@ -239,7 +240,7 @@ func TestNewsBundleFormScreenCompletesCancelsAndSizes(t *testing.T) {
 	if created.Name != "Engineering" || !reflect.DeepEqual(created.Path, []string{"Top"}) {
 		t.Fatalf("bundle message = %#v", created)
 	}
-	if content := screen.View().Content; !strings.Contains(content, "New News Bundle") {
+	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "New News Bundle") {
 		t.Fatalf("bundle view omitted title: %q", content)
 	}
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 115, Height: 49})
@@ -284,7 +285,7 @@ func TestNewsCategoryFormScreenCompletesCancelsAndSizes(t *testing.T) {
 	if created.Name != "Announcements" || !reflect.DeepEqual(created.Path, []string{"Top"}) {
 		t.Fatalf("category message = %#v", created)
 	}
-	if content := screen.View().Content; !strings.Contains(content, "New News Category") {
+	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "New News Category") {
 		t.Fatalf("category view omitted title: %q", content)
 	}
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 114, Height: 48})
@@ -325,7 +326,7 @@ func TestLegacyNewsPostScreenCompletesCancelsAndSizes(t *testing.T) {
 	if posted.Content != "A messageboard post" {
 		t.Fatalf("legacy post = %#v", posted)
 	}
-	if content := screen.View().Content; !strings.Contains(content, "New Messageboard Post") {
+	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "New Messageboard Post") {
 		t.Fatalf("legacy view omitted title: %q", content)
 	}
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 113, Height: 47})
@@ -359,7 +360,7 @@ func TestComposeMessageScreenCompletesCancelsSizesAndViewsQuote(t *testing.T) {
 	if initCmd == nil || screen.Init() == nil {
 		t.Fatal("compose form did not return initialization commands")
 	}
-	if content := screen.View().Content; !strings.Contains(content, "Send Private Message to Alice") || !strings.Contains(content, "> Earlier message") {
+	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "Send Private Message to Alice") || !strings.Contains(content, "> Earlier message") {
 		t.Fatalf("compose view omitted target or quote: %q", content)
 	}
 	newsFormEnterText(t, screen.form, "Hello Alice")

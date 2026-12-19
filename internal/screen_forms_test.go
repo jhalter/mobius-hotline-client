@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
 
@@ -38,7 +39,7 @@ func TestAccountEditScreenConstructorsAndPermissions(t *testing.T) {
 		if !screen.keys.Enter.Enabled() || screen.keys.Delete.Enabled() {
 			t.Fatalf("new-account keys = enter %v, delete %v", screen.keys.Enter.Enabled(), screen.keys.Delete.Enabled())
 		}
-		if got := screen.View().Content; !strings.Contains(got, "New Account") {
+		if got := ansi.Strip(screen.View().Content); !strings.Contains(got, "New Account") {
 			t.Fatalf("new account view omitted title: %q", got)
 		}
 	})
@@ -64,7 +65,7 @@ func TestAccountEditScreenConstructorsAndPermissions(t *testing.T) {
 				t.Fatalf("selected permissions %v omitted %d", screen.selectedPerms, want)
 			}
 		}
-		if got := screen.View().Content; !strings.Contains(got, "Edit Account: alice") {
+		if got := ansi.Strip(screen.View().Content); !strings.Contains(got, "Edit Account: alice") {
 			t.Fatalf("edit account view omitted title: %q", got)
 		}
 	})
@@ -150,7 +151,7 @@ func TestAccountScreenHelpAndFormBuilders(t *testing.T) {
 		t.Fatalf("account edit help shape = %d short, %#v full", len(editKeys.ShortHelp()), editKeys.FullHelp())
 	}
 	listKeys := accountsScreenKeyMap{}
-	if len(listKeys.ShortHelp()) != 3 || len(listKeys.FullHelp()) != 1 || len(listKeys.FullHelp()[0]) != 3 {
+	if len(listKeys.ShortHelp()) != 4 || len(listKeys.FullHelp()) != 2 || len(listKeys.FullHelp()[1]) != 4 {
 		t.Fatalf("accounts help shape = %d short, %#v full", len(listKeys.ShortHelp()), listKeys.FullHelp())
 	}
 
@@ -182,7 +183,7 @@ func TestAccountsScreenSortingRefreshAndActions(t *testing.T) {
 	if screen.allAccounts[0].login != "a-login" || screen.list.Items()[0].(accountItem).login != "a-login" {
 		t.Fatalf("initial accounts were not sorted: %#v", screen.allAccounts)
 	}
-	if got := screen.View().Content; !strings.Contains(got, "Accounts") || !strings.Contains(got, "a-login") {
+	if got := ansi.Strip(screen.View().Content); !strings.Contains(got, "Accounts") || !strings.Contains(got, "a-login") {
 		t.Fatalf("accounts view omitted content: %q", got)
 	}
 
@@ -344,7 +345,7 @@ func TestJoinServerConstructorsAndViews(t *testing.T) {
 			if screen.mode != tc.mode || screen.backPage != tc.back || screen.editingBookmarkIndex != tc.index {
 				t.Fatalf("join state = mode %d, back %d, index %d", screen.mode, screen.backPage, screen.editingBookmarkIndex)
 			}
-			if !strings.Contains(screen.View().Content, tc.title) {
+			if !strings.Contains(ansi.Strip(screen.View().Content), tc.title) {
 				t.Fatalf("view omitted title %q", tc.title)
 			}
 			if screen.Init() == nil {
@@ -465,7 +466,7 @@ func TestSettingsScreenConstructionSubmissionAndUpdates(t *testing.T) {
 	if screen.username != "Alice" || screen.iconID != "777" || screen.tracker != "tracker.example:5498" || screen.downloadDir != "/tmp/downloads" || !screen.enableBell || !screen.enableSounds {
 		t.Fatalf("settings fields = %#v", screen)
 	}
-	if got := screen.View().Content; !strings.Contains(got, "Settings") || !strings.Contains(got, "Alice") {
+	if got := ansi.Strip(screen.View().Content); !strings.Contains(got, "Settings") || !strings.Contains(got, "Alice") {
 		t.Fatalf("settings view omitted content: %q", got)
 	}
 	if screen.Init() == nil {
@@ -517,8 +518,8 @@ func TestSettingsScreenHelpAndFormBuilder(t *testing.T) {
 		t.Fatalf("settings key help = %#v, %#v, %#v", keys.Tab.Help(), keys.Enter.Help(), keys.Escape.Help())
 	}
 	username, iconID, tracker, downloadDir := "name", "414", "tracker", "/tmp"
-	bell, sounds := true, false
-	form := buildSettingsForm(&username, &iconID, &tracker, &downloadDir, &bell, &sounds)
+	bell, sounds, mouse := true, false, true
+	form := buildSettingsForm(&username, &iconID, &tracker, &downloadDir, &bell, &sounds, &mouse)
 	if form == nil || form.Init() == nil || form.View() == "" {
 		t.Fatal("settings form was not fully initialized")
 	}

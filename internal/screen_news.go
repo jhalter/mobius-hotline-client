@@ -7,7 +7,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
+	ltree "charm.land/lipgloss/v2/tree"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -73,33 +73,65 @@ type newsArticleItem struct {
 	depth       int    // Nesting level
 	isExpanded  bool   // Are children shown?
 	hasChildren bool   // Has replies?
+	branch      string // Thread connector drawn before the title
+	trunk       string // Thread continuation drawn before the description
 }
 
 func (i newsArticleItem) FilterValue() string { return i.title }
 func (i newsArticleItem) Title() string {
-	indent := strings.Repeat("  ", i.depth)
-
 	var indicator string
-	if i.hasChildren {
-		if i.isExpanded {
-			indicator = "∨ "
-		} else {
-			indicator = "› "
-		}
-	} else {
+	switch {
+	case i.hasChildren && i.isExpanded:
+		indicator = "▾ "
+	case i.hasChildren:
+		indicator = "▸ "
+	default:
 		indicator = "  "
 	}
 
-	return indent + indicator + i.title
+	return i.branch + indicator + i.title
 }
+
+// threadTrunk draws the vertical thread lines that continue past an
+// article, for the line below its title.
+func threadTrunk(ancestorsLast []bool) string {
+	var b strings.Builder
+	for _, last := range ancestorsLast {
+		idx := 0
+		if last {
+			idx = 1
+		}
+		b.WriteString(ltree.DefaultIndenter(ltree.NewStringData("", ""), idx))
+	}
+	b.WriteString(" ")
+	return b.String()
+}
+
+// threadBranch draws the tree connector for an article using lipgloss/tree's
+// rounded enumerator and indenter. ancestorsLast records, for each ancestor
+// below the root, whether it was the last of its siblings.
+func threadBranch(ancestorsLast []bool, siblings, index int) string {
+	if len(ancestorsLast) == 0 && siblings == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, last := range ancestorsLast {
+		idx := 0
+		if last {
+			idx = 1
+		}
+		b.WriteString(ltree.DefaultIndenter(ltree.NewStringData("", ""), idx))
+	}
+	b.WriteString(ltree.RoundedEnumerator(ltree.NewStringData(make([]string, siblings)...), index))
+	b.WriteString(" ")
+	return b.String()
+}
+
 func (i newsArticleItem) Description() string {
 	// Convert and format timestamp
-	timestamp := hotline.Time(i.date).Format("(Jan 2, 2006 at 3:04 PM)")
+	timestamp := hotline.Time(i.date).Format("Jan 2, 2006 · 3:04 PM")
 
-	// Use lipgloss for faint styling
-	timestampStyle := lipgloss.NewStyle().Faint(true)
-
-	return i.poster + "   " + timestampStyle.Render(timestamp)
+	return i.trunk + "  " + i.poster + "   " + timestamp
 }
 
 // NewsScreen is a self-contained BubbleTea model for browsing threaded news
@@ -446,15 +478,25 @@ func (s *NewsScreen) filterVisibleArticles(articles []newsArticleItem) []newsArt
 		}
 	}
 
-	// Recursively add article and its visible children
-	var addArticleAndChildren func(art newsArticleItem)
-	addArticleAndChildren = func(art newsArticleItem) {
+	// Recursively add article and its visible children, drawing thread
+	// connectors for replies.
+	var addArticleAndChildren func(art newsArticleItem, ancestorsLast []bool, siblings, index int)
+	addArticleAndChildren = func(art newsArticleItem, ancestorsLast []bool, siblings, index int) {
+		if art.parentID != 0 {
+			art.branch = threadBranch(ancestorsLast, siblings, index)
+			art.trunk = threadTrunk(append(append([]bool{}, ancestorsLast...), index == siblings-1))
+		}
 		visible = append(visible, art)
 
 		// If this article is expanded, add its children
 		if s.expandedArticles[art.id] {
-			for _, child := range childrenMap[art.id] {
-				addArticleAndChildren(child)
+			children := childrenMap[art.id]
+			var childAncestors []bool
+			if art.parentID != 0 {
+				childAncestors = append(append([]bool{}, ancestorsLast...), index == siblings-1)
+			}
+			for i, child := range children {
+				addArticleAndChildren(child, childAncestors, len(children), i)
 			}
 		}
 	}
@@ -462,7 +504,7 @@ func (s *NewsScreen) filterVisibleArticles(articles []newsArticleItem) []newsArt
 	// Start with root articles (in original order)
 	for _, art := range articles {
 		if art.parentID == 0 {
-			addArticleAndChildren(art)
+			addArticleAndChildren(art, nil, 0, 0)
 		}
 	}
 

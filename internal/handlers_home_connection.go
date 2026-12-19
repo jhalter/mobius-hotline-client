@@ -33,7 +33,7 @@ func (m *Model) handleTrackerServerSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd)
 	// Create join server screen with tracker server details
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(
-		string(srv.Name),
+		hotlineText(srv.Name),
 		serverAddr,
 		hotline.GuestAccount,
 		"",
@@ -61,6 +61,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	updatedPreferences.DownloadDir = settingsMsg.DownloadDir
 	updatedPreferences.EnableBell = settingsMsg.EnableBell
 	updatedPreferences.EnableSounds = settingsMsg.EnableSounds
+	updatedPreferences.DisableMouse = settingsMsg.DisableMouse
 
 	if err := m.persistPreferences(updatedPreferences); err != nil {
 		m.logger.Error("Failed to save preferences", "err", err)
@@ -77,7 +78,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	m.PopScreen()
-	return m, nil
+	return m, m.pushToast(toastSuccess, "Settings saved")
 }
 
 func (m *Model) handleSettingsCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

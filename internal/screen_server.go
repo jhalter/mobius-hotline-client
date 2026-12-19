@@ -3,17 +3,20 @@ package internal
 import (
 	"encoding/binary"
 	"fmt"
+	"image"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/stopwatch"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
-	"github.com/muesli/reflow/wordwrap"
 )
 
 // Messages sent from ServerScreen to parent
@@ -46,11 +49,20 @@ type ServerComposeMessageMsg struct {
 // ServerOpenTasksMsg signals user wants to open tasks screen
 type ServerOpenTasksMsg struct{}
 
+// Server screen layout.
+const (
+	userPaneWidth   = 25 // user list content width
+	sideColumnWidth = 30 // columns taken by everything right of the chat viewport
+	chatGutterWidth = 6  // "15:04 " timestamp gutter
+	chatChromeLines = 9  // rows used by borders, input, help and status bar
+)
+
 // serverScreenKeyMap defines key bindings for the server UI help display
 type serverScreenKeyMap struct {
 	News         key.Binding
 	MessageBoard key.Binding
 	Files        key.Binding
+	Tasks        key.Binding
 	Logs         key.Binding
 	Accounts     key.Binding
 	Disconnect   key.Binding
@@ -58,6 +70,15 @@ type serverScreenKeyMap struct {
 	Send         key.Binding
 	FocusUsers   key.Binding
 	FocusChat    key.Binding
+	Scroll       key.Binding
+	Page         key.Binding
+	TopBottom    key.Binding
+	Message      key.Binding
+	Help         key.Binding
+	CloseHelp    key.Binding
+	SwitchTab    key.Binding
+	QuickMenu    key.Binding
+	Quit         key.Binding
 }
 
 func (k serverScreenKeyMap) ShortHelp() []key.Binding {
@@ -77,11 +98,28 @@ func (k serverScreenKeyMap) ShortHelp() []key.Binding {
 	}
 	// Disconnect and JumpToLatest share esc; only one is enabled at a time.
 	bindings = append(bindings, k.Disconnect, k.JumpToLatest)
+	if k.Help.Enabled() {
+		bindings = append(bindings, k.Help)
+	}
 	return bindings
 }
 
 func (k serverScreenKeyMap) FullHelp() [][]key.Binding {
-	return [][]key.Binding{k.ShortHelp()}
+	focus := k.FocusUsers
+	if k.FocusChat.Enabled() {
+		focus = k.FocusChat
+	}
+	return [][]key.Binding{
+		{k.Send, focus, k.Message, k.Scroll, k.Page, k.TopBottom},
+		{k.MessageBoard, k.News, k.Files, k.Tasks, k.Accounts, k.Logs},
+		{k.SwitchTab, k.QuickMenu, k.Disconnect, k.JumpToLatest, k.CloseHelp, k.Quit},
+	}
+}
+
+// chatEntry is one chat line with the time it arrived.
+type chatEntry struct {
+	at   time.Time
+	text string
 }
 
 // ServerScreen represents the main server UI after connecting
@@ -92,6 +130,7 @@ type ServerScreen struct {
 	userViewport viewport.Model
 	help         help.Model
 	keys         serverScreenKeyMap
+	uptime       stopwatch.Model
 
 	// Screen dimensions
 	width, height int
@@ -100,21 +139,35 @@ type ServerScreen struct {
 	model *Model
 
 	// Screen-specific state
-	chatMessages    []string // Store original formatted messages for re-wrapping
-	chatContent     string   // Rendered chat content
-	chatError       string   // Last local outbound chat failure
-	chatUnread      int      // Messages received while scrolled back
-	focusOnUserList bool     // true = user list focused, false = chat input focused
-	selectedUserIdx int      // index of selected user in userList
-	serverName      string   // Connected server name
+	chatMessages    []string    // Store original formatted messages for re-wrapping
+	chatTimes       []time.Time // Arrival time of each entry in chatMessages
+	chatContent     string      // Rendered chat content
+	chatGutter      []string    // Timestamp gutter for each rendered chat line
+	chatError       string      // Last local outbound chat failure
+	chatUnread      int         // Messages received while scrolled back
+	focusOnUserList bool        // true = user list focused, false = chat input focused
+	selectedUserIdx int         // index of selected user in userList
+	serverName      string      // Connected server name
 	userList        []hotline.User
+	banner          serverBanner // Server banner shown at the top of the chat, if any
+	bannerFrame     int          // Banner frame on screen
+	bannerSeq       int          // Identifies the banner the frame ticks belong to
+	bannerRows      int          // Rows the banner takes
+	bannerFit       tea.Fit      // How the banner fills its rows
 }
 
 // NewServerScreen creates a new server screen
 func NewServerScreen(m *Model) *ServerScreen {
 	chatInput := textinput.New()
-	chatInput.Placeholder = "Type a message..."
+	chatInput.Placeholder = "Say something nice…"
+	chatInput.Prompt = "❯ "
 	chatInput.SetWidth(80)
+	inputStyles := chatInput.Styles()
+	inputStyles.Focused.Prompt = inputStyles.Focused.Prompt.Foreground(style.CurrentTheme.Accent)
+	inputStyles.Blurred.Prompt = inputStyles.Blurred.Prompt.Foreground(style.CurrentTheme.TextMuted)
+	inputStyles.Focused.Placeholder = inputStyles.Focused.Placeholder.Foreground(style.CurrentTheme.TextDim)
+	inputStyles.Blurred.Placeholder = inputStyles.Blurred.Placeholder.Foreground(style.CurrentTheme.TextDim)
+	chatInput.SetStyles(inputStyles)
 	chatInput.Focus()
 
 	keys := serverScreenKeyMap{
@@ -129,6 +182,10 @@ func NewServerScreen(m *Model) *ServerScreen {
 		Files: key.NewBinding(
 			key.WithKeys("ctrl+f"),
 			key.WithHelp("ctrl+f", "files"),
+		),
+		Tasks: key.NewBinding(
+			key.WithKeys("ctrl+t"),
+			key.WithHelp("ctrl+t", "transfers"),
 		),
 		Logs: key.NewBinding(
 			key.WithKeys("ctrl+l"),
@@ -160,23 +217,76 @@ func NewServerScreen(m *Model) *ServerScreen {
 			key.WithHelp("tab", "focus chat"),
 			key.WithDisabled(),
 		),
+		Scroll: key.NewBinding(
+			key.WithKeys("up", "down"),
+			key.WithHelp("↑/↓", "scroll / select"),
+		),
+		Page: key.NewBinding(
+			key.WithKeys("pgup", "pgdown"),
+			key.WithHelp("pgup/pgdn", "page"),
+		),
+		TopBottom: key.NewBinding(
+			key.WithKeys("home", "end"),
+			key.WithHelp("home/end", "oldest / newest"),
+		),
+		Message: key.NewBinding(
+			key.WithKeys("enter"),
+			key.WithHelp("enter", "message user (users)"),
+		),
+		Help: key.NewBinding(
+			key.WithKeys("?"),
+			key.WithHelp("?", "more"),
+			key.WithDisabled(),
+		),
+		CloseHelp: key.NewBinding(
+			key.WithKeys("?"),
+			key.WithHelp("?", "less (users)"),
+		),
+		SwitchTab: key.NewBinding(
+			key.WithKeys("f1", "ctrl+tab"),
+			key.WithHelp("F1-F10", "switch server"),
+		),
+		QuickMenu: key.NewBinding(
+			key.WithKeys("ctrl+k"),
+			key.WithHelp("ctrl+k", "connect"),
+		),
+		Quit: key.NewBinding(
+			key.WithKeys("ctrl+q"),
+			key.WithHelp("ctrl+q", "quit"),
+		),
 	}
 
-	return &ServerScreen{
-		chatViewport: viewport.New(viewport.WithWidth(m.width-30), viewport.WithHeight(m.height-9)),
+	s := &ServerScreen{
+		chatViewport: viewport.New(viewport.WithWidth(m.width-sideColumnWidth), viewport.WithHeight(m.height-chatChromeLines)),
 		chatInput:    chatInput,
-		userViewport: viewport.New(viewport.WithWidth(25), viewport.WithHeight(m.height-9)),
+		userViewport: viewport.New(viewport.WithWidth(userPaneWidth), viewport.WithHeight(m.height-chatChromeLines)),
 		help:         style.NewHelp(),
 		keys:         keys,
+		uptime:       stopwatch.New(),
 		width:        m.width,
 		height:       m.height,
 		model:        m,
 	}
+	s.chatViewport.LeftGutterFunc = s.chatGutterLine
+	s.refreshUserList()
+	return s
 }
 
 // Init returns initial commands
 func (s *ServerScreen) Init() tea.Cmd {
 	return nil
+}
+
+// StartUptime starts the connection timer shown in the status bar.
+func (s *ServerScreen) StartUptime() tea.Cmd {
+	return s.uptime.Start()
+}
+
+// UpdateStopwatch applies a stopwatch message to the connection timer.
+func (s *ServerScreen) UpdateStopwatch(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	s.uptime, cmd = s.uptime.Update(msg)
+	return cmd
 }
 
 // Update handles messages and returns updated screen + commands
@@ -188,6 +298,12 @@ func (s *ServerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
+
+	case tea.MouseWheelMsg:
+		return s.handleMouseWheel(msg)
+
+	case tea.MouseClickMsg:
+		return s.handleMouseClick(msg)
 	}
 
 	// Delegate to internal components
@@ -196,103 +312,317 @@ func (s *ServerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	return s, cmd
 }
 
+// chatPaneWidth is the rendered width of the chat pane including its border.
+func (s *ServerScreen) chatPaneWidth() int {
+	return s.chatViewport.Width() + 3 // border + left padding
+}
+
+// userListTop is the row of the first user inside the user pane.
+const userListTop = 2 // top border + header
+
+func (s *ServerScreen) handleMouseWheel(msg tea.MouseWheelMsg) (ScreenModel, tea.Cmd) {
+	if msg.X < s.chatPaneWidth() {
+		s.chatViewport, _ = s.chatViewport.Update(msg)
+		s.syncScrollback()
+		return s, nil
+	}
+	s.userViewport, _ = s.userViewport.Update(msg)
+	return s, nil
+}
+
+func (s *ServerScreen) handleMouseClick(msg tea.MouseClickMsg) (ScreenModel, tea.Cmd) {
+	if msg.Button != tea.MouseLeft {
+		return s, nil
+	}
+	if msg.X >= s.chatPaneWidth() {
+		row := msg.Y - userListTop + s.userViewport.YOffset()
+		if msg.Y < userListTop || row < 0 || row >= len(s.userList) || msg.Y >= userListTop+s.userViewport.Height() {
+			return s, nil
+		}
+		// A second click on the selected user opens a private message.
+		if s.focusOnUserList && row == s.selectedUserIdx {
+			targetID := s.userList[row].ID
+			return s, func() tea.Msg { return ServerComposeMessageMsg{TargetUserID: targetID} }
+		}
+		s.selectedUserIdx = row
+		s.setFocusOnUserList(true)
+		return s, nil
+	}
+	if s.focusOnUserList {
+		s.setFocusOnUserList(false)
+	}
+	return s, nil
+}
+
+// setFocusOnUserList moves keyboard focus between the chat input and the
+// user list.
+func (s *ServerScreen) setFocusOnUserList(focused bool) {
+	s.focusOnUserList = focused
+	if focused {
+		s.chatInput.Blur()
+	} else {
+		s.chatInput.Focus()
+		s.help.ShowAll = false
+	}
+	s.keys.FocusUsers.SetEnabled(!focused)
+	s.keys.FocusChat.SetEnabled(focused)
+	s.keys.Help.SetEnabled(focused && !s.help.ShowAll)
+	s.refreshUserList()
+	s.layout()
+}
+
+// userMarker returns the status glyph and name style for a user.
+func userMarker(u hotline.User) (string, lipgloss.Style) {
+	theme := style.CurrentTheme
+	var flags uint16
+	if len(u.Flags) >= 2 {
+		flags = binary.BigEndian.Uint16(u.Flags)
+	}
+	isAdmin := (flags & (1 << hotline.UserFlagAdmin)) != 0
+	isAway := (flags & (1 << hotline.UserFlagAway)) != 0
+
+	name := lipgloss.NewStyle().Foreground(style.NickColor(u.Name))
+	marker := lipgloss.NewStyle().Foreground(theme.Success).Render("●")
+	if isAdmin {
+		name = style.AdminUserStyle
+		marker = lipgloss.NewStyle().Foreground(theme.Admin).Render("★")
+	}
+	if isAway {
+		name = name.Faint(true)
+		marker = lipgloss.NewStyle().Foreground(theme.Warning).Render("◐")
+	}
+	return marker, name
+}
+
+// refreshUserList renders the user list into its viewport.
+func (s *ServerScreen) refreshUserList() {
+	rows := make([]string, 0, len(s.userList))
+	for i, u := range s.userList {
+		label := ansi.Truncate(u.Name, userPaneWidth-3, "…")
+		if s.focusOnUserList && i == s.selectedUserIdx {
+			marker, _ := userMarker(u)
+			marker = ansi.Strip(marker)
+			rows = append(rows, style.SelectedRowStyle.Width(userPaneWidth).Render(" "+marker+" "+label))
+			continue
+		}
+		marker, nameStyle := userMarker(u)
+		rows = append(rows, " "+marker+" "+nameStyle.Render(label))
+	}
+	s.userViewport.SetContent(strings.Join(rows, "\n"))
+	if s.focusOnUserList && s.selectedUserIdx < len(s.userList) {
+		s.userViewport.EnsureVisible(s.selectedUserIdx, 0, 0)
+	}
+}
+
+// paneStyle is the border style of the chat and user panes.
+func paneStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(style.CurrentTheme.BorderMuted)
+}
+
+// renderPane draws content in a pane, with the focus gradient on its
+// border when it has focus.
+func renderPane(s lipgloss.Style, focused bool, content string) string {
+	if focused {
+		return style.RenderGradientBorder(s, content, style.CurrentTheme.FocusGradient...)
+	}
+	return s.Render(content)
+}
+
 // View renders the screen
 func (s *ServerScreen) View() tea.View {
-	// Shortcuts
 	shortcuts := lipgloss.NewStyle().PaddingLeft(1).Render(s.help.View(s.keys))
 
-	// User list
-	var userListContent strings.Builder
-	for i, u := range s.userList {
-		flags := binary.BigEndian.Uint16(u.Flags)
-		userName := u.Name
-
-		// Highlight selected user when user list is focused
-		if s.focusOnUserList && i == s.selectedUserIdx {
-			userName = "> " + userName
-		} else {
-			userName = "  " + userName
-		}
-
-		// Check both admin and away flags
-		isAdmin := (flags & (1 << hotline.UserFlagAdmin)) != 0
-		isAway := (flags & (1 << hotline.UserFlagAway)) != 0
-
-		if isAdmin && isAway {
-			userListContent.WriteString(style.AwayAdminUserStyle.Render(userName))
-		} else if isAdmin {
-			userListContent.WriteString(style.AdminUserStyle.Render(userName))
-		} else if isAway {
-			userListContent.WriteString(style.AwayUserStyle.Render(userName))
-		} else {
-			userListContent.WriteString(userName)
-		}
-		userListContent.WriteString("\n")
+	// Chat area - gradient border when focused, muted while in scrollback
+	chatFocused := !s.focusOnUserList && !s.scrolledBack()
+	chatStyle := paneStyle().PaddingLeft(1)
+	if !s.focusOnUserList && s.scrolledBack() {
+		chatStyle = chatStyle.BorderForeground(style.CurrentTheme.BorderPrimary)
 	}
-	s.userViewport.SetContent(userListContent.String())
-
-	// Chat area - use double border when focused, grey border when scrolled up
-	chatBorder := lipgloss.RoundedBorder()
-	chatBorderColor := style.CurrentTheme.BorderPrimary
-
-	if !s.focusOnUserList {
-		chatBorder = lipgloss.DoubleBorder()
-
-		// Change to grey when in scrollback mode (not at bottom)
-		if !s.chatViewport.AtBottom() {
-			chatBorderColor = style.CurrentTheme.BorderMuted
-		}
+	chatContent := s.chatViewport.View()
+	var images []tea.Image
+	if s.bannerRows > 0 {
+		// The banner sits inside the chat box, above the messages. Rows of
+		// spaces leave room for it; Bubble Tea draws the picture over them.
+		blank := strings.Repeat(" ", s.chatViewport.Width())
+		rows := strings.Repeat(blank+"\n", s.bannerRows)
+		chatContent = rows + chatContent
+		images = append(images, tea.Image{
+			Image:  s.banner.frames[s.bannerFrame],
+			X:      1, // inside the border, covering the left padding
+			Y:      1,
+			Width:  s.chatViewport.Width() + 1,
+			Height: s.bannerRows,
+			Fit:    s.bannerFit,
+		})
 	}
-
-	chatView := lipgloss.NewStyle().
-		PaddingLeft(1).
-		Border(chatBorder).
-		BorderForeground(chatBorderColor).
-		Render(s.chatViewport.View())
+	chatView := renderPane(chatStyle, chatFocused, chatContent)
 	chatView = s.overlayScrollbackIndicator(chatView)
 
-	// User list area - use double border when focused
-	userBorder := lipgloss.RoundedBorder()
-	if s.focusOnUserList {
-		userBorder = lipgloss.DoubleBorder()
+	chatInput := style.BoxStyle.BorderForeground(style.CurrentTheme.BorderMuted)
+	if !s.focusOnUserList {
+		chatInput = chatInput.BorderForeground(style.CurrentTheme.Highlight)
 	}
-	userView := lipgloss.NewStyle().
-		Border(userBorder).
-		BorderForeground(style.CurrentTheme.BorderPrimary).
-		Render(s.userViewport.View())
-
-	chatInput := style.BoxStyle.Render(s.chatInput.View())
+	inputView := chatInput.Render(s.chatInput.View())
 	if s.chatError != "" {
-		chatInput = lipgloss.JoinVertical(
+		inputView = lipgloss.JoinVertical(
 			lipgloss.Left,
-			chatInput,
-			lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render(s.chatError),
+			inputView,
+			lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render("✗ "+s.chatError),
 		)
 	}
+	left := lipgloss.JoinVertical(lipgloss.Left, chatView, inputView)
+
+	// User list area - header, then the list, sized to share the column
+	// with the transfer widget.
+	header := lipgloss.NewStyle().Width(userPaneWidth).Render(
+		" " + style.GradientTitle("Users") + " " +
+			lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render(fmt.Sprintf("%d online", len(s.userList))),
+	)
+	// The transfer widget's height follows the task list, so size a copy of
+	// the user viewport here rather than changing the screen's state.
+	widget := s.model.renderTaskWidget()
+	users := s.userViewport
+	users.SetHeight(max(lipgloss.Height(left)-lipgloss.Height(widget)-3, 1))
+	if s.focusOnUserList && s.selectedUserIdx < len(s.userList) {
+		users.EnsureVisible(s.selectedUserIdx, 0, 0)
+	}
+	userView := renderPane(paneStyle(), s.focusOnUserList,
+		lipgloss.JoinVertical(lipgloss.Left, header, users.View()),
+	)
 
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
 		lipgloss.JoinHorizontal(
 			lipgloss.Top,
-			lipgloss.JoinVertical(lipgloss.Left, chatView, chatInput),
-			lipgloss.JoinVertical(lipgloss.Left, userView, s.model.renderTaskWidget()),
+			left,
+			lipgloss.JoinVertical(lipgloss.Left, userView, widget),
 		),
 		shortcuts,
+		s.statusBar(),
 	)
-	return tea.NewView(content)
+	view := tea.NewView(content)
+	view.Images = images
+	return view
+}
+
+// SetBanner shows the server's banner at the top of the chat and, for an
+// animated banner, starts its frame ticks.
+func (s *ServerScreen) SetBanner(sessionID string, banner serverBanner) tea.Cmd {
+	s.banner = banner
+	s.bannerFrame = 0
+	s.bannerSeq++
+	s.layout()
+	if len(banner.frames) < 2 {
+		return nil
+	}
+	return bannerFrameTick(sessionID, s.bannerSeq, banner.delays[0])
+}
+
+// AdvanceBanner shows the next frame of an animated banner.
+func (s *ServerScreen) AdvanceBanner(sessionID string, seq int) tea.Cmd {
+	if seq != s.bannerSeq || len(s.banner.frames) < 2 {
+		return nil
+	}
+	if s.model.imageCellsKnown && !s.model.terminalDrawsImages() {
+		return nil // never shown here, so stop ticking
+	}
+	next := s.bannerFrame + 1
+	if next == len(s.banner.frames) {
+		if !s.banner.loop {
+			return nil
+		}
+		next = 0
+	}
+	s.bannerFrame = next
+	return bannerFrameTick(sessionID, seq, s.banner.delays[next])
+}
+
+// bannerBox returns the rows a banner takes when it is cols cells wide and
+// how it fills them. A banner shown at full width that would take more than
+// maxRows is shrunk to fit them instead.
+func bannerBox(img image.Image, cells tea.ImageSupportMsg, cols, maxRows int) (int, tea.Fit) {
+	if img == nil || cols <= 0 || maxRows <= 0 {
+		return 0, tea.FitContain
+	}
+	_, rows := cells.ImageSize(img, cols, 0)
+	if rows > maxRows {
+		return maxRows, tea.FitContain
+	}
+	// Rows are whole cells, so the picture is a fraction of a row off;
+	// covering trims those few pixels rather than leaving a gap.
+	return rows, tea.FitCover
+}
+
+// statusBar renders the bottom status line: server, users, uptime,
+// transfers and the clock.
+func (s *ServerScreen) statusBar() string {
+	theme := style.CurrentTheme
+	name := s.serverName
+	if name == "" {
+		name = "Hotline"
+	}
+	segment := style.StatusBarSegmentStyle
+	muted := segment.Foreground(theme.TextMuted)
+	dot := lipgloss.NewStyle().Background(theme.BackgroundRaised)
+
+	left := []string{
+		style.StatusBarAccentStyle.Render(ansi.Truncate(name, 24, "…")),
+		segment.Render(dot.Foreground(theme.Success).Render("●") + dot.Render(fmt.Sprintf(" %d online", len(s.userList)))),
+		muted.Render("up " + formatDuration(s.uptime.Elapsed())),
+	}
+
+	active := s.model.taskManager.GetActive()
+	if len(active) > 0 {
+		var speed float64
+		for _, task := range active {
+			speed += task.Speed
+		}
+		label := fmt.Sprintf("⇅ %d transfer", len(active))
+		if len(active) != 1 {
+			label += "s"
+		}
+		if speed > 0 {
+			label += " · " + formatSpeed(speed)
+		}
+		left = append(left, segment.Foreground(theme.Accent).Render(label))
+	}
+
+	clock := ""
+	if !s.model.now.IsZero() {
+		clock = style.StatusBarAccentStyle.Background(theme.Accent).Foreground(theme.BackgroundPanel).Render(s.model.now.Format("3:04 PM"))
+	}
+
+	leftView := lipgloss.JoinHorizontal(lipgloss.Top, left...)
+	gap := max(s.width-lipgloss.Width(leftView)-lipgloss.Width(clock), 0)
+	return ansi.Truncate(leftView+style.StatusBarStyle.Render(strings.Repeat(" ", gap))+clock, s.width, "")
 }
 
 // SetSize updates dimensions
 func (s *ServerScreen) SetSize(width, height int) {
+	s.width = width
+	s.height = height
+	s.layout()
+}
+
+// layout sizes the panes to the window and the help view.
+func (s *ServerScreen) layout() {
 	// Capture before resizing: a smaller viewport would otherwise leave a
 	// chat that was following the conversation stranded in scrollback.
 	wasAtBottom := s.chatViewport.AtBottom()
 
-	s.width = width
-	s.height = height
-
-	chatWidth := width - 30
-	chatHeight := height - 9
+	chatWidth := s.width - sideColumnWidth
+	s.bannerRows, s.bannerFit = 0, tea.FitContain
+	if len(s.banner.frames) > 0 && s.model.terminalDrawsImages() {
+		// The banner takes at most a third of the chat pane.
+		maxRows := (s.height - chatChromeLines) / 3
+		s.bannerRows, s.bannerFit = bannerBox(s.banner.frames[0], s.model.imageCells, chatWidth+1, maxRows)
+	}
+	chatHeight := s.height - chatChromeLines - s.bannerRows
+	if s.help.ShowAll {
+		s.help.SetWidth(s.width)
+		chatHeight -= lipgloss.Height(s.help.View(s.keys)) - 1
+	}
+	chatHeight = max(chatHeight, 1)
 
 	s.chatViewport.SetWidth(chatWidth)
 	s.chatViewport.SetHeight(chatHeight)
@@ -301,8 +631,7 @@ func (s *ServerScreen) SetSize(width, height int) {
 	// Subtract additional padding for the input box border
 	s.chatInput.SetWidth(chatWidth - 4)
 
-	s.userViewport.SetWidth(25)
-	s.userViewport.SetHeight(height - 9)
+	s.userViewport.SetWidth(userPaneWidth)
 
 	// Rebuild chat content with new width, staying pinned to the latest
 	// message unless the user had deliberately scrolled back.
@@ -376,19 +705,18 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 	case "tab":
 		// Toggle focus between chat input and user list
-		s.focusOnUserList = !s.focusOnUserList
-		if s.focusOnUserList {
-			// Blur chat input when switching to user list
-			s.chatInput.Blur()
-			s.keys.FocusUsers.SetEnabled(false)
-			s.keys.FocusChat.SetEnabled(true)
-		} else {
-			// Focus chat input when switching back
-			s.chatInput.Focus()
-			s.keys.FocusUsers.SetEnabled(true)
-			s.keys.FocusChat.SetEnabled(false)
-		}
+		s.setFocusOnUserList(!s.focusOnUserList)
 		return s, nil
+
+	case "?":
+		// Typing "?" in the chat input is just text; the help toggle only
+		// applies while the user list has focus.
+		if s.focusOnUserList {
+			s.help.ShowAll = !s.help.ShowAll
+			s.keys.Help.SetEnabled(!s.help.ShowAll)
+			s.layout()
+			return s, nil
+		}
 
 	case "ctrl+n":
 		if s.keys.News.Enabled() {
@@ -414,6 +742,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	case "up":
 		if s.focusOnUserList && s.selectedUserIdx > 0 {
 			s.selectedUserIdx--
+			s.refreshUserList()
 		} else if !s.focusOnUserList {
 			// Scroll chat viewport up when chat input is focused
 			s.chatViewport.ScrollUp(1)
@@ -424,6 +753,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	case "down":
 		if s.focusOnUserList && s.selectedUserIdx < len(s.userList)-1 {
 			s.selectedUserIdx++
+			s.refreshUserList()
 		} else if !s.focusOnUserList {
 			// Scroll chat viewport down when chat input is focused
 			s.chatViewport.ScrollDown(1)
@@ -511,6 +841,7 @@ func (s *ServerScreen) SetUserList(users []hotline.User) {
 	if s.selectedUserIdx < 0 {
 		s.selectedUserIdx = 0
 	}
+	s.refreshUserList()
 }
 
 // AddChatMessage adds a new chat message and updates the viewport
@@ -519,6 +850,7 @@ func (s *ServerScreen) AddChatMessage(formattedMsg string) {
 	wasAtBottom := s.chatViewport.AtBottom()
 
 	s.chatMessages = append(s.chatMessages, formattedMsg)
+	s.chatTimes = append(s.chatTimes, s.model.now)
 	s.rebuildChatContent()
 
 	// Follow the conversation if the user was already at the bottom;
@@ -533,8 +865,7 @@ func (s *ServerScreen) AddChatMessage(formattedMsg string) {
 
 // FocusChatInput sets focus to the chat input
 func (s *ServerScreen) FocusChatInput() {
-	s.focusOnUserList = false
-	s.chatInput.Focus()
+	s.setFocusOnUserList(false)
 }
 
 func (s *ServerScreen) restoreFailedChat(text, errorText string) {
@@ -547,32 +878,46 @@ func (s *ServerScreen) restoreFailedChat(text, errorText string) {
 	s.FocusChatInput()
 }
 
+// chatWrapWidth is the width chat text is wrapped to, after the gutter.
+func (s *ServerScreen) chatWrapWidth() int {
+	return max(s.width-sideColumnWidth-chatGutterWidth-1, 5)
+}
+
 // wrapChatMessage wraps a chat message to fit within the chat viewport width
 func (s *ServerScreen) wrapChatMessage(formattedMsg string) string {
-	const borderWidth = 2
-	const paddingLeft = 1 // From chatView rendering (PaddingLeft)
+	// ansi.Wrap understands styles and hyperlinks, and breaks words that are
+	// too long for a line, such as URLs.
+	return ansi.Wrap(linkify(formattedMsg), s.chatWrapWidth(), "")
+}
 
-	chatWidth := s.width - 30 - borderWidth
-	if chatWidth < 10 {
-		chatWidth = 10
+// chatGutterLine renders the timestamp gutter beside a chat line.
+func (s *ServerScreen) chatGutterLine(ctx viewport.GutterContext) string {
+	if ctx.Soft || ctx.Index >= len(s.chatGutter) {
+		return strings.Repeat(" ", chatGutterWidth)
 	}
-
-	// Subtract padding to get usable content width
-	wrapWidth := chatWidth - paddingLeft
-	if wrapWidth < 5 {
-		wrapWidth = 5 // Minimum for edge cases
-	}
-
-	// wordwrap.String handles ANSI codes correctly
-	return wordwrap.String(formattedMsg, wrapWidth)
+	return s.chatGutter[ctx.Index]
 }
 
 // rebuildChatContent rebuilds entire chat content from stored messages,
 // applying word-wrapping based on current viewport width
 func (s *ServerScreen) rebuildChatContent() {
 	var content strings.Builder
-	for _, msg := range s.chatMessages {
-		content.WriteString(fmt.Sprintf("%s\n", s.wrapChatMessage(msg)))
+	blank := strings.Repeat(" ", chatGutterWidth)
+	s.chatGutter = s.chatGutter[:0]
+	for i, msg := range s.chatMessages {
+		wrapped := s.wrapChatMessage(msg)
+		content.WriteString(wrapped)
+		content.WriteString("\n")
+
+		stamp := blank
+		if i < len(s.chatTimes) && !s.chatTimes[i].IsZero() {
+			stamp = style.TimestampStyle.Render(s.chatTimes[i].Format("15:04")) + " "
+		}
+		lines := strings.Count(wrapped, "\n") + 1
+		s.chatGutter = append(s.chatGutter, stamp)
+		for range lines - 1 {
+			s.chatGutter = append(s.chatGutter, blank)
+		}
 	}
 
 	s.chatContent = content.String()

@@ -366,7 +366,7 @@ func TestModelConstructionAllowsNilSoundOnNonfatalError(t *testing.T) {
 	if model == nil || model.soundPlayer != nil || model.taskManager == nil || model.msgHandlers == nil {
 		t.Fatalf("model with nil sound is not usable: %#v", model)
 	}
-	if cmd := model.Init(); cmd != nil || model.homeScreen == nil {
+	if cmd := model.Init(); cmd == nil || model.homeScreen == nil {
 		t.Fatalf("initialized model = home %p, command %v", model.homeScreen, cmd)
 	}
 }

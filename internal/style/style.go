@@ -1,7 +1,9 @@
 package style
 
 import (
+	"hash/fnv"
 	"image/color"
+	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/list"
@@ -9,13 +11,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/compat"
 	"charm.land/tone"
-	"github.com/lucasb-eyer/go-colorful"
-	"github.com/muesli/gamut"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
 )
-
-const Background1 = "☖"
-
-var ColorHotlineRed = lipgloss.Color("196")
 
 // Style variables - regenerated when theme changes.
 var (
@@ -37,8 +35,19 @@ var (
 	TitleStyle               lipgloss.Style
 	DialogBoxStyle           lipgloss.Style
 	ScrollbackIndicatorStyle lipgloss.Style
+	SystemMessageStyle       lipgloss.Style
+	TimestampStyle           lipgloss.Style
+	LinkStyle                lipgloss.Style
+	SelectedRowStyle         lipgloss.Style
+	BackdropStyle            lipgloss.Style
+	StatusBarStyle           lipgloss.Style
+	StatusBarAccentStyle     lipgloss.Style
+	StatusBarSegmentStyle    lipgloss.Style
+	ToastStyle               lipgloss.Style
+	TableHeaderStyle         lipgloss.Style
+	TableCellStyle           lipgloss.Style
+	TableBorderStyle         lipgloss.Style
 	Subtle                   color.Color
-	Blends                   []color.Color
 	FormTheme                huh.Theme
 	ListItemStyles           list.DefaultItemStyles
 	HelpStyles               help.Styles
@@ -57,7 +66,7 @@ func regenerateStyles() {
 
 	// Banner styles
 	HotkeyStyle = lipgloss.NewStyle().
-		Foreground(t.Highlight).
+		Foreground(t.Accent).
 		Bold(true)
 
 	// Styling for the main server screen title.
@@ -90,6 +99,8 @@ func regenerateStyles() {
 
 	UsernameStyle = lipgloss.NewStyle().Bold(true)
 
+	// SubScreenStyle frames a subscreen. Render it with RenderSubscreen or
+	// RenderGradientBorder to give its border the focus gradient.
 	SubScreenStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(t.BorderPrimary).
@@ -125,19 +136,68 @@ func regenerateStyles() {
 		Foreground(t.TextColor).
 		Background(t.Highlight)
 
+	// DialogBoxStyle has no border color of its own: RenderDialog adds the
+	// gradient, and error dialogs use a solid error color. (A border blend
+	// cannot be unset once applied to a style.)
 	DialogBoxStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(t.BorderPrimary).
-		Padding(1, 0).
-		BorderTop(true).
-		BorderLeft(true).
-		BorderRight(true).
-		BorderBottom(true)
+		Background(t.BackgroundPanel).
+		Padding(1, 2)
+
+	SystemMessageStyle = lipgloss.NewStyle().
+		Foreground(t.TextMuted).
+		Italic(true)
+
+	TimestampStyle = lipgloss.NewStyle().
+		Foreground(t.TextDim)
+
+	LinkStyle = lipgloss.NewStyle().
+		Foreground(t.Info).
+		Underline(true)
+
+	SelectedRowStyle = lipgloss.NewStyle().
+		Foreground(t.TextColor).
+		Background(t.Highlight).
+		Bold(true)
+
+	BackdropStyle = lipgloss.NewStyle().
+		Foreground(t.TextDim).
+		Background(t.BackgroundBackdrop)
+
+	StatusBarStyle = lipgloss.NewStyle().
+		Foreground(t.TextMuted).
+		Background(t.BackgroundRaised)
+
+	StatusBarAccentStyle = lipgloss.NewStyle().
+		Foreground(t.TextColor).
+		Background(t.Highlight).
+		Bold(true).
+		Padding(0, 1)
+
+	StatusBarSegmentStyle = lipgloss.NewStyle().
+		Foreground(t.TextColor).
+		Background(t.BackgroundRaised).
+		Padding(0, 1)
+
+	ToastStyle = lipgloss.NewStyle().
+		Foreground(t.TextColor).
+		Background(t.BackgroundRaised).
+		Border(lipgloss.RoundedBorder()).
+		BorderBackground(t.BackgroundPanel).
+		Padding(0, 1)
+
+	TableHeaderStyle = lipgloss.NewStyle().
+		Foreground(t.Highlight).
+		Bold(true).
+		Padding(0, 1)
+
+	TableCellStyle = lipgloss.NewStyle().
+		Padding(0, 1)
+
+	TableBorderStyle = lipgloss.NewStyle().
+		Foreground(t.BorderMuted)
 
 	Subtle = t.Subtle
-
-	// Rainbow gradient colors
-	Blends = gamut.Blends(lipgloss.Color("#F25D94"), lipgloss.Color("#EDFF82"), 50)
 
 	// Form theme for huh forms - uses a ThemeFunc to implement the Theme interface
 	FormTheme = huh.ThemeFunc(func(isDark bool) *huh.Styles {
@@ -150,7 +210,7 @@ func regenerateStyles() {
 			Background(t.Highlight)
 		styles.Focused.BlurredButton = styles.Focused.BlurredButton.
 			Foreground(t.TextMuted).
-			Background(t.BackgroundPanel)
+			Background(t.BackgroundRaised)
 		styles.Focused.TextInput.Cursor = styles.Focused.TextInput.Cursor.Foreground(t.Highlight)
 		styles.Focused.TextInput.Prompt = styles.Focused.TextInput.Prompt.Foreground(t.Accent)
 		styles.Blurred.Title = styles.Blurred.Title.Foreground(t.TextMuted)
@@ -161,7 +221,7 @@ func regenerateStyles() {
 			Background(t.Highlight)
 		styles.Blurred.BlurredButton = styles.Blurred.BlurredButton.
 			Foreground(t.TextMuted).
-			Background(t.BackgroundPanel)
+			Background(t.BackgroundRaised)
 		return styles
 	})
 
@@ -169,18 +229,18 @@ func regenerateStyles() {
 	ListItemStyles = list.NewDefaultItemStyles(compat.HasDarkBackground)
 	ListItemStyles.SelectedTitle = ListItemStyles.SelectedTitle.
 		Foreground(t.Highlight).
-		BorderForeground(t.Highlight)
+		BorderForeground(t.Accent)
 	ListItemStyles.SelectedDesc = ListItemStyles.SelectedDesc.
-		Foreground(t.Highlight).
-		BorderForeground(t.Highlight)
+		Foreground(t.TextMuted).
+		BorderForeground(t.Accent)
 
 	// Help styles for keybinding display
 	HelpStyles = help.Styles{
-		ShortKey:       lipgloss.NewStyle().Foreground(t.TextMuted),
+		ShortKey:       lipgloss.NewStyle().Foreground(t.Accent),
 		ShortDesc:      lipgloss.NewStyle().Foreground(t.TextSubtle),
 		ShortSeparator: lipgloss.NewStyle().Foreground(t.BorderMuted),
 		Ellipsis:       lipgloss.NewStyle().Foreground(t.BorderMuted),
-		FullKey:        lipgloss.NewStyle().Foreground(t.TextMuted),
+		FullKey:        lipgloss.NewStyle().Foreground(t.Accent),
 		FullDesc:       lipgloss.NewStyle().Foreground(t.TextSubtle),
 		FullSeparator:  lipgloss.NewStyle().Foreground(t.BorderMuted),
 	}
@@ -193,13 +253,212 @@ func NewHelp() help.Model {
 	return h
 }
 
-func Rainbow(base lipgloss.Style, s string, colors []color.Color) string {
-	var str string
-	for i, ss := range s {
-		c, _ := colorful.MakeColor(colors[i%len(colors)])
-		str += base.Foreground(lipgloss.Color(c.Hex())).Render(string(ss))
+// graphemes splits s into grapheme clusters so multi-rune characters keep
+// a single color.
+func graphemes(s string) []string {
+	var clusters []string
+	gr := uniseg.NewGraphemes(s)
+	for gr.Next() {
+		clusters = append(clusters, gr.Str())
 	}
-	return str
+	return clusters
+}
+
+// Gradient renders text with a horizontal foreground gradient across the
+// given color stops, on top of base.
+func Gradient(base lipgloss.Style, text string, stops ...color.Color) string {
+	clusters := graphemes(text)
+	if len(clusters) == 0 {
+		return ""
+	}
+	if len(stops) == 0 {
+		return base.Render(text)
+	}
+	ramp := Blend(max(len(clusters), len(stops)), stops...)
+	var b strings.Builder
+	for i, cluster := range clusters {
+		b.WriteString(base.Foreground(ramp[i]).Render(cluster))
+	}
+	return b.String()
+}
+
+// GradientTitle renders bold text in the theme's title gradient.
+func GradientTitle(text string) string {
+	return Gradient(lipgloss.NewStyle().Bold(true), text, CurrentTheme.GradientStart, CurrentTheme.GradientEnd)
+}
+
+// Blend is lipgloss.Blend1D with every color rounded to 8-bit RGB. Use it
+// instead of Blend1D: x/ansi (v0.12) writes a 16-bit channel value below 256
+// as if it were already 8-bit, so a blended channel that is nearly but not
+// quite zero, such as the green of a dark red, comes out as a stray bright
+// value (0.002 becomes 140 rather than 0) and the cell turns olive or gold.
+func Blend(steps int, stops ...color.Color) []color.Color {
+	blended := lipgloss.Blend1D(steps, stops...)
+	colors := make([]color.Color, len(blended))
+	for i, c := range blended {
+		r, g, b, _ := c.RGBA()
+		colors[i] = color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: 0xff}
+	}
+	return colors
+}
+
+// RenderGradientBorder renders content in s, which must have a border on
+// all four sides, with the border colored along stops. It works out one
+// color per border cell itself: given exactly that many, lipgloss uses them
+// as they are rather than blending them (see Blend for why).
+func RenderGradientBorder(s lipgloss.Style, content string, stops ...color.Color) string {
+	plain := s.Render(content)
+	// lipgloss spreads a border blend over (inner width + inner height + 2) * 2
+	// cells, which is (outer width + outer height - 2) * 2.
+	cells := (lipgloss.Width(plain) + lipgloss.Height(plain) - 2) * 2
+	return s.BorderForegroundBlend(Blend(cells, stops...)...).Render(content)
+}
+
+// Home banner animation. The banner and border are drawn once per frame
+// (homeBannerFrame) with phase counting frames.
+const (
+	glintSpeed    = 1    // columns the glint moves each frame
+	glintWidth    = 8    // columns from the glint's center to where it fades out
+	glintPause    = 90   // columns of travel between sweeps, as a pause
+	glintStrength = 0.35 // how far the glint's center leans toward HotlineGlint
+	cometLap      = 125  // frames per lap: 15s at the home screen's 120ms frames
+	cometLength   = 24   // cells from the comet's head to the end of its tail
+	cometStrength = 0.3  // how far the comet's head leans toward HotlineGlint
+)
+
+// mix returns the color a fraction t of the way from a to b.
+func mix(a, b color.Color, t float64) color.Color {
+	const steps = 100
+	return Blend(steps+1, a, b)[int(t*steps)]
+}
+
+// shadeGlyphs are the block-shading characters banners use for drop shadows.
+const shadeGlyphs = "░▒▓"
+
+// HotlineBanner renders ASCII art in Hotline red: each row shades from
+// brighter at the top to deeper at the bottom, shade glyphs become a dark
+// shadow, and a pale glint sweeps diagonally across now and then.
+func HotlineBanner(text string, phase int) string {
+	theme := CurrentTheme
+	lines := strings.Split(text, "\n")
+	width := 0
+	for _, line := range lines {
+		width = max(width, ansi.StringWidth(line))
+	}
+	rows := Blend(max(len(lines), 2), theme.HotlineTop, theme.HotlineBottom)
+
+	// The glint's center, in columns along the diagonal x+y. It starts off
+	// the left edge and rests off the right edge between sweeps.
+	travel := width + len(lines) + 2*glintWidth + glintPause
+	center := (phase*glintSpeed)%travel - glintWidth
+
+	const levels = 8
+	var b strings.Builder
+	for y, line := range lines {
+		if y > 0 {
+			b.WriteByte('\n')
+		}
+		face := Blend(levels+1, rows[y], mix(rows[y], theme.HotlineGlint, glintStrength))
+		x := 0
+		for _, cluster := range graphemes(line) {
+			cw := ansi.StringWidth(cluster)
+			if strings.TrimSpace(cluster) == "" {
+				b.WriteString(cluster)
+				x += cw
+				continue
+			}
+			distance := abs(x + y - center)
+			level := 0
+			if distance < glintWidth {
+				level = levels * (glintWidth - distance) / glintWidth
+			}
+			fg := face[level]
+			if strings.Contains(shadeGlyphs, cluster) {
+				fg = theme.HotlineShadow // shadows stay still
+			}
+			b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(fg).Render(cluster))
+			x += cw
+		}
+	}
+	return b.String()
+}
+
+// CometBorder returns the colors for BorderForegroundBlend that draw two
+// comets gliding around a box's border, each a light red head with a tail
+// that fades into the dark resting color. width and height are the box's size
+// inside the border, and phase counts animation frames.
+func CometBorder(width, height, phase int) []color.Color {
+	theme := CurrentTheme
+	// lipgloss spreads blend colors over the border's cells, starting at the
+	// top-left corner and going clockwise; one color per cell keeps them
+	// exact.
+	n := (width + height + 2) * 2
+	resting := mix(theme.HotlineShadow, theme.HotlineBottom, 0.3)
+	colors := make([]color.Color, n)
+	for i := range colors {
+		colors[i] = resting
+	}
+	head := mix(theme.HotlineRed, theme.HotlineGlint, cometStrength)
+	// A tail no longer than half the border keeps the comets apart.
+	tail := Blend(max(min(cometLength, n/2), 4), head, theme.HotlineBottom, resting)
+	// Laps take the same time whatever the box's size.
+	travelled := (phase % cometLap) * n / cometLap
+	// Two comets, half a lap apart.
+	for _, start := range []int{travelled, travelled + n/2} {
+		for i, c := range tail {
+			colors[((start-i)%n+n)%n] = c
+		}
+	}
+	return colors
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// NickColor deterministically maps a username to a color from the theme's
+// nick palette so each person keeps the same color across messages.
+func NickColor(name string) color.Color {
+	palette := CurrentTheme.NickColors
+	if len(palette) == 0 {
+		return CurrentTheme.TextColor
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.TrimSpace(name)))
+	return palette[h.Sum32()%uint32(len(palette))]
+}
+
+// Backdrop flattens a rendered view into dim, unstyled text, for use behind a
+// dialog that is drawn on top of it.
+func Backdrop(view string, width int) string {
+	lines := strings.Split(ansi.Strip(view), "\n")
+	for i, line := range lines {
+		lines[i] = BackdropStyle.Width(max(width, ansi.StringWidth(line))).Render(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// BackdropWhitespace fills the space lipgloss.Place leaves around a panel
+// with the background pattern, on a background darker than the panel so the
+// panel stands out.
+func BackdropWhitespace() []lipgloss.WhitespaceOption {
+	return []lipgloss.WhitespaceOption{
+		lipgloss.WithWhitespaceChars(CurrentTheme.BackgroundChar),
+		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(Subtle).Background(CurrentTheme.BackgroundBackdrop)),
+	}
+}
+
+// RenderDialog wraps content in the dialog box with a gradient title.
+func RenderDialog(title, content string) string {
+	parts := []string{}
+	if title != "" {
+		parts = append(parts, GradientTitle(title), "")
+	}
+	parts = append(parts, content)
+	return RenderGradientBorder(DialogBoxStyle, lipgloss.JoinVertical(lipgloss.Left, parts...), CurrentTheme.FocusGradient...)
 }
 
 func RenderSubscreen(w, h int, title, content string) string {
@@ -208,15 +467,7 @@ func RenderSubscreen(w, h int, title, content string) string {
 		h,
 		lipgloss.Center,
 		lipgloss.Center,
-		SubScreenStyle.Render(
-			lipgloss.JoinVertical(
-				lipgloss.Left,
-				TitleStyle.Render(title),
-				content,
-			),
-		),
-		lipgloss.WithWhitespaceChars(CurrentTheme.BackgroundChar),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(Subtle)),
+		RenderGradientBorder(SubScreenStyle, lipgloss.JoinVertical(lipgloss.Left, GradientTitle(title), content), CurrentTheme.FocusGradient...),
+		BackdropWhitespace()...,
 	)
-
 }

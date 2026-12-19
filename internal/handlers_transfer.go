@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"math"
 	"strings"
 	"time"
@@ -117,7 +118,7 @@ func (m *Model) handleTaskProgressMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if task.Status == TaskActive {
 			prog, exists := m.taskProgress[taskProgressMessage.taskID]
 			if !exists {
-				prog = progress.New(progress.WithDefaultBlend(), progress.WithWidth(20))
+				prog = newTaskProgress(20)
 				m.taskProgress[taskProgressMessage.taskID] = prog
 			}
 
@@ -149,9 +150,35 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if taskStatusMessage.status == TaskCompleted && m.soundPlayer != nil {
 				m.soundPlayer.PlayAsync(SoundTransferComplete)
 			}
+			if taskStatusMessage.status == TaskCompleted {
+				return m, m.pushToast(toastSuccess, "Transfer complete: "+task.DisplayName())
+			}
+			return m, m.pushToast(toastError, "Transfer failed: "+task.DisplayName())
 		}
 	}
 	return m, nil
+}
+
+// handleProgressFrameMsg advances every transfer progress bar's animation,
+// whichever screen is in front.
+func (m *Model) handleProgressFrameMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
+	for taskID, prog := range m.taskProgress {
+		updated, cmd := prog.Update(msg)
+		m.taskProgress[taskID] = updated
+		cmds = append(cmds, cmd)
+	}
+	return m, tea.Batch(cmds...)
+}
+
+// newTaskProgress creates a transfer progress bar in the theme's gradient.
+func newTaskProgress(width int) progress.Model {
+	theme := style.CurrentTheme
+	return progress.New(
+		progress.WithColors(theme.GradientStart, theme.Accent, theme.Highlight),
+		progress.WithWidth(width),
+		progress.WithoutPercentage(),
+	)
 }
 
 func (m *Model) handleTransferRequestResultMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

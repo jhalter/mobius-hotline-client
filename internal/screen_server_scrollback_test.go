@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
 
@@ -28,14 +29,14 @@ func TestServerScreenFollowsChatAtBottom(t *testing.T) {
 	if screen.keys.JumpToLatest.Enabled() || !screen.keys.Disconnect.Enabled() {
 		t.Fatal("esc should mean disconnect while at the bottom")
 	}
-	if view := screen.View().Content; strings.Contains(view, "Jump to latest") {
+	if view := ansi.Strip(screen.View().Content); strings.Contains(view, "Jump to latest") {
 		t.Fatal("scrollback indicator shown while at the bottom")
 	}
 }
 
 func TestServerScreenScrollbackIndicator(t *testing.T) {
 	screen := newScrollbackTestScreen(t)
-	plain := screen.View().Content
+	plain := ansi.Strip(screen.View().Content)
 
 	_, _ = screen.handleKeys(specialKey(tea.KeyPgUp))
 	if !screen.scrolledBack() {
@@ -44,7 +45,7 @@ func TestServerScreenScrollbackIndicator(t *testing.T) {
 	if !screen.keys.JumpToLatest.Enabled() || screen.keys.Disconnect.Enabled() {
 		t.Fatal("esc should mean jump to latest while scrolled back")
 	}
-	view := screen.View().Content
+	view := ansi.Strip(screen.View().Content)
 	if !strings.Contains(view, "Jump to latest (esc)") {
 		t.Fatalf("view missing scrollback indicator: %q", view)
 	}
@@ -67,7 +68,7 @@ func TestServerScreenScrollbackIndicator(t *testing.T) {
 		t.Fatalf("indicator = %q", got)
 	}
 	screen.AddChatMessage("new two")
-	if view := screen.View().Content; !strings.Contains(view, "2 new messages (esc)") {
+	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "2 new messages (esc)") {
 		t.Fatalf("view missing unread count: %q", view)
 	}
 	if screen.chatViewport.YOffset() != offset {
@@ -87,7 +88,7 @@ func TestServerScreenEscLeavesScrollbackBeforeDisconnecting(t *testing.T) {
 	if screen.scrolledBack() || screen.chatUnread != 0 {
 		t.Fatalf("esc left scrolledBack=%v unread=%d", screen.scrolledBack(), screen.chatUnread)
 	}
-	if view := screen.View().Content; strings.Contains(view, "(esc)") && strings.Contains(view, "new message") {
+	if view := ansi.Strip(screen.View().Content); strings.Contains(view, "(esc)") && strings.Contains(view, "new message") {
 		t.Fatal("indicator still shown after esc")
 	}
 

@@ -32,12 +32,13 @@ type messageBoardScreenKeyMap struct {
 }
 
 func (k messageBoardScreenKeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.PageUp, k.PageDown, k.Post, k.Back}
+	return []key.Binding{k.Post, k.Back, moreHelpBinding}
 }
 
 func (k messageBoardScreenKeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Up, k.Down, k.PageUp, k.PageDown, k.Post, k.Back},
+		{k.Up, k.Down, k.PageUp, k.PageDown},
+		{k.Post, k.Back, lessHelpBinding},
 	}
 }
 
@@ -121,10 +122,10 @@ func (s *MessageBoardScreen) View() tea.View {
 		s.height-10,
 		lipgloss.Center,
 		lipgloss.Center,
-		style.SubScreenStyle.Render(
+		style.RenderGradientBorder(style.SubScreenStyle,
 			lipgloss.JoinVertical(
 				lipgloss.Left,
-				style.SubTitleStyle.Render("Message Board"),
+				style.SubTitleStyle.Render(style.GradientTitle("Message Board")),
 				wordwrap.String(s.viewport.View(), 58),
 				" ",
 				lipgloss.JoinHorizontal(
@@ -134,9 +135,9 @@ func (s *MessageBoardScreen) View() tea.View {
 					fmt.Sprintf("%3.f%%", s.viewport.ScrollPercent()*100),
 				),
 			),
+			style.CurrentTheme.FocusGradient...,
 		),
-		lipgloss.WithWhitespaceChars(style.CurrentTheme.BackgroundChar),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(style.Subtle)),
+		style.BackdropWhitespace()...,
 	)
 	return tea.NewView(content)
 }
@@ -152,6 +153,9 @@ func (s *MessageBoardScreen) SetSize(width, height int) {
 // handleKeys handles keyboard input
 func (s *MessageBoardScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	switch msg.String() {
+	case "?":
+		s.help.ShowAll = !s.help.ShowAll
+		return s, nil
 	case "esc":
 		return s, func() tea.Msg { return MessageBoardCancelledMsg{} }
 

@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"github.com/charmbracelet/x/ansi"
 	"reflect"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestMaterialChatSendFailureRestoresOriginatingScreenInput(t *testing.T) {
 		t.Fatalf("failed chat send changed local chat from %v to %v", beforeMessages, origin.serverScreen.chatMessages)
 	}
 	if origin.serverScreen.chatInput.Value() != "keep this draft" || !strings.Contains(origin.serverScreen.chatError, "write failed") ||
-		!strings.Contains(origin.serverScreen.View().Content, "write failed") {
+		!strings.Contains(ansi.Strip(origin.serverScreen.View().Content), "write failed") {
 		t.Fatalf("origin input/error = %q / %q", origin.serverScreen.chatInput.Value(), origin.serverScreen.chatError)
 	}
 	if other.serverScreen.chatInput.Value() != "" || other.serverScreen.chatError != "" || otherConn.buffer.Len() != 0 {
@@ -116,8 +117,8 @@ func TestMaterialAgreementFailureStaysRetryableAcrossSessionSwitch(t *testing.T)
 	if m.modalScreen != beforeModal || !reflect.DeepEqual(m.screenHistory, beforeHistory) || m.CurrentScreen() != ScreenModal {
 		t.Fatalf("failed agreement send changed modal state: history=%v modal=%p", m.screenHistory, m.modalScreen)
 	}
-	if !strings.Contains(m.modalScreen.errorText, "write failed") || !strings.Contains(m.modalScreen.View().Content, "Terms stay visible") ||
-		!strings.Contains(m.modalScreen.View().Content, "write failed") {
+	if !strings.Contains(m.modalScreen.errorText, "write failed") || !strings.Contains(ansi.Strip(m.modalScreen.View().Content), "Terms stay visible") ||
+		!strings.Contains(ansi.Strip(m.modalScreen.View().Content), "write failed") {
 		t.Fatalf("agreement failure view = %q", m.modalScreen.View().Content)
 	}
 	if len(m.sessions) != 2 || m.activeSession() != other || origin.clientDisconnecting || otherConn.buffer.Len() != 0 {

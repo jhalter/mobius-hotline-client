@@ -24,7 +24,7 @@ var ignoredErrorMessages = []string{
 // Returns true if an error was found, false otherwise.
 func (m *Model) checkTransactionError(ctx context.Context, t *hotline.Transaction) bool {
 	if t.ErrorCode != [4]byte{0, 0, 0, 0} {
-		errorText := string(t.GetField(hotline.FieldError).Data)
+		errorText := hotlineText(t.GetField(hotline.FieldError).Data)
 
 		// Check if this error should be ignored
 		for _, ignored := range ignoredErrorMessages {
@@ -49,8 +49,8 @@ func (m *Model) HandleKeepAlive(ctx context.Context, c *hotline.Client, t *hotli
 func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	now := time.Now().Format(time.RFC850)
 
-	msg := strings.ReplaceAll(string(t.GetField(hotline.FieldData).Data), "\r", "\n")
-	from := string(t.GetField(hotline.FieldUserName).Data)
+	msg := strings.ReplaceAll(hotlineText(t.GetField(hotline.FieldData).Data), "\r", "\n")
+	from := hotlineText(t.GetField(hotline.FieldUserName).Data)
 	userIDField := t.GetField(hotline.FieldUserID)
 	var userID [2]byte
 	if len(userIDField.Data) >= 2 {
@@ -105,7 +105,7 @@ func (m *Model) TranGetMsgs(ctx context.Context, c *hotline.Client, t *hotline.T
 		return nil, nil
 	}
 
-	messageBoardText := string(t.GetField(hotline.FieldData).Data)
+	messageBoardText := hotlineText(t.GetField(hotline.FieldData).Data)
 	messageBoardText = strings.ReplaceAll(messageBoardText, "\r", "\n")
 
 	// Send message to Bubble Tea program to update UI
@@ -131,7 +131,7 @@ func (m *Model) HandleNotifyChangeUser(ctx context.Context, c *hotline.Client, t
 		ID: userID,
 	}
 	if nameField != nil {
-		newUser.Name = string(nameField.Data)
+		newUser.Name = hotlineText(nameField.Data)
 	}
 	if iconField != nil {
 		newUser.Icon = append([]byte(nil), iconField.Data...)
@@ -177,6 +177,7 @@ func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Clie
 			if _, err := user.Write(field.Data); err != nil {
 				return res, fmt.Errorf("unable to read user data: %w", err)
 			}
+			user.Name = hotlineText([]byte(user.Name))
 			users = append(users, user)
 		}
 	}
@@ -191,7 +192,7 @@ func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Clie
 }
 
 func (m *Model) HandleClientChatMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	chatText := string(t.GetField(hotline.FieldData).Data)
+	chatText := hotlineText(t.GetField(hotline.FieldData).Data)
 	chatText = strings.ReplaceAll(chatText, "\r", "")
 	// Send message to Bubble Tea program to update the originating session.
 	m.send(SessionMsg{
@@ -225,7 +226,7 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 		return nil, nil
 	}
 
-	agreement := string(t.GetField(hotline.FieldData).Data)
+	agreement := hotlineText(t.GetField(hotline.FieldData).Data)
 	agreement = strings.ReplaceAll(agreement, "\r", "\n")
 
 	// Show the agreement for the session that received it, even if the user
@@ -249,6 +250,11 @@ func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t 
 	if err := c.Send(hotline.NewTransaction(hotline.TranGetUserNameList, [2]byte{})); err != nil {
 		m.logger.Error("err", "err", err)
 	}
+	// The banner is optional decoration; servers without one reply with an
+	// error that HandleDownloadBanner ignores.
+	if err := c.Send(hotline.NewTransaction(hotline.TranDownloadBanner, [2]byte{})); err != nil {
+		m.logger.Debug("Banner request failed", "err", err)
+	}
 
 	return res, err
 }
@@ -261,7 +267,7 @@ func (m *Model) checkTransferTransactionError(ctx context.Context, t *hotline.Tr
 	}
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       transferRejectedMsg{txID: t.ID, text: string(t.GetField(hotline.FieldError).Data)},
+		Msg:       transferRejectedMsg{txID: t.ID, text: hotlineText(t.GetField(hotline.FieldError).Data)},
 	})
 	return true
 }
@@ -372,15 +378,15 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 
 	// Extract file info fields from response
 	msg := fileInfoMsg{
-		fileName: string(t.GetField(hotline.FieldFileName).Data),
+		fileName: hotlineText(t.GetField(hotline.FieldFileName).Data),
 	}
 
 	// Extract type and creator strings with nil checks
 	if typeField := t.GetField(hotline.FieldFileTypeString); typeField != nil {
-		msg.fileTypeString = string(typeField.Data)
+		msg.fileTypeString = hotlineText(typeField.Data)
 	}
 	if creatorField := t.GetField(hotline.FieldFileCreatorString); creatorField != nil {
-		msg.fileCreatorString = string(creatorField.Data)
+		msg.fileCreatorString = hotlineText(creatorField.Data)
 	}
 
 	// Extract fixed-size fields
@@ -402,7 +408,7 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 	// Extract optional fields
 	commentField := t.GetField(hotline.FieldFileComment)
 	if commentField != nil && len(commentField.Data) > 0 {
-		msg.comment = string(commentField.Data)
+		msg.comment = hotlineText(commentField.Data)
 	}
 
 	fileSizeField := t.GetField(hotline.FieldFileSize)
@@ -445,7 +451,7 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 			isBundle := bytes.Equal(catData.Type[:], hotline.NewsBundle[:])
 
 			categories = append(categories, newsItem{
-				name:     catData.Name,
+				name:     hotlineText([]byte(catData.Name)),
 				isBundle: isBundle,
 			})
 		}
@@ -540,7 +546,7 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 		if offset+titleLen > len(data) {
 			break
 		}
-		title := string(data[offset : offset+titleLen])
+		title := hotlineText(data[offset : offset+titleLen])
 		offset += titleLen
 
 		// Read poster (1 byte length + data)
@@ -552,7 +558,7 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 		if offset+posterLen > len(data) {
 			break
 		}
-		poster := string(data[offset : offset+posterLen])
+		poster := hotlineText(data[offset : offset+posterLen])
 		offset += posterLen
 
 		// Skip flavor text (1 byte length + data) and article size (2 bytes)
@@ -619,9 +625,9 @@ func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *
 
 	// Parse article data from transaction fields
 	var article hotline.NewsArtData
-	article.Title = string(t.GetField(hotline.FieldNewsArtTitle).Data)
-	article.Poster = string(t.GetField(hotline.FieldNewsArtPoster).Data)
-	article.Data = string(t.GetField(hotline.FieldNewsArtData).Data)
+	article.Title = hotlineText(t.GetField(hotline.FieldNewsArtTitle).Data)
+	article.Poster = hotlineText(t.GetField(hotline.FieldNewsArtPoster).Data)
+	article.Data = hotlineText(t.GetField(hotline.FieldNewsArtData).Data)
 	article.Data = strings.ReplaceAll(article.Data, "\r", "\n")
 
 	dateField := t.GetField(hotline.FieldNewsArtDate)

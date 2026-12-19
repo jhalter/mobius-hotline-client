@@ -11,10 +11,16 @@ type DebugBuffer struct {
 	content strings.Builder
 }
 
+// Write appends log output. Logged values can hold raw server text, so
+// bytes that are not valid UTF-8 are decoded as Mac Roman (see hotlineText)
+// rather than reaching the logs screen.
 func (db *DebugBuffer) Write(p []byte) (int, error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	return db.content.Write(p)
+	if _, err := db.content.WriteString(hotlineText(p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 func (db *DebugBuffer) String() string {

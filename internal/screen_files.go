@@ -227,8 +227,9 @@ func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
 	for _, f := range files {
 		items = append(items, fileItem{
 			name:     string(f.Name),
+			label:    hotlineText(f.Name),
 			isFolder: bytes.Equal(f.Type[:], []byte("fldr")),
-			size:     binary.BigEndian.Uint32(f.FileSize[:]) / 1024,
+			size:     binary.BigEndian.Uint32(f.FileSize[:]),
 			fileType: f.Type,
 			creator:  f.Creator,
 		})

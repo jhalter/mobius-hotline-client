@@ -136,14 +136,20 @@ type accountsScreenKeyMap struct {
 }
 
 func (k accountsScreenKeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.New, k.Enter, k.Esc}
+	return []key.Binding{k.New, k.Enter, k.Esc, moreHelpBinding}
 }
 
 func (k accountsScreenKeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.New, k.Enter, k.Esc},
+		{accountsNavigateBinding, accountsFilterBinding},
+		{k.New, k.Enter, k.Esc, lessHelpBinding},
 	}
 }
+
+var (
+	accountsNavigateBinding = key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("↑/↓", "navigate"))
+	accountsFilterBinding   = key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))
+)
 
 // AccountsScreen is a self-contained BubbleTea model for managing user accounts
 type AccountsScreen struct {
@@ -175,7 +181,7 @@ func NewAccountsScreen(accounts []accountItem, userAccess hotline.AccessBitmap, 
 		items[i] = acct
 	}
 
-	l := list.New(items, newAccountDelegate(), m.width-4, m.height-10)
+	l := list.New(items, newAccountDelegate(), m.width-8, m.height-11)
 	l.SetShowTitle(false)
 	l.SetFilteringEnabled(true)
 	l.SetShowStatusBar(false)
@@ -211,11 +217,12 @@ func NewAccountsScreen(accounts []accountItem, userAccess hotline.AccessBitmap, 
 	}
 }
 
-func newAccountDelegate() list.DefaultDelegate {
-	d := list.NewDefaultDelegate()
-	d.Styles = style.ListItemStyles
-	d.ShowDescription = true
-	return d
+func newAccountDelegate() columnDelegate {
+	return newColumnDelegate([]listColumn{
+		{Title: "Login", Width: 20},
+		{Title: "Name"},
+		{Title: "Password", Width: 8},
+	})
 }
 
 // Init implements tea.Model
@@ -245,6 +252,7 @@ func (s *AccountsScreen) View() tea.View {
 	content := style.RenderSubscreen(s.width, s.height, "Accounts",
 		lipgloss.JoinVertical(
 			lipgloss.Left,
+			newAccountDelegate().Header(s.list.Width()),
 			s.list.View(),
 			" ",
 			lipgloss.JoinHorizontal(
@@ -260,7 +268,7 @@ func (s *AccountsScreen) View() tea.View {
 func (s *AccountsScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(width-4, height-10)
+	s.list.SetSize(width-8, height-11)
 }
 
 // UpdateAccounts refreshes the account list with new data
@@ -288,6 +296,14 @@ func (s *AccountsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) 
 		if item, ok := s.list.SelectedItem().(accountItem); ok {
 			return s, func() tea.Msg { return AccountEditRequestMsg{Account: item} }
 		}
+	case "?":
+		if s.list.FilterState() != list.Filtering {
+			s.help.ShowAll = !s.help.ShowAll
+			return s, nil
+		}
+		var cmd tea.Cmd
+		s.list, cmd = s.list.Update(msg)
+		return s, cmd
 	case "esc":
 		return s, func() tea.Msg { return AccountsCancelledMsg{} }
 	default:
@@ -341,7 +357,7 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 			case hotline.FieldUserLogin:
 				acct.login = string(hotline.EncodeString(subField.Data))
 			case hotline.FieldUserName:
-				acct.name = string(subField.Data)
+				acct.name = hotlineText(subField.Data)
 			case hotline.FieldUserAccess:
 				if len(subField.Data) >= 8 {
 					copy(acct.access[:], subField.Data)

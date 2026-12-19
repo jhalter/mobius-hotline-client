@@ -9,7 +9,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/table"
 	"github.com/google/uuid"
+	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
 
@@ -77,38 +79,47 @@ func (m *Model) reduceFileInfoMessage(session *ServerSession, msg fileInfoMsg) d
 // fileInfoModal is deliberately pure so transaction routing can format a file
 // response without mutating whichever session happens to be active.
 func fileInfoModal(fileInfoMessage fileInfoMsg) deferredGlobalModal {
-	// Format file info for display
-	var contentBuilder strings.Builder
-	labelStyle := lipgloss.NewStyle().Bold(true)
+	const dateFormat = "Jan 2, 2006 3:04 PM"
 
-	contentBuilder.WriteString(fmt.Sprintf("%s %s\n\n", labelStyle.Render("File:"), fileInfoMessage.fileName))
-
+	rows := [][]string{{"File", fileInfoMessage.fileName}}
 	if fileInfoMessage.fileTypeString != "" {
-		contentBuilder.WriteString(fmt.Sprintf("%s     %s\n", labelStyle.Render("Type:"), fileInfoMessage.fileTypeString))
+		rows = append(rows, []string{"Type", fileInfoMessage.fileTypeString})
 	}
 	if fileInfoMessage.fileCreatorString != "" {
-		contentBuilder.WriteString(fmt.Sprintf("%s  %s\n", labelStyle.Render("Creator:"), fileInfoMessage.fileCreatorString))
+		rows = append(rows, []string{"Creator", fileInfoMessage.fileCreatorString})
 	}
-	if fileInfoMessage.fileTypeString != "" || fileInfoMessage.fileCreatorString != "" {
-		contentBuilder.WriteString("\n")
-	}
-
-	contentBuilder.WriteString(fmt.Sprintf("%s  %s\n", labelStyle.Render("Created:"), fileInfoMessage.createDate.Format("Jan 2, 2006 3:04 PM")))
-	contentBuilder.WriteString(fmt.Sprintf("%s %s\n\n", labelStyle.Render("Modified:"), fileInfoMessage.modifyDate.Format("Jan 2, 2006 3:04 PM")))
-
+	rows = append(rows,
+		[]string{"Created", fileInfoMessage.createDate.Format(dateFormat)},
+		[]string{"Modified", fileInfoMessage.modifyDate.Format(dateFormat)},
+	)
 	if fileInfoMessage.hasFileSize {
-		sizeKB := float64(fileInfoMessage.fileSize) / 1024.0
-		contentBuilder.WriteString(fmt.Sprintf("%s     %.2f KB (%d bytes)\n\n", labelStyle.Render("Size:"), sizeKB, fileInfoMessage.fileSize))
+		rows = append(rows, []string{"Size", fmt.Sprintf("%s (%d bytes)", formatBytes(int64(fileInfoMessage.fileSize)), fileInfoMessage.fileSize)})
 	}
 
+	labelStyle := style.TableHeaderStyle.Align(lipgloss.Right)
+	info := table.New().
+		Border(lipgloss.RoundedBorder()).
+		BorderStyle(style.TableBorderStyle).
+		BorderColumn(false).
+		Rows(rows...).
+		StyleFunc(func(row, col int) lipgloss.Style {
+			if col == 0 {
+				return labelStyle
+			}
+			return style.TableCellStyle
+		}).
+		Render()
+
+	content := info
 	if fileInfoMessage.comment != "" {
-		contentBuilder.WriteString(fmt.Sprintf("%s\n%s\n", labelStyle.Render("Comment:"), fileInfoMessage.comment))
+		comment := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Italic(true).Render(fileInfoMessage.comment)
+		content = lipgloss.JoinVertical(lipgloss.Left, info, "", style.TableHeaderStyle.UnsetPadding().Render("Comment"), comment)
 	}
 
 	return deferredGlobalModal{
 		modalType: ModalTypeGeneric,
 		title:     "File Information",
-		content:   contentBuilder.String(),
+		content:   content,
 		buttons:   []string{"Close"},
 	}
 }

@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -26,6 +25,7 @@ type HomeRefreshBannerMsg struct{}
 type HomeScreen struct {
 	width, height int
 	welcomeBanner string
+	bannerPhase   int // shifts the banner gradient to animate it
 }
 
 // NewHomeScreen creates a new home screen
@@ -42,6 +42,11 @@ func (s *HomeScreen) Init() tea.Cmd {
 	return nil
 }
 
+// AdvanceBanner moves the banner gradient one step.
+func (s *HomeScreen) AdvanceBanner() {
+	s.bannerPhase++
+}
+
 // Update implements ScreenModel
 func (s *HomeScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -56,44 +61,52 @@ func (s *HomeScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	return s, nil
 }
 
+// homeMenuItem renders one menu entry with its hotkey drawn as a keycap.
+func homeMenuItem(hotkey, label string) string {
+	keycap := lipgloss.NewStyle().
+		Foreground(style.CurrentTheme.BackgroundPanel).
+		Background(style.CurrentTheme.HotlineRed).
+		Bold(true).
+		Padding(0, 1).
+		Render(hotkey)
+	return keycap + "  " + label
+}
+
 // View implements ScreenModel
 func (s *HomeScreen) View() tea.View {
+	theme := style.CurrentTheme
+	banner := style.HotlineBanner(strings.TrimRight(s.welcomeBanner, "\n"), s.bannerPhase)
+
+	menu := lipgloss.JoinVertical(
+		lipgloss.Left,
+		homeMenuItem("j", "Join Server"),
+		homeMenuItem("b", "Bookmarks"),
+		homeMenuItem("t", "Browse Tracker"),
+		homeMenuItem("s", "Settings"),
+		homeMenuItem("q", "Quit"),
+	)
+
+	footer := lipgloss.NewStyle().
+		Foreground(theme.TextMuted).
+		Render("ctrl+r new banner  ·  ctrl+l logs")
+
+	inner := lipgloss.NewStyle().Padding(1, 3).Render(
+		lipgloss.JoinVertical(lipgloss.Left, banner, "", menu, "", footer),
+	)
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForegroundBlend(style.CometBorder(lipgloss.Width(inner), lipgloss.Height(inner), s.bannerPhase)...).
+		Render(inner)
+
 	content := lipgloss.Place(
 		s.width,
 		s.height,
 		lipgloss.Center,
 		lipgloss.Center,
-		lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(style.ColorHotlineRed).
-			Padding(1, 3).
-			Render(
-				lipgloss.NewStyle().
-					Render(
-						lipgloss.JoinVertical(
-							lipgloss.Left,
-							lipgloss.NewStyle().
-								Foreground(style.ColorHotlineRed).
-								Render(s.welcomeBanner),
-							lipgloss.NewStyle().
-								Render(strings.Join(
-									[]string{
-										fmt.Sprintf("%s Join Server", style.HotkeyStyle.Render("(j)")),
-										fmt.Sprintf("%s Bookmarks", style.HotkeyStyle.Render("(b)")),
-										fmt.Sprintf("%s Browse Tracker", style.HotkeyStyle.Render("(t)")),
-										fmt.Sprintf("%s Settings", style.HotkeyStyle.Render("(s)")),
-										fmt.Sprintf("%s Quit", style.HotkeyStyle.Render("(q)")),
-									},
-									"\n",
-								)),
-						),
-					),
-			),
-		lipgloss.WithWhitespaceChars(style.CurrentTheme.BackgroundChar),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(style.Subtle)),
+		box,
+		style.BackdropWhitespace()...,
 	)
-	t := tea.NewView(content)
-	return t
+	return tea.NewView(content)
 }
 
 // SetSize updates the screen dimensions

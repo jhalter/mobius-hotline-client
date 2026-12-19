@@ -20,8 +20,8 @@ type LoadingScreen struct {
 // NewLoadingScreen creates a new loading screen instance
 func NewLoadingScreen(message string, m *Model) (*LoadingScreen, tea.Cmd) {
 	s := spinner.New()
-	s.Spinner = spinner.Dot
-	s.Style = lipgloss.NewStyle().Foreground(style.CurrentTheme.DialogBorder)
+	s.Spinner = spinner.Points
+	s.Style = lipgloss.NewStyle().Foreground(style.CurrentTheme.Accent).Bold(true)
 
 	screen := &LoadingScreen{
 		spinner: s,
@@ -60,27 +60,14 @@ func (s *LoadingScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	return s, nil
 }
 
-// View renders the loading screen
+// View renders the loading dialog. The root model draws it centered over a
+// dimmed copy of the screen beneath.
 func (s *LoadingScreen) View() tea.View {
-	title := lipgloss.NewStyle().Align(lipgloss.Center).Render(style.Rainbow(lipgloss.NewStyle(), "Loading", style.Blends))
-
 	body := lipgloss.NewStyle().
-		Padding(1).
-		Width(50).
-		Align(lipgloss.Center).
-		Render(s.spinner.View() + " " + s.message)
-
-	content := lipgloss.Place(s.width, s.height,
-		lipgloss.Center, lipgloss.Center,
-		style.DialogBoxStyle.Render(lipgloss.JoinVertical(
-			lipgloss.Center,
-			title,
-			body,
-		)),
-		lipgloss.WithWhitespaceChars(style.CurrentTheme.BackgroundChar),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(style.Subtle)),
-	)
-	return tea.NewView(content)
+		Width(46).
+		Render(s.spinner.View() + "  " + s.message)
+	hint := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("esc cancel")
+	return tea.NewView(style.RenderDialog("Loading", lipgloss.JoinVertical(lipgloss.Left, body, "", hint)))
 }
 
 // SetSize updates dimensions

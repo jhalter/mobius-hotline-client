@@ -103,12 +103,11 @@ func TestAccountSaveDeleteSuccessAndRefreshFlow(t *testing.T) {
 	}
 	saved := runCommandAs[accountSaveSuccessMsg](t, saveCmd)
 	_, successCmd := m.handleAccountSaveSuccessMsg(saved)
-	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || m.modalScreen.GetTitle() != "Account Saved" {
-		t.Fatal("account save success did not open confirmation modal")
+	if m.CurrentScreen() != ScreenAccounts || len(m.toasts) == 0 || m.toasts[len(m.toasts)-1].text != "Account saved" {
+		t.Fatal("account save success did not show a confirmation toast")
 	}
 	runHandlerBatchCommand(t, successCmd, 1)
 
-	m.PopScreen()
 	m.PushScreen(ScreenAccountEdit)
 	_, deleteCmd := m.handleAccountsDeleteMsg(AccountsDeleteMsg{Login: "alice"})
 	if m.CurrentScreen() != ScreenAccounts {
@@ -116,8 +115,8 @@ func TestAccountSaveDeleteSuccessAndRefreshFlow(t *testing.T) {
 	}
 	deleted := runCommandAs[accountDeleteSuccessMsg](t, deleteCmd)
 	_, successCmd = m.handleAccountDeleteSuccessMsg(deleted)
-	if m.CurrentScreen() != ScreenModal || m.modalScreen.GetTitle() != "Account Deleted" {
-		t.Fatal("account delete success did not open confirmation modal")
+	if m.CurrentScreen() != ScreenAccounts || m.toasts[len(m.toasts)-1].text != "Account deleted" {
+		t.Fatal("account delete success did not show a confirmation toast")
 	}
 	runHandlerBatchCommand(t, successCmd, 1)
 

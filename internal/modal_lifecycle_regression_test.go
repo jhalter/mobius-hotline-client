@@ -37,7 +37,7 @@ func TestComposeCompletionAdvancesDeferredModal(t *testing.T) {
 			deferNext: func(m *Model, _ *ServerSession) {
 				_, _ = m.Update(errorMsg{text: "deferred compose error"})
 			},
-			wantTitle: "⚠️  Error",
+			wantTitle: "✖ Error",
 		},
 	}
 
@@ -65,7 +65,7 @@ func TestComposeCompletionAdvancesDeferredModal(t *testing.T) {
 			if cmd == nil || m.CurrentScreen() != ScreenModal || m.modalScreen.GetTitle() != test.wantTitle || countScreen(m.screenHistory, ScreenModal) != 1 {
 				t.Fatalf("compose completion: cmd=%v title=%q screen=%v history=%v", cmd != nil, m.modalScreen.GetTitle(), m.CurrentScreen(), m.screenHistory)
 			}
-			if test.wantTitle == "⚠️  Error" && !strings.Contains(m.modalScreen.content, "deferred compose error") {
+			if test.wantTitle == "✖ Error" && !strings.Contains(m.modalScreen.content, "deferred compose error") {
 				t.Fatalf("deferred error payload = %q", m.modalScreen.content)
 			}
 		})
@@ -74,7 +74,7 @@ func TestComposeCompletionAdvancesDeferredModal(t *testing.T) {
 
 func TestGlobalNoticesAndPrivateMessagesShareOneModalSlot(t *testing.T) {
 	for _, order := range []string{"pm then global", "global then pm"} {
-		for _, kind := range []string{"error", "file info", "account save success", "account delete success"} {
+		for _, kind := range []string{"error", "file info"} {
 			t.Run(order+"/"+kind, func(t *testing.T) {
 				m := newTestModel(t)
 				session := newTestSession("global-pm-slot")
@@ -249,7 +249,7 @@ func TestPrivateMessageDismissalYieldsToHigherPriorityModals(t *testing.T) {
 			}
 
 			_, globalCmd := m.Update(SessionMsg{SessionID: session.ID, Msg: agreedMsg{}})
-			if globalCmd == nil || m.modalScreen.GetTitle() != "⚠️  Error" || !strings.Contains(m.modalScreen.content, "queued global notice") ||
+			if globalCmd == nil || m.modalScreen.GetTitle() != "✖ Error" || !strings.Contains(m.modalScreen.content, "queued global notice") ||
 				len(session.privateMessages) != 1 || countScreen(m.screenHistory, ScreenModal) != 1 {
 				t.Fatalf("agreement did not yield to global: cmd=%v PMs=%v modal=%#v history=%v", globalCmd != nil, session.privateMessages, m.modalScreen, m.screenHistory)
 			}
@@ -268,7 +268,7 @@ func dispatchGlobalNotice(t *testing.T, m *Model, kind string) (string, string) 
 	switch kind {
 	case "error":
 		_, _ = m.Update(errorMsg{text: "error payload"})
-		return "⚠️  Error", "error payload"
+		return "✖ Error", "error payload"
 	case "file info":
 		_, _ = m.Update(fileInfoMsg{
 			fileName:    "payload.txt",
@@ -279,12 +279,6 @@ func dispatchGlobalNotice(t *testing.T, m *Model, kind string) (string, string) 
 			fileSize:    123,
 		})
 		return "File Information", "file payload"
-	case "account save success":
-		_, _ = m.Update(accountSaveSuccessMsg{})
-		return "Account Saved", ""
-	case "account delete success":
-		_, _ = m.Update(accountDeleteSuccessMsg{})
-		return "Account Deleted", ""
 	default:
 		t.Fatalf("unknown global notice %q", kind)
 		return "", ""

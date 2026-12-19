@@ -4,95 +4,126 @@ import (
 	"fmt"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
-// Tab bar styles
-var (
-	tabActiveStyle = lipgloss.NewStyle().
-			Bold(true).
-			Background(style.CurrentTheme.Accent).
-			Padding(0, 1)
+// tabNewConnection marks the "+" tab in tab bar hit regions.
+const tabNewConnection = -1
 
-	tabInactiveStyle = lipgloss.NewStyle().
-				Foreground(style.CurrentTheme.TextMuted).
-				Background(style.CurrentTheme.BorderMuted).
-				Padding(0, 1)
+// tabRegion is the horizontal span of one tab in the rendered tab bar, used
+// to map mouse clicks back to a session.
+type tabRegion struct {
+	start, end   int // [start, end) columns
+	sessionIndex int // session index, or tabNewConnection
+}
 
-	tabActivityStyle = lipgloss.NewStyle().
-				Foreground(style.CurrentTheme.Highlight).
-				Bold(true)
+func tabStyles() (active, inactive, activity, bar lipgloss.Style) {
+	t := style.CurrentTheme
+	active = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(t.TextColor).
+		Background(t.Highlight).
+		Padding(0, 1)
+	inactive = lipgloss.NewStyle().
+		Foreground(t.TextMuted).
+		Background(t.BackgroundRaised).
+		Padding(0, 1)
+	activity = lipgloss.NewStyle().
+		Foreground(t.Accent).
+		Background(t.BackgroundRaised).
+		Bold(true)
+	bar = lipgloss.NewStyle().Background(t.BackgroundPanel)
+	return active, inactive, activity, bar
+}
 
-	tabBarStyle = lipgloss.NewStyle().
-			Background(style.CurrentTheme.BackgroundPanel)
-)
+// tabLabel returns the display label for a session's tab.
+func tabLabel(session *ServerSession, isActive bool) string {
+	label := session.DisplayName
+	if label == "" {
+		label = session.Address
+	}
+	// Active tabs get more space; truncate by display width so multi-byte
+	// characters are never split.
+	maxWidth := 15
+	if isActive {
+		maxWidth = 25
+	}
+	return ansi.Truncate(label, maxWidth, "…")
+}
+
+// tabBar renders the tab bar and the column span of each tab.
+func (m *Model) tabBar() (string, []tabRegion) {
+	if len(m.sessions) == 0 {
+		return "", nil
+	}
+	activeStyle, inactiveStyle, activityStyle, barStyle := tabStyles()
+
+	var tabs []string
+	var regions []tabRegion
+	x := 0
+	// add appends a rendered piece of the bar; clickable pieces also record
+	// the span they cover.
+	add := func(rendered string, clickable bool, sessionIndex int) {
+		width := lipgloss.Width(rendered)
+		if clickable {
+			regions = append(regions, tabRegion{start: x, end: x + width, sessionIndex: sessionIndex})
+		}
+		tabs = append(tabs, rendered)
+		x += width
+	}
+
+	appName := lipgloss.NewStyle().
+		Background(style.CurrentTheme.BackgroundPanel).
+		PaddingRight(1).
+		Render(" " + style.GradientTitle("Mobius"))
+	add(appName, false, 0)
+
+	gap := barStyle.Render(" ")
+	for i, session := range m.sessions {
+		isActive := i == m.activeSessionIndex
+		shortcut := fmt.Sprintf("F%d", i+1)
+		label := tabLabel(session, isActive)
+
+		var tab string
+		if isActive {
+			tab = activeStyle.Render(shortcut + " " + label)
+		} else {
+			content := shortcut + " " + label
+			if session.hasUnreadActivity {
+				// "F2 name ●", with the dot in the accent color.
+				tab = inactiveStyle.PaddingRight(0).Render(content+" ") +
+					activityStyle.Render("●") +
+					inactiveStyle.PaddingLeft(0).Render("")
+			} else {
+				tab = inactiveStyle.Render(content)
+			}
+		}
+		add(tab, true, i)
+		add(gap, false, 0)
+	}
+
+	add(inactiveStyle.Render("+ ctrl+k"), true, tabNewConnection)
+
+	tabLine := lipgloss.JoinHorizontal(lipgloss.Top, tabs...)
+	return barStyle.Width(m.width).Render(tabLine), regions
+}
 
 // RenderTabBar renders the horizontal tab bar showing all connected servers
 func (m *Model) RenderTabBar() string {
-	if len(m.sessions) == 0 {
-		return ""
+	bar, _ := m.tabBar()
+	return bar
+}
+
+// tabAt returns the tab under column x of the tab bar.
+func (m *Model) tabAt(x int) (int, bool) {
+	_, regions := m.tabBar()
+	for _, region := range regions {
+		if x >= region.start && x < region.end {
+			return region.sessionIndex, true
+		}
 	}
-
-	var tabs []string
-
-	// Prepend app name with gradient styling
-	appName := style.ApplyBoldForegroundGrad("Mobius", style.CurrentTheme.GradientStart, style.CurrentTheme.GradientEnd)
-	appNameStyled := lipgloss.NewStyle().
-		Background(style.CurrentTheme.BackgroundPanel).
-		PaddingRight(2).
-		Render(appName)
-	tabs = append(tabs, appNameStyled)
-
-	for i, session := range m.sessions {
-		isActive := i == m.activeSessionIndex
-
-		// Determine tab label
-		tabLabel := session.DisplayName
-		if tabLabel == "" {
-			tabLabel = session.Address
-		}
-		// Truncate long names - active tabs get more space
-		maxLen := 15
-		if isActive {
-			maxLen = 25
-		}
-		if len(tabLabel) > maxLen {
-			tabLabel = tabLabel[:maxLen-3] + "..."
-		}
-
-		// Keyboard shortcut indicator
-		shortcut := fmt.Sprintf("F%d", i+1) // F1-F9, F10 for 10th
-
-		// Activity indicator
-		indicator := ""
-		if session.hasUnreadActivity && i != m.activeSessionIndex {
-			indicator = tabActivityStyle.Render("*")
-		}
-
-		// Build tab content
-		tabContent := fmt.Sprintf("%s %s%s", shortcut, tabLabel, indicator)
-
-		// Style based on active state
-		var styledTab string
-		if isActive {
-			styledTab = tabActiveStyle.Render(tabContent)
-		} else {
-			styledTab = tabInactiveStyle.Render(tabContent)
-		}
-
-		tabs = append(tabs, styledTab)
-	}
-
-	// Add "+" tab for new connections
-	plusContent := "ctrl+k +"
-	plusTab := tabInactiveStyle.Render(plusContent)
-	tabs = append(tabs, plusTab)
-
-	// Join tabs horizontally
-	tabLine := lipgloss.JoinHorizontal(lipgloss.Top, tabs...)
-
-	// Add padding to fill width
-	return tabBarStyle.Width(m.width).Render(tabLine)
+	return 0, false
 }
 
 // TabBarHeight returns the height of the tab bar (1 line when visible, 0 otherwise)
@@ -101,24 +132,4 @@ func (m *Model) TabBarHeight() int {
 		return 1
 	}
 	return 0
-}
-
-// updateTabBarStyles updates tab bar colors based on current theme
-func updateTabBarStyles() {
-	tabActiveStyle = lipgloss.NewStyle().
-		Bold(true).
-		Background(style.CurrentTheme.Accent).
-		Padding(0, 1)
-
-	tabInactiveStyle = lipgloss.NewStyle().
-		Foreground(style.CurrentTheme.TextMuted).
-		Background(style.CurrentTheme.BorderMuted).
-		Padding(0, 1)
-
-	tabActivityStyle = lipgloss.NewStyle().
-		Foreground(style.CurrentTheme.Highlight).
-		Bold(true)
-
-	tabBarStyle = lipgloss.NewStyle().
-		Background(style.CurrentTheme.BackgroundPanel)
 }

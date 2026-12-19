@@ -75,7 +75,7 @@ func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
 	if screen.width != 120 || screen.height != 50 {
 		t.Fatalf("screen size = %dx%d", screen.width, screen.height)
 	}
-	if view := screen.View().Content; !strings.Contains(view, "Files") {
+	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "Files") {
 		t.Fatalf("files view omitted title: %q", view)
 	}
 }
@@ -85,7 +85,7 @@ func TestFileItemPresentationAndDelegate(t *testing.T) {
 		code string
 		want string
 	}{
-		{code: "JPEG", want: "🖼️"},
+		{code: "JPEG", want: "🎨"},
 		{code: "PDF ", want: "📄"},
 		{code: "MooV", want: "🎬"},
 		{code: "ZIP ", want: "📦"},
@@ -106,8 +106,8 @@ func TestFileItemPresentationAndDelegate(t *testing.T) {
 	if folder.FilterValue() != "Folder" || folder.Title() != "📁 Folder" || folder.Description() != "Folder" {
 		t.Fatalf("folder presentation = %q / %q / %q", folder.FilterValue(), folder.Title(), folder.Description())
 	}
-	file := fileItem{name: "File", size: 12, fileType: [4]byte{'T', 'E', 'X', 'T'}}
-	if file.Title() != "📝 File" || file.Description() != "12 KB" {
+	file := fileItem{name: "File", size: 12 * 1024, fileType: [4]byte{'T', 'E', 'X', 'T'}}
+	if file.Title() != "📝 File" || file.Description() != "12.0 KB" {
 		t.Fatalf("file presentation = %q / %q", file.Title(), file.Description())
 	}
 	delegate := newFileDelegate()
@@ -245,11 +245,11 @@ func TestNewsScreenVisibilityAndPresentation(t *testing.T) {
 		t.Fatal("news item presentation is incorrect")
 	}
 	article := newsArticleItem{title: "Subject", poster: "Alice", depth: 1, hasChildren: true}
-	if article.FilterValue() != "Subject" || !strings.Contains(article.Title(), "› Subject") || !strings.Contains(article.Description(), "Alice") {
+	if article.FilterValue() != "Subject" || !strings.Contains(article.Title(), "▸ Subject") || !strings.Contains(article.Description(), "Alice") {
 		t.Fatal("article presentation is incorrect")
 	}
 	article.isExpanded = true
-	if !strings.Contains(article.Title(), "∨ Subject") {
+	if !strings.Contains(article.Title(), "▾ Subject") {
 		t.Fatalf("expanded title = %q", article.Title())
 	}
 
@@ -258,7 +258,7 @@ func TestNewsScreenVisibilityAndPresentation(t *testing.T) {
 		t.Fatalf("news size = %dx%d", screen.width, screen.height)
 	}
 	screen.SetCategories([]newsItem{{name: "General"}})
-	if view := screen.View().Content; !strings.Contains(view, "News") {
+	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "News") {
 		t.Fatalf("news view omitted title: %q", view)
 	}
 	if len(newNewsBundleDelegate().ShortHelp()) == 0 || len(newNewsArticleDelegate().FullHelp()) == 0 {
@@ -292,7 +292,7 @@ func TestTasksScreenRendersTaskStatesAndHandlesEscape(t *testing.T) {
 	if screen.Init() != nil || len(screen.keys.ShortHelp()) != 1 || len(screen.keys.FullHelp()) != 1 {
 		t.Fatal("tasks initialization/help is incorrect")
 	}
-	content := screen.View().Content
+	content := ansi.Strip(screen.View().Content)
 	for _, want := range []string{"Active Downloads", "active.bin", "Recent Completed", "done.bin", "failed.bin"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("tasks view omitted %q: %q", want, content)
@@ -325,7 +325,7 @@ func TestServerScreenKeysChatUsersAndView(t *testing.T) {
 		{ID: [2]byte{0, 1}, Name: "Alice", Flags: []byte{0, 0}},
 		{ID: [2]byte{0, 2}, Name: "Bob", Flags: []byte{0, 3}},
 	})
-	if len(screen.keys.ShortHelp()) == 0 || len(screen.keys.FullHelp()) != 1 {
+	if len(screen.keys.ShortHelp()) == 0 || len(screen.keys.FullHelp()) != 3 {
 		t.Fatal("server help is empty")
 	}
 
@@ -378,7 +378,7 @@ func TestServerScreenKeysChatUsersAndView(t *testing.T) {
 	if !strings.Contains(screen.chatContent, "Alice:") || !strings.Contains(screen.wrapChatMessage("hello"), "hello") {
 		t.Fatalf("chat content = %q", screen.chatContent)
 	}
-	if view := screen.View().Content; !strings.Contains(view, "Alice") || !strings.Contains(view, "Bob") {
+	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "Alice") || !strings.Contains(view, "Bob") {
 		t.Fatalf("server view omitted users: %q", view)
 	}
 
@@ -409,7 +409,7 @@ func TestTabBarRendering(t *testing.T) {
 	m.activeSessionIndex = 0
 	m.width = 100
 	bar := ansi.Strip(m.RenderTabBar())
-	for _, want := range []string{"Mobius", "F1", "A very long active ser...", "F2", "example.org:...", "*", "ctrl+k +"} {
+	for _, want := range []string{"Mobius", "F1", "A very long active serve…", "F2", "example.org:55…", "●", "+ ctrl+k"} {
 		if !strings.Contains(bar, want) {
 			t.Fatalf("tab bar omitted %q: %q", want, bar)
 		}
@@ -417,7 +417,6 @@ func TestTabBarRendering(t *testing.T) {
 	if m.TabBarHeight() != 1 {
 		t.Fatalf("TabBarHeight() = %d, want 1", m.TabBarHeight())
 	}
-	updateTabBarStyles()
 }
 
 func keyPress(text string) tea.KeyPressMsg {

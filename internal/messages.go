@@ -220,6 +220,16 @@ type accountItem struct {
 
 func (a accountItem) FilterValue() string { return a.login }
 func (a accountItem) Title() string       { return a.login }
+
+// Cells renders the account as a table row: login, name, password.
+func (a accountItem) Cells() []string {
+	password := ""
+	if a.hasPass {
+		password = "••••"
+	}
+	return []string{a.login, a.name, password}
+}
+
 func (a accountItem) Description() string {
 	desc := a.name
 	if a.hasPass {
