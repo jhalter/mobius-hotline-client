@@ -54,6 +54,7 @@ type serverScreenKeyMap struct {
 	Logs         key.Binding
 	Accounts     key.Binding
 	Disconnect   key.Binding
+	JumpToLatest key.Binding
 	Send         key.Binding
 	FocusUsers   key.Binding
 	FocusChat    key.Binding
@@ -74,7 +75,8 @@ func (k serverScreenKeyMap) ShortHelp() []key.Binding {
 	if k.Accounts.Enabled() {
 		bindings = append(bindings, k.Accounts)
 	}
-	bindings = append(bindings, k.Disconnect)
+	// Disconnect and JumpToLatest share esc; only one is enabled at a time.
+	bindings = append(bindings, k.Disconnect, k.JumpToLatest)
 	return bindings
 }
 
@@ -101,7 +103,7 @@ type ServerScreen struct {
 	chatMessages    []string // Store original formatted messages for re-wrapping
 	chatContent     string   // Rendered chat content
 	chatError       string   // Last local outbound chat failure
-	chatWasAtBottom bool     // Track scroll position for smart auto-scroll
+	chatUnread      int      // Messages received while scrolled back
 	focusOnUserList bool     // true = user list focused, false = chat input focused
 	selectedUserIdx int      // index of selected user in userList
 	serverName      string   // Connected server name
@@ -139,6 +141,11 @@ func NewServerScreen(m *Model) *ServerScreen {
 		Disconnect: key.NewBinding(
 			key.WithKeys("esc"),
 			key.WithHelp("esc", "disconnect"),
+		),
+		JumpToLatest: key.NewBinding(
+			key.WithKeys("esc"),
+			key.WithHelp("esc", "latest"),
+			key.WithDisabled(),
 		),
 		Send: key.NewBinding(
 			key.WithKeys("enter"),
@@ -242,6 +249,7 @@ func (s *ServerScreen) View() tea.View {
 		Border(chatBorder).
 		BorderForeground(chatBorderColor).
 		Render(s.chatViewport.View())
+	chatView = s.overlayScrollbackIndicator(chatView)
 
 	// User list area - use double border when focused
 	userBorder := lipgloss.RoundedBorder()
@@ -276,6 +284,10 @@ func (s *ServerScreen) View() tea.View {
 
 // SetSize updates dimensions
 func (s *ServerScreen) SetSize(width, height int) {
+	// Capture before resizing: a smaller viewport would otherwise leave a
+	// chat that was following the conversation stranded in scrollback.
+	wasAtBottom := s.chatViewport.AtBottom()
+
 	s.width = width
 	s.height = height
 
@@ -292,14 +304,74 @@ func (s *ServerScreen) SetSize(width, height int) {
 	s.userViewport.SetWidth(25)
 	s.userViewport.SetHeight(height - 9)
 
-	// Rebuild chat content with new width
+	// Rebuild chat content with new width, staying pinned to the latest
+	// message unless the user had deliberately scrolled back.
 	s.rebuildChatContent()
+	if wasAtBottom {
+		s.chatViewport.GotoBottom()
+	}
+	s.syncScrollback()
+}
+
+// scrolledBack reports whether the chat is showing history rather than the
+// latest message.
+func (s *ServerScreen) scrolledBack() bool {
+	return !s.chatViewport.AtBottom()
+}
+
+// syncScrollback updates state derived from the chat scroll position. It must
+// be called after anything that can move the chat viewport.
+func (s *ServerScreen) syncScrollback() {
+	scrolledBack := s.scrolledBack()
+	if !scrolledBack {
+		s.chatUnread = 0
+	}
+	s.keys.JumpToLatest.SetEnabled(scrolledBack)
+	s.keys.Disconnect.SetEnabled(!scrolledBack)
+}
+
+// scrollbackIndicator returns the label shown over the chat while scrolled back.
+func (s *ServerScreen) scrollbackIndicator() string {
+	label := "Jump to latest"
+	switch {
+	case s.chatUnread == 1:
+		label = "1 new message"
+	case s.chatUnread > 1:
+		label = fmt.Sprintf("%d new messages", s.chatUnread)
+	}
+	return fmt.Sprintf("↓ %s (%s)", label, s.keys.JumpToLatest.Help().Key)
+}
+
+// overlayScrollbackIndicator composites the scrollback indicator over the
+// bottom row of the rendered chat pane when the chat is scrolled back.
+func (s *ServerScreen) overlayScrollbackIndicator(chatView string) string {
+	if !s.scrolledBack() {
+		return chatView
+	}
+
+	indicator := style.ScrollbackIndicatorStyle.Render(s.scrollbackIndicator())
+	x := (lipgloss.Width(chatView) - lipgloss.Width(indicator)) / 2
+	y := lipgloss.Height(chatView) - 2 // last row inside the bottom border
+	if x < 1 || y < 1 {
+		return chatView // pane too small to hold the indicator
+	}
+
+	return lipgloss.NewCompositor(
+		lipgloss.NewLayer(chatView),
+		lipgloss.NewLayer(indicator).X(x).Y(y).Z(1),
+	).Render()
 }
 
 // handleKeys handles keyboard input
 func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
+		// Esc leaves scrollback first; only an esc at the latest message disconnects.
+		if s.scrolledBack() {
+			s.chatViewport.GotoBottom()
+			s.syncScrollback()
+			return s, nil
+		}
 		return s, func() tea.Msg { return ServerDisconnectRequestedMsg{} }
 
 	case "tab":
@@ -345,6 +417,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		} else if !s.focusOnUserList {
 			// Scroll chat viewport up when chat input is focused
 			s.chatViewport.ScrollUp(1)
+			s.syncScrollback()
 		}
 		return s, nil
 
@@ -354,6 +427,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		} else if !s.focusOnUserList {
 			// Scroll chat viewport down when chat input is focused
 			s.chatViewport.ScrollDown(1)
+			s.syncScrollback()
 		}
 		return s, nil
 
@@ -361,6 +435,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		if !s.focusOnUserList {
 			// Page up in chat viewport
 			s.chatViewport.PageUp()
+			s.syncScrollback()
 		}
 		return s, nil
 
@@ -368,6 +443,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		if !s.focusOnUserList {
 			// Page down in chat viewport
 			s.chatViewport.PageDown()
+			s.syncScrollback()
 		}
 		return s, nil
 
@@ -375,6 +451,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		if !s.focusOnUserList {
 			// Jump to top of chat
 			s.chatViewport.GotoTop()
+			s.syncScrollback()
 		}
 		return s, nil
 
@@ -382,6 +459,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		if !s.focusOnUserList {
 			// Jump to bottom of chat
 			s.chatViewport.GotoBottom()
+			s.syncScrollback()
 		}
 		return s, nil
 
@@ -438,15 +516,19 @@ func (s *ServerScreen) SetUserList(users []hotline.User) {
 // AddChatMessage adds a new chat message and updates the viewport
 func (s *ServerScreen) AddChatMessage(formattedMsg string) {
 	// Track if viewport was at bottom before adding
-	s.chatWasAtBottom = s.chatViewport.AtBottom()
+	wasAtBottom := s.chatViewport.AtBottom()
 
 	s.chatMessages = append(s.chatMessages, formattedMsg)
 	s.rebuildChatContent()
 
-	// Auto-scroll to bottom if user was already at bottom
-	if s.chatWasAtBottom {
+	// Follow the conversation if the user was already at the bottom;
+	// otherwise leave their place alone and count the message as unread.
+	if wasAtBottom {
 		s.chatViewport.GotoBottom()
+	} else {
+		s.chatUnread++
 	}
+	s.syncScrollback()
 }
 
 // FocusChatInput sets focus to the chat input

@@ -19,28 +19,29 @@ var ColorHotlineRed = lipgloss.Color("196")
 
 // Style variables - regenerated when theme changes.
 var (
-	AppStyle           lipgloss.Style
-	HotkeyStyle        lipgloss.Style
-	ServerTitleStyle   lipgloss.Style
-	SubTitleStyle      lipgloss.Style
-	BoxStyle           lipgloss.Style
-	AdminUserStyle     lipgloss.Style
-	AwayUserStyle      lipgloss.Style
-	AwayAdminUserStyle lipgloss.Style
-	UsernameStyle      lipgloss.Style
-	SubScreenStyle     lipgloss.Style
-	TaskWidgetStyle    lipgloss.Style
-	TaskActiveStyle    lipgloss.Style
-	TaskCompleteStyle  lipgloss.Style
-	TaskFailedStyle    lipgloss.Style
-	CategoryStyle      lipgloss.Style
-	TitleStyle         lipgloss.Style
-	DialogBoxStyle     lipgloss.Style
-	Subtle             color.Color
-	Blends             []color.Color
-	FormTheme          huh.Theme
-	ListItemStyles     list.DefaultItemStyles
-	HelpStyles         help.Styles
+	AppStyle                 lipgloss.Style
+	HotkeyStyle              lipgloss.Style
+	ServerTitleStyle         lipgloss.Style
+	SubTitleStyle            lipgloss.Style
+	BoxStyle                 lipgloss.Style
+	AdminUserStyle           lipgloss.Style
+	AwayUserStyle            lipgloss.Style
+	AwayAdminUserStyle       lipgloss.Style
+	UsernameStyle            lipgloss.Style
+	SubScreenStyle           lipgloss.Style
+	TaskWidgetStyle          lipgloss.Style
+	TaskActiveStyle          lipgloss.Style
+	TaskCompleteStyle        lipgloss.Style
+	TaskFailedStyle          lipgloss.Style
+	CategoryStyle            lipgloss.Style
+	TitleStyle               lipgloss.Style
+	DialogBoxStyle           lipgloss.Style
+	ScrollbackIndicatorStyle lipgloss.Style
+	Subtle                   color.Color
+	Blends                   []color.Color
+	FormTheme                huh.Theme
+	ListItemStyles           list.DefaultItemStyles
+	HelpStyles               help.Styles
 )
 
 func init() {
@@ -117,6 +118,12 @@ func regenerateStyles() {
 	TitleStyle = lipgloss.NewStyle().
 		Bold(true).
 		Foreground(t.Highlight)
+
+	ScrollbackIndicatorStyle = lipgloss.NewStyle().
+		Bold(true).
+		Padding(0, 1).
+		Foreground(t.TextColor).
+		Background(t.Highlight)
 
 	DialogBoxStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).

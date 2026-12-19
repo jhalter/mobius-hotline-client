@@ -74,7 +74,8 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `ctrl+b` | Message board |
 | `ctrl+a` | Accounts (if you have permission) |
 | `ctrl+t` | Transfers |
-| `esc` | Disconnect |
+| `↑` / `↓`, `pgup` / `pgdn`, `home` / `end` | Scroll back through chat |
+| `esc` | Return to the latest chat message when scrolled back; otherwise disconnect |
 
 **Files:** `enter` opens a folder or downloads a file, `tab` shows file info, and `ctrl+u` uploads.
 **News:** `ctrl+p` posts a new article, `ctrl+r` replies, and `space` expands or collapses a thread.
