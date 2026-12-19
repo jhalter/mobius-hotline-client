@@ -1,79 +1,128 @@
 # Mobius Hotline Client
 
-Mobius Hotline Client is a cross-platform command line [Hotline](https://en.wikipedia.org/wiki/Hotline_Communications) client implemented in Golang.
+A terminal client for [Hotline](https://en.wikipedia.org/wiki/Hotline_Communications), the late-90s chat, news, and file-sharing network that still has active servers today. Runs on macOS, Linux, BSD, and Windows.
 
-## Goals
+![Mobius Hotline Client connected to a server, showing public chat and the user list](https://github.com/user-attachments/assets/bdc71179-08ba-40fe-a521-7fb03ba11c51)
 
-* Provide a fully featured CLI Hotline for modern macOS, Linux, BSD, and Windows.
-* Provide an example of how to use the [hotline](https://github.com/jhalter/mobius) package to build a client
+## Install
 
-## Project Status
+**Homebrew (macOS / Linux)**
 
-| Feature                    | Done |
-|----------------------------|------|
-| Trackers listing           | ✓    |
-| Connect to servers         | ✓    |
-| Server accounts            | ✓    |
-| Server bookmarks           | ✓    |
-| Change name & icon         | ✓    |
-| Display server agreement   | ✓    |
-| Public chat                | ✓    |
-| Private messages           | ✓    |
-| User list                  | ✓    |
-| User administration        | ✓    |
-| News reading               | ✓    |
-| News posting               | ✓    |
-| Message board reading      | ✓    |
-| Message board posting      | ✓    |
-| File browsing              | ✓    |
-| File downloading           | ✓    |
-| File uploading             | ✓    |
-| File info                  | ✓    |
-| File management            | ✓    |
-| Folder downloading         | x    |
-| Folder uploading           | x    |
-
-## Usage
-
+```bash
+brew install jhalter/mobius-hotline-client/mobius-hotline-client
 ```
-mobius-hotline-client [flags]
+
+**Prebuilt binaries**
+
+Download an archive for your platform (Linux, macOS, or Windows; amd64 or arm64) from the [releases page](https://github.com/jhalter/mobius-hotline-client/releases).
+
+**From source** (requires Go 1.25+)
+
+```bash
+go install github.com/jhalter/mobius-hotline-client@latest
 ```
+
+## Quick start
+
+```bash
+mobius-hotline-client
+```
+
+On first launch the client creates a config file at `~/.mobius-client-config.yaml` with a default username and a bookmark for The Mobius Strip. From the home screen:
+
+- `t` to browse servers listed on the tracker (`hltracker.com:5498` by default)
+- `b` to open your bookmarks
+- `j` to join a server by address
+- `s` to set your name, icon, sounds, and download folder
+
+Once connected, type to chat and press `enter` to send. Press `ctrl+l` at any time to see the log, which is useful if a connection fails.
+
+## Features
+
+- Browse trackers and connect with guest or account logins, including TLS
+- Multiple simultaneous server connections in tabs
+- Public chat, private messages, and the user list
+- Threaded news and the classic message board, with reading and posting
+- File browsing, downloads, uploads, file info, and file management, with a transfer queue
+- User account administration
+- Bookmarks, a custom name and icon, server agreements, and optional sounds
+
+**Not yet supported:** folder downloads and folder uploads.
+
+## Keyboard shortcuts
+
+Each screen shows the keys it accepts in a help bar at the bottom. These are the ones worth knowing up front:
+
+**Anywhere**
+
+| Key | Action |
+|-----|--------|
+| `ctrl+k` | Quick menu: join a server, bookmarks, tracker |
+| `F1`–`F10` | Switch to server tab 1–10 |
+| `ctrl+tab` / `ctrl+shift+tab` | Next / previous server tab |
+| `ctrl+l` | Logs |
+| `ctrl+q` | Quit |
+
+**Connected to a server**
+
+| Key | Action |
+|-----|--------|
+| `enter` | Send chat message, or message the selected user |
+| `tab` | Switch focus between chat and the user list |
+| `ctrl+f` | Files |
+| `ctrl+n` | News |
+| `ctrl+b` | Message board |
+| `ctrl+a` | Accounts (if you have permission) |
+| `ctrl+t` | Transfers |
+| `esc` | Disconnect |
+
+**Files:** `enter` opens a folder or downloads a file, `tab` shows file info, and `ctrl+u` uploads.
+**News:** `ctrl+p` posts a new article, `ctrl+r` replies, and `space` expands or collapses a thread.
+
+## Configuration
+
+Settings are stored in `~/.mobius-client-config.yaml`. Most of them can be changed from the settings screen (`s` on the home screen), and bookmarks from the bookmarks screen. To use a different file:
+
+```bash
+mobius-hotline-client -config ./my-config.yaml
+```
+
+Example:
+
+```yaml
+Username: unnamed
+IconID: 414
+Tracker: hltracker.com:5498
+EnableBell: false        # ring the terminal bell on new chat messages
+EnableSounds: false      # play classic Hotline sound effects
+DownloadDir: ""          # defaults to ~/Downloads/Hotline
+Bookmarks:
+  - Name: The Mobius Strip
+    Addr: mobius.trtphotl.com:5500
+    Login: guest
+    Password: ""
+    TLS: false
+```
+
+Bookmark passwords are stored in plain text. The client writes the file with owner-only (`0600`) permissions.
 
 ### Flags
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-config` | OS-dependent (see below) | Path to config file |
-| `-log-level` | `info` | Log level (`debug` or `info`) |
+| `-config` | `~/.mobius-client-config.yaml` | Path to the config file (created if missing) |
+| `-log-level` | `info` | `debug` or `info`. Logs appear in the in-app log screen (`ctrl+l`), not on stderr |
 
-### Config File Locations
+## Development
 
-The client looks for the config file in the following locations by default:
-
-- **Linux**: `/usr/local/etc/mobius-client-config.yaml`
-- **macOS**: `/usr/local/etc/mobius-client-config.yaml` or `/opt/homebrew/etc/mobius-client-config.yaml`
-- **Windows**: `mobius-client-config.yaml` (current directory)
-
-To use a config file in a different location:
+The UI is built with [Bubble Tea v2](https://github.com/charmbracelet/bubbletea) and follows the Elm architecture. See [docs/screen-architecture.md](docs/screen-architecture.md) for how screens, sessions, and routing fit together.
 
 ```bash
-mobius-hotline-client -config ./mobius-client-config.yaml
-```
-
-## Testing
-
-The test suite covers Bubble Tea state reduction and navigation, session-scoped
-server messages, protocol parsing (including malformed-input fuzz seeds), file
-transfer helpers, task management, and key screen behaviors. CI enforces a 90%
-total statement-coverage baseline so coverage cannot silently return to zero.
-
-Run the normal suite locally:
-
-```bash
+go build .
 go test ./...
 ```
 
-Run the same race-enabled coverage check used by CI:
+CI runs the race detector and vet, and requires at least 90% statement coverage. To run the same checks locally:
 
 ```bash
 go test -race -covermode=atomic -coverprofile=coverage.out ./...
@@ -81,6 +130,6 @@ go tool cover -func=coverage.out
 go vet ./...
 ```
 
-## Screenshots
+## Related
 
-![alt](https://github.com/user-attachments/assets/bdc71179-08ba-40fe-a521-7fb03ba11c51)
+- [Mobius](https://github.com/jhalter/mobius): the Hotline server and Go protocol library this client is built on. This client also serves as an example of using that library to build a client.
