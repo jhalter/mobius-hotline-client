@@ -16,7 +16,7 @@ brew install jhalter/mobius-hotline-client/mobius-hotline-client
 
 Download an archive for your platform (Linux, macOS, or Windows; amd64 or arm64) from the [releases page](https://github.com/jhalter/mobius-hotline-client/releases).
 
-**From source** (requires Go 1.25+)
+**From source** (requires Go 1.27+)
 
 ```bash
 go install github.com/jhalter/mobius-hotline-client@latest

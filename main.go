@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/charmbracelet/log"
+	"charm.land/log/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/jhalter/mobius-hotline-client/internal"
-	"github.com/muesli/termenv"
 )
 
 // Values swapped in by go-releaser at build time
@@ -50,7 +50,7 @@ func main() {
 
 	// Force color output for logger.
 	// By default, the charm logger package disables color for non-TTY.
-	logHandler.SetColorProfile(termenv.TrueColor)
+	logHandler.SetColorProfile(colorprofile.TrueColor)
 	logHandler.SetLevel(logLevels[*logLevel])
 
 	logger := slog.New(logHandler)

@@ -8,7 +8,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/compat"
-	"github.com/charmbracelet/x/exp/charmtone"
+	"charm.land/tone"
 	"github.com/lucasb-eyer/go-colorful"
 	"github.com/muesli/gamut"
 )
@@ -139,7 +139,7 @@ func regenerateStyles() {
 		styles.Focused.SelectSelector = styles.Focused.SelectSelector.Foreground(t.Highlight)
 		styles.Focused.SelectedOption = styles.Focused.SelectedOption.Foreground(t.Highlight)
 		styles.Focused.FocusedButton = styles.Focused.FocusedButton.
-			Foreground(charmtone.Ash).
+			Foreground(tone.Ash).
 			Background(t.Highlight)
 		styles.Focused.BlurredButton = styles.Focused.BlurredButton.
 			Foreground(t.TextMuted).
@@ -150,7 +150,7 @@ func regenerateStyles() {
 		styles.Blurred.TextInput.Prompt = styles.Blurred.TextInput.Prompt.Foreground(t.TextMuted)
 		styles.Blurred.SelectedOption = styles.Blurred.SelectedOption.Foreground(t.Highlight)
 		styles.Blurred.FocusedButton = styles.Blurred.FocusedButton.
-			Foreground(charmtone.Ash).
+			Foreground(tone.Ash).
 			Background(t.Highlight)
 		styles.Blurred.BlurredButton = styles.Blurred.BlurredButton.
 			Foreground(t.TextMuted).

@@ -3,11 +3,11 @@ package style
 import (
 	"image/color"
 
-	"github.com/charmbracelet/x/exp/charmtone"
+	"charm.land/tone"
 )
 
 // Theme defines the color palette for the application UI.
-// Uses the CharmTone color palette from github.com/charmbracelet/x/exp/charmtone
+// Uses the CharmTone color palette from charm.land/tone
 type Theme struct {
 	Name string
 
@@ -51,20 +51,20 @@ type Theme struct {
 // Uses the CharmTone color palette as the default and only theme.
 var CurrentTheme = Theme{
 	Name:            "CharmTone",
-	TextColor:       charmtone.Salt,
-	TextMuted:       charmtone.Squid,
-	TextSubtle:      charmtone.Oyster,
-	Highlight:       charmtone.Charple,
-	Accent:          charmtone.Dolly,
-	Success:         charmtone.Guac,
-	Error:           charmtone.Sriracha,
-	Admin:           charmtone.Sriracha,
-	BorderPrimary:   charmtone.Charple,
-	BorderMuted:     charmtone.Charcoal,
-	BackgroundPanel: charmtone.Pepper,
-	DialogBorder:    charmtone.Sapphire,
-	GradientStart:   charmtone.Coral,
-	GradientEnd:     charmtone.Sriracha,
-	Subtle:          charmtone.Charcoal,
+	TextColor:       tone.Salt,
+	TextMuted:       tone.Squid,
+	TextSubtle:      tone.Oyster,
+	Highlight:       tone.Charple,
+	Accent:          tone.Dolly,
+	Success:         tone.Guac,
+	Error:           tone.Sriracha,
+	Admin:           tone.Sriracha,
+	BorderPrimary:   tone.Charple,
+	BorderMuted:     tone.Charcoal,
+	BackgroundPanel: tone.Pepper,
+	DialogBorder:    tone.Sapphire,
+	GradientStart:   tone.Coral,
+	GradientEnd:     tone.Sriracha,
+	Subtle:          tone.Charcoal,
 	BackgroundChar:  "☃",
 }
