@@ -41,6 +41,25 @@ func TestResolveDownloadPath(t *testing.T) {
 	}
 }
 
+func TestResolveDownloadPathAvoidsOrphanedSidecar(t *testing.T) {
+	dir := t.TempDir()
+	// A sidecar left behind after its data file was moved away.
+	if err := os.WriteFile(filepath.Join(dir, "._About This Area"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "._About This Area (1)"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := resolveDownloadPath(dir, "About This Area")
+	if err != nil {
+		t.Fatalf("resolveDownloadPath() error = %v", err)
+	}
+	if want := filepath.Join(dir, "About This Area (2)"); got != want {
+		t.Fatalf("resolveDownloadPath() = %q, want %q", got, want)
+	}
+}
+
 func TestResolveDownloadPathRejectsTraversal(t *testing.T) {
 	dir := t.TempDir()
 	for _, fileName := range []string{"", ".", "..", "../escape", "sub/file", `sub\file`, filepath.Join(string(filepath.Separator), "tmp", "escape")} {

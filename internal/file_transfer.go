@@ -449,7 +449,7 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 		m.logger.Info("Resource fork", "size", resForkSize)
 
 		// Save resource fork as AppleDouble
-		resourcePath = filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
+		resourcePath = appleDoubleSidecarPath(localPath)
 		resFile, err := openOutput(resourcePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			m.logger.Error("create resource fork file failed", "err", err)
@@ -562,32 +562,46 @@ func (m *Model) copyWithTaskProgress(dst io.Writer, src io.Reader, size int64, p
 	return nil
 }
 
+// resolveDownloadPath picks where a download is stored, renaming it when the
+// name is taken. A name counts as taken when either the file or its
+// AppleDouble sidecar exists, so a download with a resource fork never
+// collides with a sidecar left behind by an earlier one.
 func resolveDownloadPath(downloadDir, fileName string) (string, error) {
 	if fileName == "" || fileName == "." || fileName == ".." ||
 		filepath.IsAbs(fileName) || strings.ContainsAny(fileName, `/\`) {
 		return "", fmt.Errorf("unsafe file name %q", fileName)
 	}
 
-	basePath := filepath.Join(downloadDir, fileName)
-
-	// Check for conflicts and auto-rename
-	if _, err := os.Stat(basePath); err == nil {
-		ext := filepath.Ext(fileName)
-		nameWithoutExt := strings.TrimSuffix(fileName, ext)
-
-		for i := 1; ; i++ {
-			newPath := filepath.Join(downloadDir, fmt.Sprintf("%s (%d)%s", nameWithoutExt, i, ext))
-			if _, err := os.Stat(newPath); os.IsNotExist(err) {
-				return newPath, nil
-			} else if err != nil {
-				return "", fmt.Errorf("check download path: %w", err)
-			}
+	ext := filepath.Ext(fileName)
+	nameWithoutExt := strings.TrimSuffix(fileName, ext)
+	candidate := fileName
+	for i := 1; ; i++ {
+		taken, err := downloadNameTaken(downloadDir, candidate)
+		if err != nil {
+			return "", fmt.Errorf("check download path: %w", err)
 		}
-	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("check download path: %w", err)
+		if !taken {
+			return filepath.Join(downloadDir, candidate), nil
+		}
+		candidate = fmt.Sprintf("%s (%d)%s", nameWithoutExt, i, ext)
 	}
+}
 
-	return basePath, nil
+// appleDoubleSidecarPath is where the resource fork of the file at path is kept.
+func appleDoubleSidecarPath(path string) string {
+	return filepath.Join(filepath.Dir(path), "._"+filepath.Base(path))
+}
+
+func downloadNameTaken(downloadDir, name string) (bool, error) {
+	path := filepath.Join(downloadDir, name)
+	for _, p := range []string{path, appleDoubleSidecarPath(path)} {
+		if _, err := os.Lstat(p); err == nil {
+			return true, nil
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // writeAppleDoubleHeader writes a minimal AppleDouble header for resource fork storage
@@ -668,7 +682,7 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 	}
 
 	// Validate any AppleDouble sidecar and locate its resource fork.
-	resPath := filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
+	resPath := appleDoubleSidecarPath(localPath)
 	resFile, resForkSize, err := openAppleDoubleResourceFork(resPath)
 	if err != nil {
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid AppleDouble resource fork: %w", err))
@@ -767,7 +781,7 @@ func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, loca
 	}
 
 	// Validate and open any AppleDouble resource fork.
-	resPath := filepath.Join(filepath.Dir(localPath), "._"+filepath.Base(localPath))
+	resPath := appleDoubleSidecarPath(localPath)
 	resFile, resForkSize, err := openAppleDoubleResourceFork(resPath)
 	if err != nil {
 		return nil, fmt.Errorf("validate AppleDouble resource fork: %w", err)

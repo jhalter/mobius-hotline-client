@@ -207,7 +207,7 @@ func TestPerformFileTransferReportsTruncatedProtocolPhases(t *testing.T) {
 	}
 }
 
-func TestPerformFileTransferPreservesExistingResourceSidecar(t *testing.T) {
+func TestPerformFileTransferRenamesAroundExistingResourceSidecar(t *testing.T) {
 	dataFork := []byte("data")
 	resourceFork := []byte("resource")
 	serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
@@ -237,13 +237,17 @@ func TestPerformFileTransferPreservesExistingResourceSidecar(t *testing.T) {
 	m := newTestModel(t)
 	msg := m.performFileTransfer(serverAddr, downloadDir, "download", "file.bin", [4]byte{}, 0)
 	status, ok := msg.(taskStatusMsg)
-	if !ok || status.status != TaskFailed || status.err == nil || !strings.Contains(status.err.Error(), "create resource fork file failed") {
-		t.Fatalf("download status = %#v, want sidecar collision failure", msg)
+	wantPath := filepath.Join(downloadDir, "file (1).bin")
+	if !ok || status.status != TaskCompleted || status.path != wantPath {
+		t.Fatalf("download status = %#v, want completion at %q", msg, wantPath)
 	}
 	assertServerDone(t, serverDone)
 
-	if _, err := os.Stat(filepath.Join(downloadDir, "file.bin")); !os.IsNotExist(err) {
-		t.Fatalf("failed download data file remains: %v", err)
+	if data, err := os.ReadFile(wantPath); err != nil || !bytes.Equal(data, dataFork) {
+		t.Fatalf("renamed data file = %q, %v, want %q", data, err, dataFork)
+	}
+	if sidecar, err := os.ReadFile(filepath.Join(downloadDir, "._file (1).bin")); err != nil || !bytes.HasSuffix(sidecar, resourceFork) {
+		t.Fatalf("renamed sidecar = %q, %v, want resource fork %q", sidecar, err, resourceFork)
 	}
 	got, err := os.ReadFile(sidecarPath)
 	if err != nil {
