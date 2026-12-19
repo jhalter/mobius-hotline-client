@@ -29,6 +29,12 @@ type Task struct {
 	LastBytes        int64
 	Error            error
 	LocalPath        string
+
+	// Folder transfers
+	IsFolder       bool
+	TotalItems     int
+	CompletedItems int
+	uploadItems    []folderUploadItem
 }
 
 type TaskManager struct {

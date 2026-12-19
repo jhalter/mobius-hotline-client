@@ -43,11 +43,9 @@ Once connected, type to chat and press `enter` to send. Press `ctrl+l` at any ti
 - Multiple simultaneous server connections in tabs
 - Public chat, private messages, and the user list
 - Threaded news and the classic message board, with reading and posting
-- File browsing, downloads, uploads, file info, and file management, with a transfer queue
+- File browsing, file and folder downloads and uploads, file info, and file management, with a transfer queue
 - User account administration
 - Bookmarks, a custom name and icon, server agreements, and optional sounds
-
-**Not yet supported:** folder downloads and folder uploads.
 
 ## Keyboard shortcuts
 
@@ -77,7 +75,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `↑` / `↓`, `pgup` / `pgdn`, `home` / `end` | Scroll back through chat |
 | `esc` | Return to the latest chat message when scrolled back; otherwise disconnect |
 
-**Files:** `enter` opens a folder or downloads a file, `tab` shows file info, and `ctrl+u` uploads.
+**Files:** `enter` opens a folder or downloads a file, `ctrl+d` downloads the selected file or folder, `tab` shows file info, and `ctrl+u` uploads. In the upload picker, `enter` opens a folder or uploads a file, and `ctrl+u` uploads the highlighted file or folder.
 **News:** `ctrl+p` posts a new article, `ctrl+r` replies, and `space` expands or collapses a thread.
 
 ## Configuration

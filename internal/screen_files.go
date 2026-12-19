@@ -15,10 +15,11 @@ import (
 // FilesCancelledMsg signals user wants to close files
 type FilesCancelledMsg struct{}
 
-// FilesDownloadMsg signals user wants to download a file
+// FilesDownloadMsg signals user wants to download a file or folder
 type FilesDownloadMsg struct {
 	FileName string
 	FilePath []string
+	IsFolder bool
 }
 
 // FilesGetInfoMsg signals user wants file info
@@ -145,6 +146,24 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 	case "ctrl+u":
 		return s, func() tea.Msg { return FilesUploadMsg{} }
+
+	case "ctrl+d":
+		// Download the selected file or folder
+		if item, ok := s.list.SelectedItem().(fileItem); ok && item.name != "<- Back" {
+			path := make([]string, len(s.filePath))
+			copy(path, s.filePath)
+			name := item.name
+			isFolder := item.isFolder
+
+			return s, func() tea.Msg {
+				return FilesDownloadMsg{
+					FileName: name,
+					FilePath: path,
+					IsFolder: isFolder,
+				}
+			}
+		}
+		return s, nil
 
 	case "enter":
 		if item, ok := s.list.SelectedItem().(fileItem); ok {

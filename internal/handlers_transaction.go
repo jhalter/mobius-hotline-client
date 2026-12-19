@@ -253,6 +253,59 @@ func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t 
 	return res, err
 }
 
+// checkTransferTransactionError is checkTransactionError for transfer replies:
+// a rejected request also fails the task that was waiting on it.
+func (m *Model) checkTransferTransactionError(ctx context.Context, t *hotline.Transaction) bool {
+	if t.ErrorCode == [4]byte{0, 0, 0, 0} {
+		return false
+	}
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       transferRejectedMsg{txID: t.ID, text: string(t.GetField(hotline.FieldError).Data)},
+	})
+	return true
+}
+
+func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
+	if m.checkTransferTransactionError(ctx, t) {
+		return nil, nil
+	}
+
+	refNumField := t.GetField(hotline.FieldRefNum)
+	transferSizeField := t.GetField(hotline.FieldTransferSize)
+	itemCountField := t.GetField(hotline.FieldFolderItemCount)
+
+	if refNumField == nil || len(refNumField.Data) < 4 ||
+		transferSizeField == nil || len(transferSizeField.Data) < 4 ||
+		itemCountField == nil || len(itemCountField.Data) < 2 {
+		return nil, fmt.Errorf("missing required fields in folder download response")
+	}
+
+	var refNumBytes [4]byte
+	copy(refNumBytes[:], refNumField.Data)
+
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg: folderDownloadReplyMsg{
+			txID:         t.ID,
+			refNum:       refNumBytes,
+			transferSize: binary.BigEndian.Uint32(transferSizeField.Data),
+			itemCount:    binary.BigEndian.Uint16(itemCountField.Data),
+		},
+	})
+
+	return nil, nil
+}
+
+// HandleUploadFolder handles the reply to a folder upload request, which
+// carries the same reference number field as a file upload reply.
+func (m *Model) HandleUploadFolder(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
+	if m.checkTransferTransactionError(ctx, t) {
+		return nil, nil
+	}
+	return m.HandleUploadFile(ctx, c, t)
+}
+
 func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
 	if m.checkTransactionError(ctx, t) {
 		return nil, nil

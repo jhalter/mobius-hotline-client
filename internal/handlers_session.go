@@ -183,8 +183,14 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case downloadReplyMsg:
 		return m.handleDownloadReplyForSession(session, sessionUpdate)
 
+	case folderDownloadReplyMsg:
+		return m.handleFolderDownloadReplyForSession(session, sessionUpdate)
+
 	case uploadReplyMsg:
 		return m.handleUploadReplyForSession(session, sessionUpdate)
+
+	case transferRejectedMsg:
+		return m, m.reduceTransferRejected(session, sessionUpdate)
 
 	case agreementMsg:
 		m.enqueueAgreement(session, sessionUpdate.text)

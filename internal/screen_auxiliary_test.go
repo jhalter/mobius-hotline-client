@@ -411,7 +411,7 @@ func TestFilePickerScreenSelectsFileAndTracksLocation(t *testing.T) {
 		t.Fatal("file picker initialization command is nil")
 	}
 	_, _ = screen.Update(cmd())
-	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "Select file to upload") || !strings.Contains(view, "upload.txt") {
+	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "Select file or folder to upload") || !strings.Contains(view, "upload.txt") {
 		t.Fatalf("file-picker view omitted fixture: %q", view)
 	}
 	_, cmd = screen.Update(keyPress("enter"))
@@ -423,7 +423,7 @@ func TestFilePickerScreenSelectsFileAndTracksLocation(t *testing.T) {
 	_, cmd = screen.Update(specialKey(tea.KeyEscape))
 	runCommandAs[FilePickerCancelledMsg](t, cmd)
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 101, Height: 42})
-	if screen.width != 101 || screen.height != 42 || screen.filePicker.Height() != 32 {
+	if screen.width != 101 || screen.height != 42 || screen.filePicker.Height() != 31 {
 		t.Fatalf("file-picker size = %dx%d, component height = %d", screen.width, screen.height, screen.filePicker.Height())
 	}
 }

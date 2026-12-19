@@ -143,9 +143,14 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 		FilePath:  filePath,
 		Status:    TaskPending,
 		StartTime: time.Now(),
+		IsFolder:  msg.IsFolder,
+	}
+	tranType := hotline.TranDownloadFile
+	if msg.IsFolder {
+		tranType = hotline.TranDownloadFldr
 	}
 	t := hotline.NewTransaction(
-		hotline.TranDownloadFile,
+		tranType,
 		[2]byte{},
 		hotline.NewField(hotline.FieldFileName, []byte(msg.FileName)),
 	)
@@ -251,7 +256,19 @@ func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) t
 			return fileUploadPreparedMsg{err: fmt.Errorf("failed to access file: %w", err)}
 		}
 		if fileInfo.IsDir() {
-			return fileUploadPreparedMsg{err: fmt.Errorf("folder uploads not yet supported")}
+			items, totalSize, err := scanUploadFolder(localPath)
+			if err != nil {
+				return fileUploadPreparedMsg{err: fmt.Errorf("failed to read folder: %w", err)}
+			}
+			return fileUploadPreparedMsg{
+				sessionID: sessionID,
+				localPath: localPath,
+				filePath:  filePath,
+				fileName:  filepath.Base(localPath),
+				fileSize:  totalSize,
+				isFolder:  true,
+				items:     items,
+			}
 		}
 		return fileUploadPreparedMsg{
 			sessionID: sessionID,

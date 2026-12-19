@@ -118,6 +118,7 @@ type filesMsg struct {
 type taskProgressMsg struct {
 	taskID string
 	bytes  int64
+	items  int // completed items of a folder transfer
 }
 
 type disconnectMsg struct {
@@ -148,6 +149,8 @@ type fileUploadPreparedMsg struct {
 	filePath  []string
 	fileName  string
 	fileSize  int64
+	isFolder  bool
+	items     []folderUploadItem // folder contents, parents before children
 	err       error
 }
 
@@ -156,6 +159,20 @@ type downloadReplyMsg struct {
 	refNum       [4]byte
 	transferSize uint32
 	fileSize     uint32
+}
+
+type folderDownloadReplyMsg struct {
+	txID         [4]byte
+	refNum       [4]byte
+	transferSize uint32
+	itemCount    uint16
+}
+
+// transferRejectedMsg reports that the server answered a transfer request with
+// an error, so the pending task can be failed instead of waiting forever.
+type transferRejectedMsg struct {
+	txID [4]byte
+	text string
 }
 
 type uploadReplyMsg struct {

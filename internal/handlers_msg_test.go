@@ -322,9 +322,13 @@ func TestFilePickerSelectionCoversFileDirectoryAndErrors(t *testing.T) {
 		m.activeSessionIndex = 0
 		m.PushScreen(ScreenFilePicker)
 		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "inside.txt"), []byte("abc"), 0o600); err != nil {
+			t.Fatalf("write folder content: %v", err)
+		}
 		got := runCommandAs[fileUploadPreparedMsg](t, m.handleFilePickerFileSelectedMsg(FilePickerFileSelectedMsg{Path: dir}))
-		if got.err == nil || !strings.Contains(got.err.Error(), "folder uploads") {
-			t.Fatalf("directory error = %v", got.err)
+		wantItems := []folderUploadItem{{relPath: "inside.txt", size: 3}}
+		if got.err != nil || !got.isFolder || got.fileName != filepath.Base(dir) || got.fileSize != 3 || !reflect.DeepEqual(got.items, wantItems) {
+			t.Fatalf("prepared folder upload = %#v", got)
 		}
 		m.PushScreen(ScreenFilePicker)
 		got = runCommandAs[fileUploadPreparedMsg](t, m.handleFilePickerFileSelectedMsg(FilePickerFileSelectedMsg{Path: filepath.Join(dir, "missing")}))

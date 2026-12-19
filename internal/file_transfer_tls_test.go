@@ -163,6 +163,28 @@ func TestTransfersUseSessionTLS(t *testing.T) {
 				return err
 			},
 		},
+		{
+			name:   "TLS folder download",
+			useTLS: true,
+			prepare: func(t *testing.T, m *Model, session *ServerSession) tea.Cmd {
+				txID := [4]byte{4}
+				m.taskManager.Add(&Task{ID: "tls-folder-download", FileName: "Folder", Status: TaskPending, IsFolder: true})
+				session.pendingDownloads[txID] = "tls-folder-download"
+				_, cmd := m.handleFolderDownloadReplyForSession(session, folderDownloadReplyMsg{txID: txID})
+				return cmd
+			},
+		},
+		{
+			name:   "TLS folder upload",
+			useTLS: true,
+			prepare: func(t *testing.T, m *Model, session *ServerSession) tea.Cmd {
+				txID := [4]byte{5}
+				m.taskManager.Add(&Task{ID: "tls-folder-upload", LocalPath: t.TempDir(), Status: TaskPending, IsFolder: true})
+				session.pendingUploads[txID] = "tls-folder-upload"
+				_, cmd := m.handleUploadReplyForSession(session, uploadReplyMsg{txID: txID})
+				return cmd
+			},
+		},
 	}
 
 	for _, test := range tests {

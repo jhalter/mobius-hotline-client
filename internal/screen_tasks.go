@@ -193,6 +193,9 @@ func (s *TasksScreen) renderTask(task *Task) string {
 
 	mutedStyle := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted)
 	stats := fmt.Sprintf("%d%% • %s / %s • %s • ETA: %s", pct, transferred, total, speed, eta)
+	if task.IsFolder {
+		stats += fmt.Sprintf(" • %d / %d items", task.CompletedItems, task.TotalItems)
+	}
 	b.WriteString(mutedStyle.Render(stats))
 
 	return b.String()
@@ -210,6 +213,9 @@ func (s *TasksScreen) renderCompletedTask(task *Task) string {
 		icon = successStyle.Render("✓")
 		duration := task.EndTime.Sub(task.StartTime)
 		status = fmt.Sprintf("%s • %s", formatBytes(task.TotalBytes), formatDuration(duration))
+		if task.IsFolder {
+			status = fmt.Sprintf("%d items • %s", task.TotalItems, status)
+		}
 	} else {
 		icon = errorStyle.Render("✗")
 		if task.Error != nil {

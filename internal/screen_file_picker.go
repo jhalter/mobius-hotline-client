@@ -2,6 +2,8 @@ package internal
 
 import (
 	"charm.land/bubbles/v2/filepicker"
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
@@ -9,7 +11,27 @@ import (
 
 // Messages sent from FilePickerScreen to parent
 
-// FilePickerFileSelectedMsg signals user selected a file for upload
+// filePickerUploadKey uploads the highlighted entry, whether file or folder.
+// Enter keeps its usual meaning: open a folder, or upload a file.
+const filePickerUploadKey = "ctrl+u"
+
+// filePickerKeyMap defines key bindings for the file picker help display
+type filePickerKeyMap struct {
+	Open   key.Binding
+	Upload key.Binding
+	Back   key.Binding
+	Cancel key.Binding
+}
+
+func (k filePickerKeyMap) ShortHelp() []key.Binding {
+	return []key.Binding{k.Open, k.Upload, k.Back, k.Cancel}
+}
+
+func (k filePickerKeyMap) FullHelp() [][]key.Binding {
+	return [][]key.Binding{k.ShortHelp()}
+}
+
+// FilePickerFileSelectedMsg signals user selected a file or folder for upload
 type FilePickerFileSelectedMsg struct {
 	Path string
 }
@@ -20,6 +42,8 @@ type FilePickerCancelledMsg struct{}
 // FilePickerScreen is a self-contained BubbleTea model for selecting files to upload
 type FilePickerScreen struct {
 	filePicker    filepicker.Model
+	help          help.Model
+	keys          filePickerKeyMap
 	width, height int
 
 	// Remember last location for next time
@@ -34,9 +58,20 @@ func NewFilePickerScreen(startDir string, m *Model) *FilePickerScreen {
 	fp.ShowHidden = false
 	fp.ShowPermissions = false
 	fp.SetHeight(20)
+	// The picker only records a selection for keys bound to both Open and
+	// Select, so the upload key is added to each.
+	fp.KeyMap.Open = key.NewBinding(key.WithKeys("l", "right", "enter", filePickerUploadKey), key.WithHelp("l", "open"))
+	fp.KeyMap.Select = key.NewBinding(key.WithKeys("enter", filePickerUploadKey), key.WithHelp("enter", "select"))
 
 	return &FilePickerScreen{
-		filePicker:   fp,
+		filePicker: fp,
+		help:       style.NewHelp(),
+		keys: filePickerKeyMap{
+			Open:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open/upload file")),
+			Upload: key.NewBinding(key.WithKeys(filePickerUploadKey), key.WithHelp(filePickerUploadKey, "upload file/folder")),
+			Back:   key.NewBinding(key.WithKeys("h", "left"), key.WithHelp("h", "back")),
+			Cancel: key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		},
 		width:        m.width,
 		height:       m.height,
 		lastLocation: startDir,
@@ -76,8 +111,9 @@ func (s *FilePickerScreen) View() tea.View {
 		style.SubScreenStyle.Width(s.width-20).Render(
 			lipgloss.JoinVertical(
 				lipgloss.Left,
-				style.SubTitleStyle.Render("Select file to upload"),
+				style.SubTitleStyle.Render("Select file or folder to upload"),
 				s.filePicker.View(),
+				s.help.View(s.keys),
 			),
 		),
 		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Background(style.CurrentTheme.BorderMuted)),
@@ -89,7 +125,7 @@ func (s *FilePickerScreen) View() tea.View {
 func (s *FilePickerScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.filePicker.SetHeight(height - 10)
+	s.filePicker.SetHeight(height - 11)
 }
 
 // handleKeys handles keyboard input
@@ -99,14 +135,21 @@ func (s *FilePickerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd
 		return s, func() tea.Msg { return FilePickerCancelledMsg{} }
 	}
 
+	// Folders are only selectable with the upload key; enter opens them. The
+	// picker keeps its last selection, so clear it before every key press.
+	s.filePicker.DirAllowed = msg.String() == filePickerUploadKey
+	s.filePicker.Path = ""
+	// Selecting a folder also opens it, so note where the selection was made.
+	selectionDir := s.filePicker.CurrentDirectory
+
 	// Update file picker with key
 	var cmd tea.Cmd
 	s.filePicker, cmd = s.filePicker.Update(msg)
 
 	// Check if file was selected
-	if didSelect, path := s.filePicker.DidSelectFile(msg); didSelect {
+	if didSelect, path := s.filePicker.DidSelectFile(msg); didSelect && path != "" {
 		// Remember location for next time
-		s.lastLocation = s.filePicker.CurrentDirectory
+		s.lastLocation = selectionDir
 		selectedPath := path
 		return s, func() tea.Msg {
 			return FilePickerFileSelectedMsg{Path: selectedPath}

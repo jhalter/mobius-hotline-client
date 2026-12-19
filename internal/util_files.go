@@ -62,40 +62,31 @@ func newFileDelegate() list.DefaultDelegate {
 	d.Styles = style.ListItemStyles
 
 	// Add custom help text for file-specific keys
+	bindings := []key.Binding{
+		key.NewBinding(
+			key.WithKeys("enter"),
+			key.WithHelp("enter", "open/download"),
+		),
+		key.NewBinding(
+			key.WithKeys("ctrl+d"),
+			key.WithHelp("ctrl+d", "download file/folder"),
+		),
+		key.NewBinding(
+			key.WithKeys("tab"),
+			key.WithHelp("tab", "file info"),
+		),
+		key.NewBinding(
+			key.WithKeys("ctrl+u"),
+			key.WithHelp("ctrl+u", "upload"),
+		),
+	}
+
 	d.ShortHelpFunc = func() []key.Binding {
-		return []key.Binding{
-			key.NewBinding(
-				key.WithKeys("enter"),
-				key.WithHelp("enter", "select"),
-			),
-			key.NewBinding(
-				key.WithKeys("tab"),
-				key.WithHelp("tab", "file info"),
-			),
-			key.NewBinding(
-				key.WithKeys("ctrl+u"),
-				key.WithHelp("ctrl+u", "upload file"),
-			),
-		}
+		return bindings
 	}
 
 	d.FullHelpFunc = func() [][]key.Binding {
-		return [][]key.Binding{
-			{
-				key.NewBinding(
-					key.WithKeys("enter"),
-					key.WithHelp("enter", "select"),
-				),
-				key.NewBinding(
-					key.WithKeys("tab"),
-					key.WithHelp("tab", "file info"),
-				),
-				key.NewBinding(
-					key.WithKeys("ctrl+u"),
-					key.WithHelp("ctrl+u", "upload file"),
-				),
-			},
-		}
+		return [][]key.Binding{bindings}
 	}
 
 	return d
