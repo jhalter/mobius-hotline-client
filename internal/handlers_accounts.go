@@ -43,15 +43,13 @@ func (m *Model) reduceAccountListMessage(session *ServerSession, accountListMess
 	session.hasUnreadActivity = true
 }
 
-func (m *Model) handleServerOpenAccountsMsg() {
+func (m *Model) handleServerOpenAccountsMsg() tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Request user accounts list
-	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranListUsers, [2]byte{})); err != nil {
-		m.logger.Error("Error requesting account list", "err", err)
-	}
+	return m.sendRequest(session, "request account list", hotline.NewTransaction(hotline.TranListUsers, [2]byte{}))
 }
 
 // AccountsScreen message handlers
@@ -91,7 +89,7 @@ func (m *Model) handleAccountsSaveMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, func() tea.Msg { return errorMsg{text: "No active server connection"} }
 	}
 	m.PopScreen()
-	return m, m.submitAccountChanges(session.hlClient, saveMsg)
+	return m, m.submitAccountChanges(session, saveMsg)
 }
 
 func (m *Model) handleAccountSaveSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -105,7 +103,7 @@ func (m *Model) handleAccountsDeleteMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, func() tea.Msg { return errorMsg{text: "No active server connection"} }
 	}
 	m.PopScreen()
-	return m, m.deleteAccount(session.hlClient, deleteMsg.Login)
+	return m, m.deleteAccount(session, deleteMsg.Login)
 }
 
 func (m *Model) handleAccountDeleteSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -117,12 +115,14 @@ func (m *Model) refreshAccountList() tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	client := session.hlClient
-	return func() tea.Msg {
-		if err := client.Send(hotline.NewTransaction(hotline.TranListUsers, [2]byte{})); err != nil {
-			m.logger.Error("Error refreshing account list", "err", err)
-			return errorMsg{text: fmt.Sprintf("Error refreshing account list: %v", err)}
-		}
-		return nil
-	}
+	return m.queueSend(session, outboundTransaction{
+		tran:   hotline.NewTransaction(hotline.TranListUsers, [2]byte{}),
+		action: "refresh account list",
+		result: func(err error) tea.Msg {
+			if err != nil {
+				return errorMsg{text: fmt.Sprintf("Error refreshing account list: %v", err)}
+			}
+			return nil
+		},
+	})
 }

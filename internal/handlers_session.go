@@ -185,6 +185,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 			session.messageBoardScreen.SetUserAccess(session.userAccess)
 		}
 
+	case outboxSentMsg:
+		return m, m.handleOutboxSent(session, sessionUpdate)
+
 	case chatSendResultMsg:
 		if sessionUpdate.err != nil && session.serverScreen != nil {
 			session.serverScreen.restoreFailedChat(sessionUpdate.text, sessionUpdate.err.Error())

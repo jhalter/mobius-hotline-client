@@ -124,17 +124,15 @@ func fileInfoModal(fileInfoMessage fileInfoMsg) deferredGlobalModal {
 	}
 }
 
-func (m *Model) handleServerOpenFilesMsg() {
+func (m *Model) handleServerOpenFilesMsg() tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Create fresh files screen
 	session.filesScreen = NewFilesScreen(m)
 	// Request file list (handler will push screen when response arrives)
-	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{})); err != nil {
-		m.logger.Error("Error requesting files", "err", err)
-	}
+	return m.sendRequest(session, "request file list", hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{}))
 }
 
 // FilesScreen message handlers
@@ -177,27 +175,28 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 	}
 	m.taskManager.Add(task)
 	sessionID := session.ID
-	client := session.hlClient
 	taskID := task.ID
-	return func() tea.Msg {
-		err := client.Send(t)
-		if err != nil {
-			m.logger.Error("Error sending download transaction", "err", err)
-			err = fmt.Errorf("failed to initiate download: %w", err)
-		}
-		return transferRequestResultMsg{
-			sessionID: sessionID,
-			taskID:    taskID,
-			txID:      t.ID,
-			err:       err,
-		}
-	}
+	return m.queueSend(session, outboundTransaction{
+		tran:   t,
+		action: "request download",
+		result: func(err error) tea.Msg {
+			if err != nil {
+				err = fmt.Errorf("failed to initiate download: %w", err)
+			}
+			return transferRequestResultMsg{
+				sessionID: sessionID,
+				taskID:    taskID,
+				txID:      t.ID,
+				err:       err,
+			}
+		},
+	})
 }
 
-func (m *Model) handleFilesGetInfoMsg(msg FilesGetInfoMsg) {
+func (m *Model) handleFilesGetInfoMsg(msg FilesGetInfoMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Create transaction with file name
 	t := hotline.NewTransaction(
@@ -212,9 +211,7 @@ func (m *Model) handleFilesGetInfoMsg(msg FilesGetInfoMsg) {
 		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(pathStr)))
 	}
 
-	if err := session.hlClient.Send(t); err != nil {
-		m.logger.Error("Error sending file info request", "err", err)
-	}
+	return m.sendRequest(session, "request file info", t)
 }
 
 func (m *Model) handleFilesUploadMsg() tea.Cmd {
@@ -224,10 +221,10 @@ func (m *Model) handleFilesUploadMsg() tea.Cmd {
 	return m.filePickerScreen.Init()
 }
 
-func (m *Model) handleFilesNavigateMsg(msg FilesNavigateMsg) {
+func (m *Model) handleFilesNavigateMsg(msg FilesNavigateMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Update files screen path
 	if session.filesScreen != nil {
@@ -235,9 +232,7 @@ func (m *Model) handleFilesNavigateMsg(msg FilesNavigateMsg) {
 	}
 	// Request new file list for this path
 	f := hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(strings.Join(msg.Path, "/")))
-	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{}, f)); err != nil {
-		m.logger.Error("Error requesting file list", "err", err)
-	}
+	return m.sendRequest(session, "request file list", hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{}, f))
 }
 
 // FilePickerScreen message handlers

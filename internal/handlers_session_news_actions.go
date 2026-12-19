@@ -38,18 +38,15 @@ func (m *Model) handleNewsCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleNewsNavigateToCategoryAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleNewsNavigateToCategoryMsg(msg.(NewsNavigateToCategoryMsg))
-	return m, nil
+	return m, m.handleNewsNavigateToCategoryMsg(msg.(NewsNavigateToCategoryMsg))
 }
 
 func (m *Model) handleNewsNavigateToBundleAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleNewsNavigateToBundleMsg(msg.(NewsNavigateToBundleMsg))
-	return m, nil
+	return m, m.handleNewsNavigateToBundleMsg(msg.(NewsNavigateToBundleMsg))
 }
 
 func (m *Model) handleNewsRequestArticleAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleNewsRequestArticleMsg(msg.(NewsRequestArticleMsg))
-	return m, nil
+	return m, m.handleNewsRequestArticleMsg(msg.(NewsRequestArticleMsg))
 }
 
 func (m *Model) handleNewsPostArticleAction(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -65,8 +62,7 @@ func (m *Model) handleNewsCreateCategoryAction(tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleNewsArticlePostedAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleNewsArticlePostedMsg(msg.(NewsArticlePostedMsg))
-	return m, nil
+	return m, m.handleNewsArticlePostedMsg(msg.(NewsArticlePostedMsg))
 }
 
 func (m *Model) handleNewsArticlePostCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
@@ -84,8 +80,7 @@ func (m *Model) handleNewsArticleViewReplyAction(msg tea.Msg) (tea.Model, tea.Cm
 }
 
 func (m *Model) handleNewsBundleCreatedAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleNewsBundleCreatedMsg(msg.(NewsBundleCreatedMsg))
-	return m, nil
+	return m, m.handleNewsBundleCreatedMsg(msg.(NewsBundleCreatedMsg))
 }
 
 func (m *Model) handleNewsBundleFormCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
@@ -94,8 +89,7 @@ func (m *Model) handleNewsBundleFormCancelledAction(tea.Msg) (tea.Model, tea.Cmd
 }
 
 func (m *Model) handleNewsCategoryCreatedAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleNewsCategoryCreatedMsg(msg.(NewsCategoryCreatedMsg))
-	return m, nil
+	return m, m.handleNewsCategoryCreatedMsg(msg.(NewsCategoryCreatedMsg))
 }
 
 func (m *Model) handleNewsCategoryFormCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
@@ -104,8 +98,7 @@ func (m *Model) handleNewsCategoryFormCancelledAction(tea.Msg) (tea.Model, tea.C
 }
 
 func (m *Model) handleLegacyNewsPostedAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleLegacyNewsPostedMsg(msg.(LegacyNewsPostedMsg))
-	return m, nil
+	return m, m.handleLegacyNewsPostedMsg(msg.(LegacyNewsPostedMsg))
 }
 
 func (m *Model) handleLegacyNewsPostCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {

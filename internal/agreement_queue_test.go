@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestConcurrentAgreementArrivalNeverReplacesVisibleAgreement(t *testing.T) {
@@ -133,7 +135,7 @@ func TestAgreementAgreeSubmissionIsSingleFlightAndRetryable(t *testing.T) {
 			!strings.Contains(m.modalScreen.errorText, "unrelated background error") {
 			t.Fatalf("background error changed in-flight agreement: notice=%v agree=%v submitting=%v", noticeCmd != nil, afterNoticeCmd != nil, session.agreementSubmitting)
 		}
-		result := firstCmd()
+		result := runOutboxAs[tea.Msg](t, m, session, firstCmd)
 		_, _ = m.Update(result)
 		_, afterSuccessCmd := m.Update(action)
 		if afterSuccessCmd != nil || !session.agreementSubmitting || len(conn.transactions(t)) != 1 {
@@ -157,7 +159,7 @@ func TestAgreementAgreeSubmissionIsSingleFlightAndRetryable(t *testing.T) {
 		if firstCmd == nil || duplicateCmd != nil {
 			t.Fatalf("initial failure submission: first=%v duplicate=%v", firstCmd != nil, duplicateCmd != nil)
 		}
-		_, errorCmd := m.Update(firstCmd())
+		_, errorCmd := m.Update(runOutboxAs[tea.Msg](t, m, session, firstCmd))
 		if errorCmd == nil || session.agreementSubmitting || !strings.Contains(m.modalScreen.errorText, "write failed") {
 			t.Fatalf("failure did not unlock retry: cmd=%v submitting=%v error=%q", errorCmd != nil, session.agreementSubmitting, m.modalScreen.errorText)
 		}
@@ -167,7 +169,7 @@ func TestAgreementAgreeSubmissionIsSingleFlightAndRetryable(t *testing.T) {
 		if retryCmd == nil || !session.agreementSubmitting {
 			t.Fatalf("retry was not accepted: cmd=%v submitting=%v", retryCmd != nil, session.agreementSubmitting)
 		}
-		_, _ = m.Update(retryCmd())
+		_, _ = m.Update(runOutboxAs[tea.Msg](t, m, session, retryCmd))
 		if len(retryConn.transactions(t)) != 1 || !session.agreementSubmitting {
 			t.Fatalf("retry transactions=%d submitting=%v", len(retryConn.transactions(t)), session.agreementSubmitting)
 		}
@@ -256,7 +258,7 @@ func TestConcurrentAgreementFailureRetryAndDeclineAdvanceQueue(t *testing.T) {
 	if sendCmd == nil {
 		t.Fatal("initial agreement send returned no command")
 	}
-	failedResult, ok := sendCmd().(SessionMsg)
+	failedResult, ok := runOutboxAs[tea.Msg](t, m, sessionA, sendCmd).(SessionMsg)
 	if !ok || failedResult.SessionID != sessionA.ID {
 		t.Fatalf("failed result = %#v", failedResult)
 	}
@@ -271,7 +273,7 @@ func TestConcurrentAgreementFailureRetryAndDeclineAdvanceQueue(t *testing.T) {
 	if retryCmd == nil {
 		t.Fatal("agreement retry returned no command")
 	}
-	retryResult, ok := retryCmd().(SessionMsg)
+	retryResult, ok := runOutboxAs[tea.Msg](t, m, sessionA, retryCmd).(SessionMsg)
 	if !ok || retryResult.SessionID != sessionA.ID || retryResult.Msg.(agreementSendResultMsg).err != nil {
 		t.Fatalf("retry result = %#v", retryResult)
 	}

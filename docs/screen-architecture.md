@@ -207,6 +207,12 @@ Keep ownership boundaries clear:
   mutations.
 - A `tea.Cmd` captures the immutable values and client reference it needs,
   performs I/O, and returns a typed result message for reduction.
+- Transactions for a session's server go through its outbox
+  ([`internal/session_outbox.go`](../internal/session_outbox.go)), never a
+  direct `hlClient.Send`. `queueSend` appends to the outbox in `Update` and
+  returns the command that writes it; only one write per session is in flight,
+  so transactions leave in the order queued. Each write has a deadline, and a
+  failed write closes the connection.
 - Hotline transaction callbacks in
   [`internal/handlers_transaction.go`](../internal/handlers_transaction.go)
   parse protocol data and enqueue messages with `Model.send`; they do not edit

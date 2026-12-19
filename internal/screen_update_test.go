@@ -23,8 +23,10 @@ func TestFilesScreenUpdateRoutesMessages(t *testing.T) {
 	if screen.width != 120 || screen.height != 50 {
 		t.Fatalf("files size = %dx%d", screen.width, screen.height)
 	}
-	_, _ = m.Update(FilesGetInfoMsg{FileName: "file.txt"})
-	_, _ = m.Update(FilesNavigateMsg{Path: []string{"Folder"}})
+	var sends []tea.Cmd
+	sends = append(sends, updateCmd(m.Update(FilesGetInfoMsg{FileName: "file.txt"})))
+	sends = append(sends, updateCmd(m.Update(FilesNavigateMsg{Path: []string{"Folder"}})))
+	runOutbox(t, m, session, tea.Batch(sends...))
 	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{hotline.TranGetFileInfo, hotline.TranGetFileNameList}) {
 		t.Fatalf("file transaction types = %v", got)
 	}
@@ -62,9 +64,11 @@ func TestNewsScreenUpdateRoutesMessages(t *testing.T) {
 	session.newsScreen = screen
 
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
-	_, _ = m.Update(NewsNavigateToCategoryMsg{Path: []string{"General"}})
-	_, _ = m.Update(NewsNavigateToBundleMsg{Path: []string{"Top"}})
-	_, _ = m.Update(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 7})
+	var sends []tea.Cmd
+	sends = append(sends, updateCmd(m.Update(NewsNavigateToCategoryMsg{Path: []string{"General"}})))
+	sends = append(sends, updateCmd(m.Update(NewsNavigateToBundleMsg{Path: []string{"Top"}})))
+	sends = append(sends, updateCmd(m.Update(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 7})))
+	runOutbox(t, m, session, tea.Batch(sends...))
 	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{
 		hotline.TranGetNewsArtNameList,
 		hotline.TranGetNewsCatNameList,
@@ -109,11 +113,13 @@ func TestServerScreenUpdateRoutesMessages(t *testing.T) {
 	session.serverScreen = screen
 
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
-	_, _ = m.Update(ServerSendChatMsg{Text: "hello"})
-	_, _ = m.Update(ServerOpenNewsMsg{})
-	_, _ = m.Update(ServerOpenMessageBoardMsg{})
-	_, _ = m.Update(ServerOpenFilesMsg{})
-	_, _ = m.Update(ServerOpenAccountsMsg{})
+	var sends []tea.Cmd
+	sends = append(sends, updateCmd(m.Update(ServerSendChatMsg{Text: "hello"})))
+	sends = append(sends, updateCmd(m.Update(ServerOpenNewsMsg{})))
+	sends = append(sends, updateCmd(m.Update(ServerOpenMessageBoardMsg{})))
+	sends = append(sends, updateCmd(m.Update(ServerOpenFilesMsg{})))
+	sends = append(sends, updateCmd(m.Update(ServerOpenAccountsMsg{})))
+	runOutbox(t, m, session, tea.Batch(sends...))
 	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{
 		hotline.TranChatSend,
 		hotline.TranGetNewsCatNameList,
@@ -180,4 +186,9 @@ func TestTasksScreenUpdateCancels(t *testing.T) {
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("task cancel screen = %v, want home", m.CurrentScreen())
 	}
+}
+
+// updateCmd returns the command from a Model.Update result.
+func updateCmd(_ tea.Model, cmd tea.Cmd) tea.Cmd {
+	return cmd
 }

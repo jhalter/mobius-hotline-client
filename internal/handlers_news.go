@@ -106,54 +106,48 @@ func (m *Model) reduceNewsArticleDataMessage(session *ServerSession, newsArticle
 	}
 }
 
-func (m *Model) handleNewsNavigateToCategoryMsg(msg NewsNavigateToCategoryMsg) {
+func (m *Model) handleNewsNavigateToCategoryMsg(msg NewsNavigateToCategoryMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	pathBytes := encodeNewsPath(msg.Path)
-	if err := session.hlClient.Send(hotline.NewTransaction(
+	return m.sendRequest(session, "request news articles", hotline.NewTransaction(
 		hotline.TranGetNewsArtNameList,
 		[2]byte{},
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
-	)); err != nil {
-		m.logger.Error("Error requesting news articles", "err", err)
-	}
+	))
 }
 
-func (m *Model) handleNewsNavigateToBundleMsg(msg NewsNavigateToBundleMsg) {
+func (m *Model) handleNewsNavigateToBundleMsg(msg NewsNavigateToBundleMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	var fields []hotline.Field
 	if len(msg.Path) > 0 {
 		pathBytes := encodeNewsPath(msg.Path)
 		fields = append(fields, hotline.NewField(hotline.FieldNewsPath, pathBytes))
 	}
-	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranGetNewsCatNameList, [2]byte{}, fields...)); err != nil {
-		m.logger.Error("Error requesting news categories", "err", err)
-	}
+	return m.sendRequest(session, "request news categories", hotline.NewTransaction(hotline.TranGetNewsCatNameList, [2]byte{}, fields...))
 }
 
-func (m *Model) handleNewsRequestArticleMsg(msg NewsRequestArticleMsg) {
+func (m *Model) handleNewsRequestArticleMsg(msg NewsRequestArticleMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	pathBytes := encodeNewsPath(msg.Path)
 
 	articleIDBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(articleIDBytes, msg.ArticleID)
 
-	if err := session.hlClient.Send(hotline.NewTransaction(
+	return m.sendRequest(session, "request article data", hotline.NewTransaction(
 		hotline.TranGetNewsArtData,
 		[2]byte{},
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
 		hotline.NewField(hotline.FieldNewsArtID, articleIDBytes),
-	)); err != nil {
-		m.logger.Error("Error requesting article data", "err", err)
-	}
+	))
 }
 
 func (m *Model) handleNewsPostArticleMsg(msg NewsPostArticleMsg) tea.Cmd {
@@ -202,10 +196,10 @@ func (m *Model) handleNewsCreateCategoryMsg() tea.Cmd {
 
 // News form screen handlers
 
-func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) {
+func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Create transaction with all required fields
 	pathBytes := encodeNewsPath(msg.Path)
@@ -223,27 +217,28 @@ func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) {
 		hotline.NewField(hotline.FieldNewsArtData, []byte(msg.Body)),
 	)
 
-	if err := session.hlClient.Send(t); err != nil {
-		m.logger.Error("Error posting news article", "err", err)
-	}
-
 	m.PopScreen()
 
-	// Refetch the article list to show the new post
+	// Refetch the article list to show the new post. The outbox sends the
+	// refetch after the post.
 	refetchPathBytes := encodeNewsPath(session.newsScreen.GetPath())
-	if err := session.hlClient.Send(hotline.NewTransaction(
-		hotline.TranGetNewsArtNameList,
-		[2]byte{},
-		hotline.NewField(hotline.FieldNewsPath, refetchPathBytes),
-	)); err != nil {
-		m.logger.Error("Error refetching articles", "err", err)
-	}
+	return m.queueSend(session,
+		outboundTransaction{tran: t, action: "post news article"},
+		outboundTransaction{
+			tran: hotline.NewTransaction(
+				hotline.TranGetNewsArtNameList,
+				[2]byte{},
+				hotline.NewField(hotline.FieldNewsPath, refetchPathBytes),
+			),
+			action: "refetch news articles",
+		},
+	)
 }
 
-func (m *Model) handleNewsBundleCreatedMsg(msg NewsBundleCreatedMsg) {
+func (m *Model) handleNewsBundleCreatedMsg(msg NewsBundleCreatedMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Create bundle at current location
 	pathBytes := encodeNewsPath(msg.Path)
@@ -255,27 +250,19 @@ func (m *Model) handleNewsBundleCreatedMsg(msg NewsBundleCreatedMsg) {
 		hotline.NewField(hotline.FieldFileName, []byte(msg.Name)),
 	)
 
-	if err := session.hlClient.Send(t); err != nil {
-		m.logger.Error("Error creating news bundle", "err", err)
-	}
-
 	m.PopScreen()
 
 	// Refetch current location
-	refetchPathBytes := encodeNewsPath(session.newsScreen.GetPath())
-	if err := session.hlClient.Send(hotline.NewTransaction(
-		hotline.TranGetNewsCatNameList,
-		[2]byte{},
-		hotline.NewField(hotline.FieldNewsPath, refetchPathBytes),
-	)); err != nil {
-		m.logger.Error("Error refetching categories", "err", err)
-	}
+	return m.queueSend(session,
+		outboundTransaction{tran: t, action: "create news bundle"},
+		m.refetchNewsCategories(session),
+	)
 }
 
-func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) {
+func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Create category at current location
 	pathBytes := encodeNewsPath(msg.Path)
@@ -287,27 +274,31 @@ func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) {
 		hotline.NewField(hotline.FieldNewsCatName, []byte(msg.Name)),
 	)
 
-	if err := session.hlClient.Send(t); err != nil {
-		m.logger.Error("Error creating news category", "err", err)
-	}
-
 	m.PopScreen()
 
 	// Refetch current location
-	refetchPathBytes := encodeNewsPath(session.newsScreen.GetPath())
-	if err := session.hlClient.Send(hotline.NewTransaction(
-		hotline.TranGetNewsCatNameList,
-		[2]byte{},
-		hotline.NewField(hotline.FieldNewsPath, refetchPathBytes),
-	)); err != nil {
-		m.logger.Error("Error refetching categories", "err", err)
+	return m.queueSend(session,
+		outboundTransaction{tran: t, action: "create news category"},
+		m.refetchNewsCategories(session),
+	)
+}
+
+// refetchNewsCategories requests the categories at the news screen's path.
+func (m *Model) refetchNewsCategories(session *ServerSession) outboundTransaction {
+	return outboundTransaction{
+		tran: hotline.NewTransaction(
+			hotline.TranGetNewsCatNameList,
+			[2]byte{},
+			hotline.NewField(hotline.FieldNewsPath, encodeNewsPath(session.newsScreen.GetPath())),
+		),
+		action: "refetch news categories",
 	}
 }
 
-func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) {
+func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Create and send the transaction
 	t := hotline.NewTransaction(
@@ -316,38 +307,31 @@ func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) {
 		hotline.NewField(hotline.FieldData, []byte(msg.Content)),
 	)
 
-	if err := session.hlClient.Send(t); err != nil {
-		m.logger.Error("Error posting news", "err", err)
-	}
-
-	// Refresh the messageboard content
-	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranGetMsgs, [2]byte{})); err != nil {
-		m.logger.Error("Error refreshing messageboard", "err", err)
-	}
-
 	m.PopScreen()
+
+	// Post, then refresh the message board content.
+	return m.queueSend(session,
+		outboundTransaction{tran: t, action: "post news"},
+		outboundTransaction{tran: hotline.NewTransaction(hotline.TranGetMsgs, [2]byte{}), action: "refresh message board"},
+	)
 }
-func (m *Model) handleServerOpenNewsMsg() {
+func (m *Model) handleServerOpenNewsMsg() tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Request threaded news - create fresh screen (handler will initialize when response arrives)
 	session.newsScreen = NewNewsScreen(m)
-	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranGetNewsCatNameList, [2]byte{})); err != nil {
-		m.logger.Error("Error requesting news categories", "err", err)
-	}
+	return m.sendRequest(session, "request news categories", hotline.NewTransaction(hotline.TranGetNewsCatNameList, [2]byte{}))
 }
 
-func (m *Model) handleServerOpenMessageBoardMsg() {
+func (m *Model) handleServerOpenMessageBoardMsg() tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
-		return
+		return nil
 	}
 	// Request messageboard
-	if err := session.hlClient.Send(hotline.NewTransaction(hotline.TranGetMsgs, [2]byte{})); err != nil {
-		m.logger.Error("Error requesting messageboard", "err", err)
-	}
+	return m.sendRequest(session, "request message board", hotline.NewTransaction(hotline.TranGetMsgs, [2]byte{}))
 }
 
 // MessageBoardScreen message handlers

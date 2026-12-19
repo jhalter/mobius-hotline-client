@@ -288,7 +288,7 @@ func TestAccountCommandsSerializeTransactions(t *testing.T) {
 			session := newTestSession("account-save")
 			conn := attachRecordingClient(m, session)
 
-			_ = runCommandAs[accountSaveSuccessMsg](t, m.submitAccountChanges(session.hlClient, tc.message))
+			_ = runOutboxAs[accountSaveSuccessMsg](t, m, session, m.submitAccountChanges(session, tc.message))
 			transactions := conn.transactions(t)
 			if len(transactions) != 1 || transactions[0].Type != hotline.TranUpdateUser {
 				t.Fatalf("transactions = %#v", transactions)
@@ -310,7 +310,7 @@ func TestAccountCommandsSerializeTransactions(t *testing.T) {
 	m := newTestModel(t)
 	session := newTestSession("account-delete")
 	conn := attachRecordingClient(m, session)
-	_ = runCommandAs[accountDeleteSuccessMsg](t, m.deleteAccount(session.hlClient, "obsolete"))
+	_ = runOutboxAs[accountDeleteSuccessMsg](t, m, session, m.deleteAccount(session, "obsolete"))
 	transactions := conn.transactions(t)
 	if len(transactions) != 1 || transactions[0].Type != hotline.TranDeleteUser {
 		t.Fatalf("delete transactions = %#v", transactions)

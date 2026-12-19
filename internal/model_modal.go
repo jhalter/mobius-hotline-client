@@ -277,34 +277,31 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			}
 			session.agreementSubmitting = true
 			// User agreed - send TranAgreed asynchronously
-			client := session.hlClient
 			sessionID := session.ID
 			agreementToken := session.pendingAgreementToken
-			username := m.prefs.Username
-			icon := append([]byte(nil), m.prefs.IconBytes()...)
 			if m.modalScreen != nil && m.modalScreen.modalType == ModalTypeAgreement && m.modalScreen.sessionID == sessionID {
 				m.modalScreen.errorText = ""
 			}
-			return func() tea.Msg {
-				err := client.Send(hotline.NewTransaction(
+			return m.queueSend(session, outboundTransaction{
+				tran: hotline.NewTransaction(
 					hotline.TranAgreed,
 					[2]byte{},
-					hotline.NewField(hotline.FieldUserName, []byte(username)),
-					hotline.NewField(hotline.FieldUserIconID, icon),
+					hotline.NewField(hotline.FieldUserName, []byte(m.prefs.Username)),
+					hotline.NewField(hotline.FieldUserIconID, append([]byte(nil), m.prefs.IconBytes()...)),
 					hotline.NewField(hotline.FieldUserFlags, []byte{0x00, 0x00}),
 					hotline.NewField(hotline.FieldOptions, []byte{0x00, 0x00}),
-				))
-				if err != nil {
-					m.logger.Error("Error accepting server agreement", "err", err)
-				}
-				return SessionMsg{
-					SessionID: sessionID,
-					Msg: agreementSendResultMsg{
-						token: agreementToken,
-						err:   err,
-					},
-				}
-			}
+				),
+				action: "accept server agreement",
+				result: func(err error) tea.Msg {
+					return SessionMsg{
+						SessionID: sessionID,
+						Msg: agreementSendResultMsg{
+							token: agreementToken,
+							err:   err,
+						},
+					}
+				},
+			})
 		}
 		// User disagreed. Remove only the originating session and reuse the
 		// existing modal slot for the next pending agreement, if any.

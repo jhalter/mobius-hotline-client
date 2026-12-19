@@ -36,23 +36,19 @@ func (m *Model) handleServerSendChatAction(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleServerOpenNewsAction(tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleServerOpenNewsMsg()
-	return m, nil
+	return m, m.handleServerOpenNewsMsg()
 }
 
 func (m *Model) handleServerOpenMessageBoardAction(tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleServerOpenMessageBoardMsg()
-	return m, nil
+	return m, m.handleServerOpenMessageBoardMsg()
 }
 
 func (m *Model) handleServerOpenFilesAction(tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleServerOpenFilesMsg()
-	return m, nil
+	return m, m.handleServerOpenFilesMsg()
 }
 
 func (m *Model) handleServerOpenAccountsAction(tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleServerOpenAccountsMsg()
-	return m, nil
+	return m, m.handleServerOpenAccountsMsg()
 }
 
 func (m *Model) handleServerOpenTasksAction(tea.Msg) (tea.Model, tea.Cmd) {
@@ -74,8 +70,7 @@ func (m *Model) handleFilesDownloadAction(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleFilesGetInfoAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleFilesGetInfoMsg(msg.(FilesGetInfoMsg))
-	return m, nil
+	return m, m.handleFilesGetInfoMsg(msg.(FilesGetInfoMsg))
 }
 
 func (m *Model) handleFilesUploadAction(tea.Msg) (tea.Model, tea.Cmd) {
@@ -83,8 +78,7 @@ func (m *Model) handleFilesUploadAction(tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleFilesNavigateAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleFilesNavigateMsg(msg.(FilesNavigateMsg))
-	return m, nil
+	return m, m.handleFilesNavigateMsg(msg.(FilesNavigateMsg))
 }
 
 func (m *Model) handleComposeMessageSentAction(msg tea.Msg) (tea.Model, tea.Cmd) {

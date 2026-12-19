@@ -45,7 +45,7 @@ func TestFolderDownloadRequestAndReplyStartTransfer(t *testing.T) {
 	conn := attachRecordingClient(m, session)
 
 	cmd := m.handleFilesDownloadMsg(FilesDownloadMsg{FileName: "Album", FilePath: []string{"Music"}, IsFolder: true})
-	result := runCommandAs[transferRequestResultMsg](t, cmd)
+	result := runOutboxAs[transferRequestResultMsg](t, m, session, cmd)
 	if result.err != nil {
 		t.Fatalf("send error = %v", result.err)
 	}
@@ -140,7 +140,7 @@ func TestFolderUploadPreparedSendsRequestAndReplyStartsTransfer(t *testing.T) {
 		isFolder:  true,
 		items:     items,
 	})
-	result := runCommandAs[transferRequestResultMsg](t, cmd)
+	result := runOutboxAs[transferRequestResultMsg](t, m, session, cmd)
 	sent := conn.transactions(t)
 	if len(sent) != 1 || sent[0].Type != hotline.TranUploadFldr ||
 		string(sent[0].GetField(hotline.FieldFileName).Data) != "Album" ||

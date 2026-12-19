@@ -25,6 +25,11 @@ type ServerSession struct {
 	connectionCtxCancel context.CancelFunc
 	clientDisconnecting bool
 
+	// Transactions waiting to be written, in order, and whether a write
+	// command is in flight; see queueSend.
+	outbox        []outboundTransaction
+	outboxSending bool
+
 	// Server state
 	serverName      string
 	userList        []hotline.User

@@ -103,6 +103,8 @@ type Model struct {
 	// Task management for file downloads and uploads (global - spans all sessions)
 	taskManager *TaskManager
 	downloadDir string
+	// sessionWriteTimeout overrides defaultSessionWriteTimeout when positive.
+	sessionWriteTimeout time.Duration
 	// defaultDownloadDir is used when the settings leave DownloadDir blank.
 	defaultDownloadDir string
 	taskProgress       map[string]progress.Model // task ID -> progress model

@@ -1,11 +1,12 @@
 package internal
 
 import (
-	"github.com/charmbracelet/x/ansi"
 	"reflect"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius/hotline"
 )
 
@@ -34,7 +35,7 @@ func TestMaterialChatSendFailureRestoresOriginatingScreenInput(t *testing.T) {
 		t.Fatal("failed chat send returned no scoped result command")
 	}
 	m.switchToSession(1)
-	result, ok := resultCmd().(SessionMsg)
+	result, ok := runOutboxAs[tea.Msg](t, m, origin, resultCmd).(SessionMsg)
 	if !ok || result.SessionID != origin.ID {
 		t.Fatalf("failed chat send returned %#v", result)
 	}
@@ -67,8 +68,8 @@ func TestMaterialChatSendSuccessPreservesTransactionAndState(t *testing.T) {
 	m.NavigateTo(ScreenServerUI)
 
 	_, cmd := m.Update(ServerSendChatMsg{Text: "hello"})
-	if cmd != nil {
-		t.Fatal("successful chat send returned a command")
+	if results := runOutbox(t, m, session, cmd); len(results) != 0 {
+		t.Fatalf("successful chat send produced results %#v", results)
 	}
 	transactions := conn.transactions(t)
 	if len(transactions) != 1 || transactions[0].Type != hotline.TranChatSend || string(transactions[0].GetField(hotline.FieldData).Data) != "hello" {
@@ -106,7 +107,7 @@ func TestMaterialAgreementFailureStaysRetryableAcrossSessionSwitch(t *testing.T)
 	if cmd == nil {
 		t.Fatal("failed agreement send returned no command")
 	}
-	result, ok := cmd().(SessionMsg)
+	result, ok := runOutboxAs[tea.Msg](t, m, origin, cmd).(SessionMsg)
 	if !ok || result.SessionID != origin.ID {
 		t.Fatalf("failed agreement send returned %#v", result)
 	}
@@ -130,7 +131,7 @@ func TestMaterialAgreementFailureStaysRetryableAcrossSessionSwitch(t *testing.T)
 	if retryCmd == nil {
 		t.Fatal("agreement retry returned no command")
 	}
-	retryResult, ok := retryCmd().(SessionMsg)
+	retryResult, ok := runOutboxAs[tea.Msg](t, m, origin, retryCmd).(SessionMsg)
 	if !ok || retryResult.SessionID != origin.ID {
 		t.Fatalf("agreement retry result = %#v", retryResult)
 	}
@@ -160,7 +161,7 @@ func TestMaterialAgreementFailureCanDeclineOriginatingSession(t *testing.T) {
 	m.switchToSession(1)
 
 	_, sendCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", origin.ID))
-	_, _ = m.Update(sendCmd())
+	_, _ = m.Update(runOutboxAs[tea.Msg](t, m, origin, sendCmd))
 	if m.modalScreen == nil || !strings.Contains(m.modalScreen.errorText, "write failed") {
 		t.Fatal("agreement failure was not retained before decline")
 	}

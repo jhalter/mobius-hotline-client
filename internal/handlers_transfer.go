@@ -267,23 +267,24 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.taskManager.Add(task)
 
-	client := session.hlClient
 	sessionID := session.ID
 	taskID := task.ID
-	return m, func() tea.Msg {
-		err := client.Send(t)
-		if err != nil {
-			m.logger.Error("Failed to send upload transaction", "err", err)
-			err = fmt.Errorf("failed to initiate upload: %w", err)
-		}
-		return transferRequestResultMsg{
-			sessionID: sessionID,
-			taskID:    taskID,
-			txID:      t.ID,
-			upload:    true,
-			err:       err,
-		}
-	}
+	return m, m.queueSend(session, outboundTransaction{
+		tran:   t,
+		action: "request upload",
+		result: func(err error) tea.Msg {
+			if err != nil {
+				err = fmt.Errorf("failed to initiate upload: %w", err)
+			}
+			return transferRequestResultMsg{
+				sessionID: sessionID,
+				taskID:    taskID,
+				txID:      t.ID,
+				upload:    true,
+				err:       err,
+			}
+		},
+	})
 }
 
 func (m *Model) handleDownloadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

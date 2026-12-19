@@ -92,8 +92,8 @@ func TestSessionCoreActionsOnlyMutateActiveSession(t *testing.T) {
 	m.NavigateTo(ScreenServerUI)
 
 	_, cmd := m.Update(ServerSendChatMsg{Text: "active only"})
-	if cmd != nil {
-		t.Fatal("sending chat returned an unexpected command")
+	if results := runOutbox(t, m, active, cmd); len(results) != 0 {
+		t.Fatalf("sending chat produced unexpected results %#v", results)
 	}
 	if got := transactionTypes(inactiveConn.transactions(t)); len(got) != 0 {
 		t.Fatalf("inactive session received transactions %v", got)
@@ -112,8 +112,8 @@ func TestSessionCoreActionsOnlyMutateActiveSession(t *testing.T) {
 
 	m.NavigateTo(ScreenFiles)
 	_, cmd = m.Update(FilesNavigateMsg{Path: []string{"active", "only"}})
-	if cmd != nil {
-		t.Fatal("file navigation returned an unexpected command")
+	if results := runOutbox(t, m, active, cmd); len(results) != 0 {
+		t.Fatalf("file navigation produced unexpected results %#v", results)
 	}
 	if got := inactive.filesScreen.GetFilePath(); !reflect.DeepEqual(got, []string{"inactive"}) {
 		t.Fatalf("inactive file path changed to %v", got)

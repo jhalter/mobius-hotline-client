@@ -101,24 +101,24 @@ func TestAccountSaveDeleteSuccessAndRefreshFlow(t *testing.T) {
 	if m.CurrentScreen() != ScreenAccounts {
 		t.Fatalf("save did not close edit screen: %v", m.CurrentScreen())
 	}
-	saved := runCommandAs[accountSaveSuccessMsg](t, saveCmd)
+	saved := runOutboxAs[accountSaveSuccessMsg](t, m, session, saveCmd)
 	_, successCmd := m.handleAccountSaveSuccessMsg(saved)
 	if m.CurrentScreen() != ScreenAccounts || len(m.toasts) == 0 || m.toasts[len(m.toasts)-1].text != "Account saved" {
 		t.Fatal("account save success did not show a confirmation toast")
 	}
-	runHandlerBatchCommand(t, successCmd, 1)
+	runOutbox(t, m, session, handlerBatchCommand(t, successCmd, 1))
 
 	m.PushScreen(ScreenAccountEdit)
 	_, deleteCmd := m.handleAccountsDeleteMsg(AccountsDeleteMsg{Login: "alice"})
 	if m.CurrentScreen() != ScreenAccounts {
 		t.Fatalf("delete did not close edit screen: %v", m.CurrentScreen())
 	}
-	deleted := runCommandAs[accountDeleteSuccessMsg](t, deleteCmd)
+	deleted := runOutboxAs[accountDeleteSuccessMsg](t, m, session, deleteCmd)
 	_, successCmd = m.handleAccountDeleteSuccessMsg(deleted)
 	if m.CurrentScreen() != ScreenAccounts || m.toasts[len(m.toasts)-1].text != "Account deleted" {
 		t.Fatal("account delete success did not show a confirmation toast")
 	}
-	runHandlerBatchCommand(t, successCmd, 1)
+	runOutbox(t, m, session, handlerBatchCommand(t, successCmd, 1))
 
 	want := []hotline.TranType{
 		hotline.TranUpdateUser,
@@ -143,15 +143,15 @@ func TestAccountSaveDeleteCommandsReportWriteErrors(t *testing.T) {
 
 	m.screenHistory = []Screen{ScreenAccounts, ScreenAccountEdit}
 	_, cmd := m.handleAccountsSaveMsg(AccountsSaveMsg{Login: "alice", Name: "Alice"})
-	if got := runCommandAs[errorMsg](t, cmd); !strings.Contains(got.text, wantErr.Error()) {
+	if got := runOutboxAs[errorMsg](t, m, session, cmd); !strings.Contains(got.text, wantErr.Error()) {
 		t.Fatalf("save error = %q", got.text)
 	}
 	m.PushScreen(ScreenAccountEdit)
 	_, cmd = m.handleAccountsDeleteMsg(AccountsDeleteMsg{Login: "alice"})
-	if got := runCommandAs[errorMsg](t, cmd); !strings.Contains(got.text, wantErr.Error()) {
+	if got := runOutboxAs[errorMsg](t, m, session, cmd); !strings.Contains(got.text, wantErr.Error()) {
 		t.Fatalf("delete error = %q", got.text)
 	}
-	if got := runCommandAs[errorMsg](t, m.refreshAccountList()); !strings.Contains(got.text, wantErr.Error()) {
+	if got := runOutboxAs[errorMsg](t, m, session, m.refreshAccountList()); !strings.Contains(got.text, wantErr.Error()) {
 		t.Fatalf("refresh error = %q", got.text)
 	}
 }
@@ -308,8 +308,9 @@ func TestComposeMessageHandlersSendAndRestorePrivateMessageStack(t *testing.T) {
 		t.Fatalf("compose transition: cmd=%v screen=%v form=%#v", cmd, m.CurrentScreen(), session.composeMessageScreen)
 	}
 
-	if cmd = m.handleComposeMessageSentMsg(ComposeMessageSentMsg{TargetID: targetID, Text: "Hello", QuoteText: "Earlier"}); cmd != nil {
-		t.Fatal("compose send without pending messages returned a command")
+	cmd = m.handleComposeMessageSentMsg(ComposeMessageSentMsg{TargetID: targetID, Text: "Hello", QuoteText: "Earlier"})
+	if results := runOutbox(t, m, session, cmd); len(results) != 0 {
+		t.Fatalf("compose send without pending messages produced %#v", results)
 	}
 	if m.CurrentScreen() != ScreenServerUI {
 		t.Fatalf("compose send returned to %v", m.CurrentScreen())
@@ -448,7 +449,9 @@ func TestReducerTaskTransferAndSessionSideEffects(t *testing.T) {
 	}
 }
 
-func runHandlerBatchCommand(t *testing.T, cmd tea.Cmd, index int) tea.Msg {
+// handlerBatchCommand runs cmd, which must return a batch, and returns the
+// batch's command at index.
+func handlerBatchCommand(t *testing.T, cmd tea.Cmd, index int) tea.Cmd {
 	t.Helper()
 	if cmd == nil {
 		t.Fatal("batch command is nil")
@@ -461,7 +464,7 @@ func runHandlerBatchCommand(t *testing.T, cmd tea.Cmd, index int) tea.Msg {
 	if index < 0 || index >= len(batch) {
 		t.Fatalf("batch has %d commands, cannot run index %d", len(batch), index)
 	}
-	return batch[index]()
+	return batch[index]
 }
 
 type handlerWriteErrorConn struct {

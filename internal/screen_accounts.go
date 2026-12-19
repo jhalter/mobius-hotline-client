@@ -377,71 +377,70 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 	return res, err
 }
 
-// submitAccountChanges submits account updates to the server
-func (m *Model) submitAccountChanges(client *hotline.Client, msg AccountsSaveMsg) tea.Cmd {
-	return func() tea.Msg {
-		// Build sub-fields
-		subFields := []hotline.Field{
-			hotline.NewField(hotline.FieldUserLogin,
-				hotline.EncodeString([]byte(msg.Login))),
-			hotline.NewField(hotline.FieldUserName, []byte(msg.Name)),
-			hotline.NewField(hotline.FieldUserAccess, msg.AccessBits[:]),
-		}
+// submitAccountChanges queues the account update for the session's server.
+func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg) tea.Cmd {
+	// Build sub-fields
+	subFields := []hotline.Field{
+		hotline.NewField(hotline.FieldUserLogin,
+			hotline.EncodeString([]byte(msg.Login))),
+		hotline.NewField(hotline.FieldUserName, []byte(msg.Name)),
+		hotline.NewField(hotline.FieldUserAccess, msg.AccessBits[:]),
+	}
 
-		// Handle password
-		if msg.PasswordChanged {
-			if len(msg.Password) > 0 {
-				subFields = append(subFields,
-					hotline.NewField(hotline.FieldUserPassword, []byte(msg.Password)))
-			}
-			// If password is empty and changed, don't include field (removes password)
-		} else {
-			// Keep existing password
+	// Handle password
+	if msg.PasswordChanged {
+		if len(msg.Password) > 0 {
 			subFields = append(subFields,
-				hotline.NewField(hotline.FieldUserPassword, []byte{0}))
+				hotline.NewField(hotline.FieldUserPassword, []byte(msg.Password)))
 		}
+		// If password is empty and changed, don't include field (removes password)
+	} else {
+		// Keep existing password
+		subFields = append(subFields,
+			hotline.NewField(hotline.FieldUserPassword, []byte{0}))
+	}
 
-		// Serialize sub-fields
-		var fieldData []byte
-		subFieldCount := make([]byte, 2)
-		binary.BigEndian.PutUint16(subFieldCount, uint16(len(subFields)))
-		fieldData = append(fieldData, subFieldCount...)
+	// Serialize sub-fields
+	var fieldData []byte
+	subFieldCount := make([]byte, 2)
+	binary.BigEndian.PutUint16(subFieldCount, uint16(len(subFields)))
+	fieldData = append(fieldData, subFieldCount...)
 
-		for _, field := range subFields {
-			b, _ := io.ReadAll(&field)
-			fieldData = append(fieldData, b...)
-		}
+	for _, field := range subFields {
+		b, _ := io.ReadAll(&field)
+		fieldData = append(fieldData, b...)
+	}
 
-		// Send transaction using the client captured by Model.Update.
-		if err := client.Send(hotline.NewTransaction(
+	return m.queueSend(session, outboundTransaction{
+		tran: hotline.NewTransaction(
 			hotline.TranUpdateUser,
 			[2]byte{},
 			hotline.NewField(hotline.FieldData, fieldData),
-		)); err != nil {
-			m.logger.Error("Error updating account", "err", err)
-			return errorMsg{text: fmt.Sprintf("Error updating account: %v", err)}
-		}
-
-		m.logger.Info("Account updated successfully")
-
-		return accountSaveSuccessMsg{}
-	}
+		),
+		action: "update account",
+		result: func(err error) tea.Msg {
+			if err != nil {
+				return errorMsg{text: fmt.Sprintf("Error updating account: %v", err)}
+			}
+			return accountSaveSuccessMsg{}
+		},
+	})
 }
 
-// deleteAccount deletes the specified account from the server
-func (m *Model) deleteAccount(client *hotline.Client, login string) tea.Cmd {
-	return func() tea.Msg {
-		if err := client.Send(hotline.NewTransaction(
+// deleteAccount queues the deletion of the account on the session's server.
+func (m *Model) deleteAccount(session *ServerSession, login string) tea.Cmd {
+	return m.queueSend(session, outboundTransaction{
+		tran: hotline.NewTransaction(
 			hotline.TranDeleteUser,
 			[2]byte{},
 			hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte(login))),
-		)); err != nil {
-			m.logger.Error("Error deleting account", "err", err)
-			return errorMsg{text: fmt.Sprintf("Error deleting account: %v", err)}
-		}
-
-		m.logger.Info("Account deleted successfully")
-
-		return accountDeleteSuccessMsg{}
-	}
+		),
+		action: "delete account",
+		result: func(err error) tea.Msg {
+			if err != nil {
+				return errorMsg{text: fmt.Sprintf("Error deleting account: %v", err)}
+			}
+			return accountDeleteSuccessMsg{}
+		},
+	})
 }

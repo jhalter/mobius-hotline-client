@@ -208,3 +208,49 @@ func (c *messageCollector) all() []tea.Msg {
 	defer c.mu.Unlock()
 	return append([]tea.Msg(nil), c.msgs...)
 }
+
+// runOutbox runs cmd, a command that writes a session's outbox, and every
+// outbox write that leads to, reducing each write's outcome into session. It
+// returns the result messages the writes produced.
+func runOutbox(t *testing.T, m *Model, session *ServerSession, cmd tea.Cmd) []tea.Msg {
+	t.Helper()
+	var results []tea.Msg
+	pending := []tea.Cmd{cmd}
+	for len(pending) > 0 {
+		next := pending[0]
+		pending = pending[1:]
+		if next == nil {
+			continue
+		}
+		switch msg := next().(type) {
+		case nil:
+		case tea.BatchMsg:
+			pending = append(pending, msg...)
+		case SessionMsg:
+			if sent, ok := msg.Msg.(outboxSentMsg); ok && msg.SessionID == session.ID {
+				pending = append(pending, m.handleOutboxSent(session, sent))
+				continue
+			}
+			results = append(results, msg)
+		default:
+			results = append(results, msg)
+		}
+	}
+	return results
+}
+
+// runOutboxAs runs the outbox writes cmd starts and returns their single
+// result message as a T.
+func runOutboxAs[T any](t *testing.T, m *Model, session *ServerSession, cmd tea.Cmd) T {
+	t.Helper()
+	results := runOutbox(t, m, session, cmd)
+	var zero T
+	if len(results) != 1 {
+		t.Fatalf("outbox produced %d results %#v, want one %T", len(results), results, zero)
+	}
+	got, ok := results[0].(T)
+	if !ok {
+		t.Fatalf("outbox produced %T, want %T", results[0], zero)
+	}
+	return got
+}

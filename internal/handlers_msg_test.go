@@ -219,24 +219,29 @@ func TestServerAndNewsHandlersSendExpectedTransactions(t *testing.T) {
 	m.activeSessionIndex = 0
 	m.screenHistory = []Screen{ScreenServerUI, ScreenNews}
 
-	m.handleServerSendChatMsg(ServerSendChatMsg{Text: "hello"})
-	m.handleServerOpenNewsMsg()
-	m.handleServerOpenMessageBoardMsg()
-	m.handleServerOpenFilesMsg()
-	m.handleServerOpenAccountsMsg()
-	m.handleNewsNavigateToCategoryMsg(NewsNavigateToCategoryMsg{Path: []string{"General"}})
-	m.handleNewsNavigateToBundleMsg(NewsNavigateToBundleMsg{Path: []string{"Top"}})
-	m.handleNewsNavigateToBundleMsg(NewsNavigateToBundleMsg{})
-	m.handleNewsRequestArticleMsg(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 42})
+	// Only the first send starts a write; the rest queue behind it and leave
+	// in order when it finishes.
+	var cmds []tea.Cmd
+	cmds = append(cmds, m.handleServerSendChatMsg(ServerSendChatMsg{Text: "hello"}))
+	cmds = append(cmds, m.handleServerOpenNewsMsg())
+	cmds = append(cmds, m.handleServerOpenMessageBoardMsg())
+	cmds = append(cmds, m.handleServerOpenFilesMsg())
+	cmds = append(cmds, m.handleServerOpenAccountsMsg())
+	cmds = append(cmds, m.handleNewsNavigateToCategoryMsg(NewsNavigateToCategoryMsg{Path: []string{"General"}}))
+	cmds = append(cmds, m.handleNewsNavigateToBundleMsg(NewsNavigateToBundleMsg{Path: []string{"Top"}}))
+	cmds = append(cmds, m.handleNewsNavigateToBundleMsg(NewsNavigateToBundleMsg{}))
+	cmds = append(cmds, m.handleNewsRequestArticleMsg(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 42}))
 
 	session.newsScreen.SetPath([]string{"General"})
-	m.handleNewsArticlePostedMsg(NewsArticlePostedMsg{Path: []string{"General"}, ParentID: 1, Subject: "Subject", Body: "Body"})
+	cmds = append(cmds, m.handleNewsArticlePostedMsg(NewsArticlePostedMsg{Path: []string{"General"}, ParentID: 1, Subject: "Subject", Body: "Body"}))
 	m.screenHistory = []Screen{ScreenServerUI, ScreenNewsBundleForm}
-	m.handleNewsBundleCreatedMsg(NewsBundleCreatedMsg{Path: []string{"Top"}, Name: "Bundle"})
+	cmds = append(cmds, m.handleNewsBundleCreatedMsg(NewsBundleCreatedMsg{Path: []string{"Top"}, Name: "Bundle"}))
 	m.screenHistory = []Screen{ScreenServerUI, ScreenNewsCategoryForm}
-	m.handleNewsCategoryCreatedMsg(NewsCategoryCreatedMsg{Path: []string{"Top"}, Name: "Category"})
+	cmds = append(cmds, m.handleNewsCategoryCreatedMsg(NewsCategoryCreatedMsg{Path: []string{"Top"}, Name: "Category"}))
 	m.screenHistory = []Screen{ScreenServerUI, ScreenLegacyNewsPost}
-	m.handleLegacyNewsPostedMsg(LegacyNewsPostedMsg{Content: "Legacy"})
+	cmds = append(cmds, m.handleLegacyNewsPostedMsg(LegacyNewsPostedMsg{Content: "Legacy"}))
+
+	runOutbox(t, m, session, tea.Batch(cmds...))
 
 	types := transactionTypes(conn.transactions(t))
 	want := []hotline.TranType{
@@ -274,12 +279,12 @@ func TestFileHandlersPrepareAndSendTransactions(t *testing.T) {
 	m.screenHistory = []Screen{ScreenServerUI, ScreenFiles}
 
 	downloadCmd := m.handleFilesDownloadMsg(FilesDownloadMsg{FileName: "file.bin", FilePath: []string{"Uploads"}})
-	result := runCommandAs[transferRequestResultMsg](t, downloadCmd)
+	result := runOutboxAs[transferRequestResultMsg](t, m, session, downloadCmd)
 	if result.err != nil || result.sessionID != session.ID || len(session.pendingDownloads) != 1 || len(m.taskManager.GetActive()) != 1 {
 		t.Fatalf("download result = %#v", result)
 	}
-	m.handleFilesGetInfoMsg(FilesGetInfoMsg{FileName: "file.bin", FilePath: []string{"Uploads"}})
-	m.handleFilesNavigateMsg(FilesNavigateMsg{Path: []string{"Other"}})
+	runOutbox(t, m, session, m.handleFilesGetInfoMsg(FilesGetInfoMsg{FileName: "file.bin", FilePath: []string{"Uploads"}}))
+	runOutbox(t, m, session, m.handleFilesNavigateMsg(FilesNavigateMsg{Path: []string{"Other"}}))
 	if !reflect.DeepEqual(session.filesScreen.GetFilePath(), []string{"Other"}) {
 		t.Fatalf("files screen path = %q", session.filesScreen.GetFilePath())
 	}

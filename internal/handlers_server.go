@@ -23,11 +23,15 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 	t := hotline.NewTransaction(hotline.TranChatSend, [2]byte{},
 		hotline.NewField(hotline.FieldData, []byte(msg.Text)),
 	)
-	if err := session.hlClient.Send(t); err != nil {
-		m.logger.Error("Error sending chat message", "err", err)
-		sessionID := session.ID
-		text := msg.Text
-		return func() tea.Msg {
+	sessionID := session.ID
+	text := msg.Text
+	return m.queueSend(session, outboundTransaction{
+		tran:   t,
+		action: "send chat message",
+		result: func(err error) tea.Msg {
+			if err == nil {
+				return nil
+			}
 			return SessionMsg{
 				SessionID: sessionID,
 				Msg: chatSendResultMsg{
@@ -35,9 +39,8 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 					err:  fmt.Errorf("failed to send chat message: %w", err),
 				},
 			}
-		}
-	}
-	return nil
+		},
+	})
 }
 
 func (m *Model) handleServerComposeMessageMsg(msg ServerComposeMessageMsg) tea.Cmd {
@@ -84,12 +87,10 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 	}
 
 	t := hotline.NewTransaction(hotline.TranSendInstantMsg, [2]byte{}, fields...)
-	if err := session.hlClient.Send(t); err != nil {
-		m.logger.Error("Error sending private message", "err", err)
-	}
+	sendCmd := m.sendRequest(session, "send private message", t)
 
 	m.PopScreen()
-	return m.showNextDeferredModal()
+	return tea.Batch(sendCmd, m.showNextDeferredModal())
 }
 
 func (m *Model) handleComposeMessageCancelledMsg() tea.Cmd {
