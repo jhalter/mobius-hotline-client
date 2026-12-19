@@ -19,7 +19,7 @@ import (
 // newMobiusFolderTransfer builds the server-side state the Mobius folder
 // handlers need, so these tests exercise the client against the real server
 // implementation of the protocol.
-func newMobiusFolderTransfer(transferType hotline.FileTransferType, itemCount []byte) *hotline.FileTransfer {
+func newMobiusFolderTransfer(transferType hotline.FileTransferType, itemCount int) *hotline.FileTransfer {
 	cc := &hotline.ClientConn{
 		Server:                &hotline.Server{FileTransferMgr: hotline.NewMemFileTransferMgr()},
 		ClientFileTransferMgr: hotline.NewClientFileTransferMgr(),
@@ -87,10 +87,11 @@ func TestFolderDownloadFromMobiusServer(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(serverRoot, "hollow"), 0o755); err != nil {
 		t.Fatalf("mkdir hollow: %v", err)
 	}
-	itemCount, err := hotline.CalcItemCount(serverRoot)
+	itemCountBytes, err := hotline.CalcItemCount(&hotline.OSFileStore{}, serverRoot)
 	if err != nil {
 		t.Fatalf("CalcItemCount: %v", err)
 	}
+	itemCount := int(binary.BigEndian.Uint16(itemCountBytes))
 	refNum := [4]byte{9, 8, 7, 6}
 	transfer := newMobiusFolderTransfer(hotline.FolderDownload, itemCount)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -111,7 +112,7 @@ func TestFolderDownloadFromMobiusServer(t *testing.T) {
 		t.Fatalf("mkdir conflict: %v", err)
 	}
 
-	msg := m.performFolderDownloadWithEffects(serverAddr, downloadDir, "folder-1", "Shared", refNum, int(binary.BigEndian.Uint16(itemCount)), openDownloadOutput, m.resolvedDialContext())
+	msg := m.performFolderDownloadWithEffects(serverAddr, downloadDir, "folder-1", "Shared", refNum, itemCount, openDownloadOutput, m.resolvedDialContext())
 	status := msg.(taskStatusMsg)
 	root := filepath.Join(downloadDir, "Shared (1)")
 	if status.status != TaskCompleted || status.err != nil || status.path != root {
@@ -266,7 +267,7 @@ func TestFolderUploadToMobiusServer(t *testing.T) {
 		t.Fatalf("scanUploadFolder() error = %v", err)
 	}
 	refNum := [4]byte{1, 2, 3, 4}
-	transfer := newMobiusFolderTransfer(hotline.FolderUpload, binary.BigEndian.AppendUint16(nil, uint16(len(items))))
+	transfer := newMobiusFolderTransfer(hotline.FolderUpload, len(items))
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
