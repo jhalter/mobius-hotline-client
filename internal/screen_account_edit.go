@@ -264,9 +264,8 @@ func (s *AccountEditScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cm
 	// Delete account
 	if msg.String() == "ctrl+d" {
 		if !s.isNewAccount && s.userAccess.IsSet(hotline.AccessDeleteUser) {
-			return s, func() tea.Msg {
-				return AccountsDeleteMsg{Login: s.originalLogin}
-			}
+			deleteMsg := AccountsDeleteMsg{Login: s.originalLogin}
+			return s, func() tea.Msg { return deleteMsg }
 		}
 		return s, nil
 	}

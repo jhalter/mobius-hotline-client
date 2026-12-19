@@ -298,3 +298,20 @@ func visibleOriginPMWithOtherSession(t *testing.T) (*Model, *ServerSession, *Ser
 	_, _ = m.Update(SessionMsg{SessionID: origin.ID, Msg: serverMsgMsg{from: "Alice", text: "origin private", time: "now"}})
 	return m, origin, other
 }
+
+func TestModalButtonCommandNamesTheModalAsClicked(t *testing.T) {
+	m := newTestModel(t)
+	modal := NewModalScreen(ModalTypeAgreement, "Server Agreement", "Terms", []string{"Disagree", "Agree"}, m)
+	modal.bindAgreement("first", 7)
+	clickedToken := modal.modalToken
+
+	cmd := modal.buttonClicked("Agree")
+	// The modal is rebound before the command runs.
+	modal.bindAgreement("second", 8)
+	modal.modalToken++
+
+	msg, ok := cmd().(ModalButtonClickedMsg)
+	if !ok || msg.SessionID != "first" || msg.AgreementToken != 7 || msg.ModalToken != clickedToken {
+		t.Fatalf("button message = %#v, want the modal as it was when clicked", msg)
+	}
+}

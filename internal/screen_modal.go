@@ -204,18 +204,19 @@ func (s *ModalScreen) handleFormComplete() tea.Cmd {
 	return s.buttonClicked(buttonClicked)
 }
 
-// buttonClicked reports that a button was chosen, by key or by mouse.
+// buttonClicked reports that a button was chosen, by key or by mouse. The
+// message is built now, not when the command runs, so it names the modal as
+// it was when the button was chosen.
 func (s *ModalScreen) buttonClicked(buttonClicked string) tea.Cmd {
-	return func() tea.Msg {
-		return ModalButtonClickedMsg{
-			Title:          s.title,
-			ButtonClicked:  buttonClicked,
-			Type:           s.modalType,
-			SessionID:      s.sessionID,
-			AgreementToken: s.agreementToken,
-			ModalToken:     s.modalToken,
-		}
+	msg := ModalButtonClickedMsg{
+		Title:          s.title,
+		ButtonClicked:  buttonClicked,
+		Type:           s.modalType,
+		SessionID:      s.sessionID,
+		AgreementToken: s.agreementToken,
+		ModalToken:     s.modalToken,
 	}
+	return func() tea.Msg { return msg }
 }
 
 // View renders the modal dialog box. The root model draws it centered over
