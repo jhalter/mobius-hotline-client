@@ -49,8 +49,8 @@ type FilesScreen struct {
 func NewFilesScreen(m *Model) *FilesScreen {
 	// Create empty list initially
 	delegate := newFileDelegate()
-	h, v := style.AppStyle.GetFrameSize()
-	l := list.New([]list.Item{}, delegate, m.width-h, m.height-v)
+	listWidth, listHeight := subscreenListSize(m.width, m.height)
+	l := list.New([]list.Item{}, delegate, listWidth, listHeight)
 	l.SetFilteringEnabled(true)
 	l.SetShowTitle(false)
 	l.SetShowStatusBar(true)
@@ -89,7 +89,6 @@ func (s *FilesScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *FilesScreen) View() tea.View {
-	s.list.SetSize(s.width-10, s.height-10)
 	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Files", s.list.View()))
 }
 
@@ -97,8 +96,7 @@ func (s *FilesScreen) View() tea.View {
 func (s *FilesScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	h, v := style.AppStyle.GetFrameSize()
-	s.list.SetSize(width-h, height-v)
+	s.list.SetSize(subscreenListSize(width, height))
 }
 
 // handleKeys handles keyboard input

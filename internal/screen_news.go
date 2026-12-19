@@ -149,7 +149,8 @@ type NewsScreen struct {
 
 // NewNewsScreen creates a new news screen
 func NewNewsScreen(m *Model) *NewsScreen {
-	l := list.New([]list.Item{}, newNewsBundleDelegate(), m.width, m.height)
+	listWidth, listHeight := subscreenListSize(m.width, m.height)
+	l := list.New([]list.Item{}, newNewsBundleDelegate(), listWidth, listHeight)
 	l.SetShowTitle(false)
 	l.SetFilteringEnabled(true)
 	l.SetShowStatusBar(true)
@@ -173,7 +174,8 @@ func (s *NewsScreen) SetCategories(categories []newsItem) {
 		items = append(items, cat)
 	}
 
-	s.list = list.New(items, newNewsBundleDelegate(), s.width, s.height)
+	listWidth, listHeight := subscreenListSize(s.width, s.height)
+	s.list = list.New(items, newNewsBundleDelegate(), listWidth, listHeight)
 	s.list.SetShowTitle(false)
 	s.list.SetFilteringEnabled(true)
 	s.list.SetShowStatusBar(true)
@@ -197,7 +199,8 @@ func (s *NewsScreen) SetArticles(articles []newsArticleItem) {
 		items = append(items, art)
 	}
 
-	s.list = list.New(items, newNewsArticleDelegate(), s.width, s.height)
+	listWidth, listHeight := subscreenListSize(s.width, s.height)
+	s.list = list.New(items, newNewsArticleDelegate(), listWidth, listHeight)
 
 	// Build title with category name
 	title := "Articles"
@@ -232,9 +235,7 @@ func (s *NewsScreen) Init() tea.Cmd {
 func (s *NewsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width = msg.Width
-		s.height = msg.Height
-		s.list.SetSize(msg.Width-10, msg.Height-10)
+		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
 	case tea.KeyPressMsg:
@@ -385,7 +386,6 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *NewsScreen) View() tea.View {
-	s.list.SetSize(s.width-10, s.height-10)
 	return tea.NewView(style.RenderSubscreen(s.width, s.height, "News", s.list.View()))
 }
 
@@ -393,7 +393,7 @@ func (s *NewsScreen) View() tea.View {
 func (s *NewsScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(width-10, height-10)
+	s.list.SetSize(subscreenListSize(width, height))
 }
 
 // GetPath returns the current news path

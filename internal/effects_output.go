@@ -38,8 +38,7 @@ func defaultModelDependencies() modelDependencies {
 			return player, err
 		},
 		pickBanner: pickEmbeddedBanner,
-		bell: ringTerminalBell,
-
+		bell:       ringTerminalBell,
 	}
 }
 

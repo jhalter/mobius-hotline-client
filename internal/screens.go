@@ -153,3 +153,9 @@ func formatDuration(d time.Duration) string {
 	}
 	return fmt.Sprintf("%d:%02d", m, s)
 }
+
+// subscreenListSize is the size of a list drawn inside RenderSubscreen on a
+// screen of the given size.
+func subscreenListSize(width, height int) (int, int) {
+	return max(width-10, 0), max(height-10, 0)
+}

@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 	"github.com/jhalter/mobius/hotline"
 )
 
@@ -61,5 +63,43 @@ func TestFormatDuration(t *testing.T) {
 		if got := formatDuration(tt.duration); got != tt.want {
 			t.Errorf("formatDuration(%v) = %q, want %q", tt.duration, got, tt.want)
 		}
+	}
+}
+
+func TestListScreensSizeTheirListOutsideView(t *testing.T) {
+	m := newTestModel(t)
+	m.width, m.height = 90, 30
+	bookmarks := NewBookmarkScreen([]Bookmark{{Name: "One", Addr: "one:5500"}}, m)
+	files := NewFilesScreen(m)
+	news := NewNewsScreen(m)
+
+	type listScreen struct {
+		name   string
+		screen ScreenModel
+		list   *list.Model
+	}
+	for _, tc := range []listScreen{
+		{"bookmarks", bookmarks, &bookmarks.list},
+		{"files", files, &files.list},
+		{"news", news, &news.list},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantWidth, wantHeight := subscreenListSize(90, 30)
+			if tc.list.Width() != wantWidth || tc.list.Height() != wantHeight {
+				t.Fatalf("new list size = %dx%d, want %dx%d", tc.list.Width(), tc.list.Height(), wantWidth, wantHeight)
+			}
+
+			_, _ = tc.screen.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
+			wantWidth, wantHeight = subscreenListSize(120, 50)
+			if tc.list.Width() != wantWidth || tc.list.Height() != wantHeight {
+				t.Fatalf("resized list size = %dx%d, want %dx%d", tc.list.Width(), tc.list.Height(), wantWidth, wantHeight)
+			}
+
+			// Rendering must leave the list alone.
+			_ = tc.screen.View()
+			if tc.list.Width() != wantWidth || tc.list.Height() != wantHeight {
+				t.Fatalf("View changed the list size to %dx%d", tc.list.Width(), tc.list.Height())
+			}
+		})
 	}
 }

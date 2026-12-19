@@ -48,8 +48,8 @@ func NewBookmarkScreen(bookmarks []Bookmark, m *Model) *BookmarkScreen {
 		items[i] = bookmarkItem{bookmark: bm, index: i}
 	}
 
-	h, v := style.AppStyle.GetFrameSize()
-	l := list.New(items, newBookmarkDelegate(), m.width-h, m.height-v)
+	listWidth, listHeight := subscreenListSize(m.width, m.height)
+	l := list.New(items, newBookmarkDelegate(), listWidth, listHeight)
 	l.SetFilteringEnabled(true)
 	l.SetShowStatusBar(false)
 	l.SetShowTitle(false)
@@ -72,10 +72,7 @@ func (s *BookmarkScreen) Init() tea.Cmd {
 func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width = msg.Width
-		s.height = msg.Height
-		h, v := style.AppStyle.GetFrameSize()
-		s.list.SetSize(msg.Width-h, msg.Height-v)
+		s.SetSize(msg.Width, msg.Height)
 		return s, nil
 
 	case tea.KeyPressMsg:
@@ -140,8 +137,6 @@ func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *BookmarkScreen) View() tea.View {
-	s.list.SetSize(s.width-10, s.height-10)
-
 	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Bookmarks", s.list.View()))
 }
 
@@ -149,8 +144,7 @@ func (s *BookmarkScreen) View() tea.View {
 func (s *BookmarkScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	h, v := style.AppStyle.GetFrameSize()
-	s.list.SetSize(width-h, height-v)
+	s.list.SetSize(subscreenListSize(width, height))
 }
 
 // bookmarkItem represents a bookmark in the list
