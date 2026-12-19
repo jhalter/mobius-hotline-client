@@ -42,6 +42,7 @@ func deleteSelectedBookmark(t *testing.T, m *Model) {
 		t.Fatalf("delete produced %d parent messages, want 1", len(msgs))
 	}
 	_, _ = m.handleBookmarkDeletedMsg(msgs[0])
+	finishPreferenceSaves(t, m)
 }
 
 func editSelectedBookmark(t *testing.T, screen *BookmarkScreen) BookmarkEditMsg {
@@ -75,6 +76,7 @@ func TestBookmarkEditAfterDeleteTargetsTheSameBookmark(t *testing.T) {
 		t.Fatalf("edit message = %#v, want Charlie at index 1", edit)
 	}
 	m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: edit.Index, Name: "Charlie 2", Addr: c.Addr})
+	finishPreferenceSaves(t, m)
 	if m.prefs.Bookmarks[0] != b || m.prefs.Bookmarks[1].Name != "Charlie 2" {
 		t.Fatalf("bookmarks after editing Charlie = %#v", m.prefs.Bookmarks)
 	}
@@ -113,12 +115,14 @@ func TestBookmarkDeleteFallsBackToMatchingBookmark(t *testing.T) {
 
 	// A stale index that no longer holds the bookmark falls back to a search.
 	_, _ = m.handleBookmarkDeletedMsg(BookmarkDeletedMsg{Bookmark: b, Index: 0})
+	finishPreferenceSaves(t, m)
 	if len(m.prefs.Bookmarks) != 1 || m.prefs.Bookmarks[0] != a {
 		t.Fatalf("bookmarks after deleting Bravo = %#v", m.prefs.Bookmarks)
 	}
 
 	// A bookmark that is gone leaves the saved bookmarks alone.
 	_, _ = m.handleBookmarkDeletedMsg(BookmarkDeletedMsg{Bookmark: b, Index: 0})
+	finishPreferenceSaves(t, m)
 	if len(m.prefs.Bookmarks) != 1 || m.prefs.Bookmarks[0] != a {
 		t.Fatalf("bookmarks after deleting a missing bookmark = %#v", m.prefs.Bookmarks)
 	}

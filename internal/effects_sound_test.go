@@ -157,15 +157,18 @@ func TestSettingsSoundToggleUsesOutputAfterSuccessfulPersistence(t *testing.T) {
 	m.preferencesWriter = func(string, Settings) error { return nil }
 	m.PushScreen(ScreenSettings)
 	_, _ = m.handleSettingsSavedMsg(SettingsSavedMsg{Username: "tester", EnableSounds: true})
+	finishPreferenceSaves(t, m)
 	m.PushScreen(ScreenSettings)
 	_, _ = m.handleSettingsSavedMsg(SettingsSavedMsg{Username: "tester", EnableSounds: false})
+	finishPreferenceSaves(t, m)
 	if got := sound.enabledSnapshot(); !reflect.DeepEqual(got, []bool{true, false}) {
 		t.Fatalf("sound enable changes = %v, want [true false]", got)
 	}
 
 	failingModel, failingSound, _ := newRecordingOutputModel(t)
 	failingModel.preferencesWriter = func(string, Settings) error { return errors.New("save failed") }
-	_, cmd := failingModel.handleSettingsSavedMsg(SettingsSavedMsg{Username: "changed", EnableSounds: true})
+	_, _ = failingModel.handleSettingsSavedMsg(SettingsSavedMsg{Username: "changed", EnableSounds: true})
+	cmd := finishPreferenceSaves(t, failingModel)
 	if cmd == nil || len(failingSound.enabledSnapshot()) != 0 || failingModel.prefs.EnableSounds {
 		t.Fatalf("failed save changed sound: cmd=%v enabled=%v prefs=%v", cmd != nil, failingSound.enabledSnapshot(), failingModel.prefs.EnableSounds)
 	}

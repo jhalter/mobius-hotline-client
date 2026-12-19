@@ -39,6 +39,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(stopwatch.StartStopMsg{}, m.handleStopwatchMsg)
 	m.registerHandler(stopwatch.ResetMsg{}, m.handleStopwatchMsg)
 	m.registerHandler(homeBannerFrameMsg{}, m.handleHomeBannerFrame)
+	m.registerHandler(preferencesSavedMsg{}, m.handlePreferencesSavedMsg)
 	m.registerScreenActionHandler(ScreenSettings, SettingsSavedMsg{}, m.handleSettingsSavedMsg)
 	m.registerScreenActionHandler(ScreenSettings, SettingsCancelledMsg{}, m.handleSettingsCancelledMsg)
 

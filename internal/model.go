@@ -107,6 +107,12 @@ type Model struct {
 	// screens are waiting on, by ID; see startConnectAttempt.
 	connectAttempts      map[uint64]*connectAttempt
 	lastConnectAttemptID uint64
+	// preferencesQueue holds preference changes waiting to be written, and
+	// preferencesSaving the one being written, with the settings it writes;
+	// see savePreferencesThen.
+	preferencesQueue          []preferencesSaveRequest
+	preferencesSaving         *preferencesSaveRequest
+	preferencesSavingSettings Settings
 	// sessionWriteTimeout overrides defaultSessionWriteTimeout when positive.
 	sessionWriteTimeout time.Duration
 	// defaultDownloadDir is used when the settings leave DownloadDir blank.

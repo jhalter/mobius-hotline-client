@@ -53,32 +53,37 @@ func (m *Model) handleTrackerCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	settingsMsg := msg.(SettingsSavedMsg)
-
-	updatedPreferences := cloneSettings(m.prefs)
-	updatedPreferences.Username = settingsMsg.Username
-	updatedPreferences.IconID = settingsMsg.IconID
-	updatedPreferences.Tracker = settingsMsg.Tracker
-	updatedPreferences.DownloadDir = settingsMsg.DownloadDir
-	updatedPreferences.EnableBell = settingsMsg.EnableBell
-	updatedPreferences.EnableSounds = settingsMsg.EnableSounds
-	updatedPreferences.DisableMouse = settingsMsg.DisableMouse
-
-	if err := m.persistPreferences(updatedPreferences); err != nil {
-		m.logger.Error("Failed to save preferences", "err", err)
-		return m, preferenceErrorCommand("Failed to save preferences", err)
-	}
-	*m.prefs = updatedPreferences
-
-	// Update the active download directory; a blank setting means the default.
-	m.downloadDir = resolveDownloadDir(m.prefs.DownloadDir, m.defaultDownloadDir)
-
-	// Update sound player enabled state
-	if m.soundPlayer != nil {
-		m.soundPlayer.SetEnabled(m.prefs.EnableSounds)
+	if m.preferencesSavePending() {
+		return m, nil
 	}
 
-	m.PopScreen()
-	return m, m.pushToast(toastSuccess, "Settings saved")
+	return m, m.savePreferencesThen(preferencesSaveRequest{
+		failure: "Failed to save preferences",
+		apply: func(settings Settings) (Settings, bool) {
+			settings.Username = settingsMsg.Username
+			settings.IconID = settingsMsg.IconID
+			settings.Tracker = settingsMsg.Tracker
+			settings.DownloadDir = settingsMsg.DownloadDir
+			settings.EnableBell = settingsMsg.EnableBell
+			settings.EnableSounds = settingsMsg.EnableSounds
+			settings.DisableMouse = settingsMsg.DisableMouse
+			return settings, true
+		},
+		onSaved: func() tea.Cmd {
+			// Update the active download directory; a blank setting means the default.
+			m.downloadDir = resolveDownloadDir(m.prefs.DownloadDir, m.defaultDownloadDir)
+
+			// Update sound player enabled state
+			if m.soundPlayer != nil {
+				m.soundPlayer.SetEnabled(m.prefs.EnableSounds)
+			}
+
+			if m.CurrentScreen() == ScreenSettings {
+				m.PopScreen()
+			}
+			return m.pushToast(toastSuccess, "Settings saved")
+		},
+	})
 }
 
 func (m *Model) handleSettingsCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -139,15 +144,26 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 		return m.showOrDeferGlobalModal(ModalTypeError, "Connection Error", maxSessionsError().Error(), []string{"OK"})
 	}
 
-	// Save bookmark if requested
+	// Save bookmark if requested, connecting once it is saved
 	if msg.Save {
-		updatedPreferences := cloneSettings(m.prefs)
-		updatedPreferences.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
-		if err := m.persistPreferences(updatedPreferences); err != nil {
-			m.logger.Error("Failed to save bookmark", "err", err)
-			return preferenceErrorCommand("Failed to save bookmark", err)
+		if m.preferencesSavePending() {
+			return nil
 		}
-		*m.prefs = updatedPreferences
+		connectMsg := msg
+		connectMsg.Save = false
+		return m.savePreferencesThen(preferencesSaveRequest{
+			failure: "Failed to save bookmark",
+			apply: func(settings Settings) (Settings, bool) {
+				settings.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
+				return settings, true
+			},
+			onSaved: func() tea.Cmd {
+				if m.CurrentScreen() != ScreenJoinServer {
+					return nil
+				}
+				return m.handleJoinServerConnectMsg(connectMsg)
+			},
+		})
 	}
 
 	displayName := msg.Name
@@ -256,35 +272,48 @@ func (m *Model) retireConnectionLoadingScreen() {
 }
 
 func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg) tea.Cmd {
-	// Update existing bookmark
-	if msg.Index >= 0 && msg.Index < len(m.prefs.Bookmarks) {
-		updatedPreferences := cloneSettings(m.prefs)
-		updatedPreferences.Bookmarks[msg.Index].Name = msg.Name
-		updatedPreferences.Bookmarks[msg.Index].Addr = msg.Addr
-		updatedPreferences.Bookmarks[msg.Index].Login = msg.Login
-		updatedPreferences.Bookmarks[msg.Index].Password = msg.Password
-		updatedPreferences.Bookmarks[msg.Index].TLS = msg.TLS
-		if err := m.persistPreferences(updatedPreferences); err != nil {
-			m.logger.Error("Failed to save bookmark", "err", err)
-			return preferenceErrorCommand("Failed to save bookmark", err)
-		}
-		*m.prefs = updatedPreferences
+	if m.preferencesSavePending() {
+		return nil
 	}
-	m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
-	m.PopScreen()
-	return nil
+	return m.savePreferencesThen(preferencesSaveRequest{
+		failure: "Failed to save bookmark",
+		apply: func(settings Settings) (Settings, bool) {
+			// Update existing bookmark
+			if msg.Index < 0 || msg.Index >= len(settings.Bookmarks) {
+				return settings, false
+			}
+			settings.Bookmarks[msg.Index].Name = msg.Name
+			settings.Bookmarks[msg.Index].Addr = msg.Addr
+			settings.Bookmarks[msg.Index].Login = msg.Login
+			settings.Bookmarks[msg.Index].Password = msg.Password
+			settings.Bookmarks[msg.Index].TLS = msg.TLS
+			return settings, true
+		},
+		onSaved: m.closeBookmarkForm,
+	})
 }
 
 func (m *Model) handleJoinServerBookmarkCreatedMsg(msg JoinServerBookmarkCreatedMsg) tea.Cmd {
-	updatedPreferences := cloneSettings(m.prefs)
-	updatedPreferences.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
-	if err := m.persistPreferences(updatedPreferences); err != nil {
-		m.logger.Error("Failed to create bookmark", "err", err)
-		return preferenceErrorCommand("Failed to create bookmark", err)
+	if m.preferencesSavePending() {
+		return nil
 	}
-	*m.prefs = updatedPreferences
+	return m.savePreferencesThen(preferencesSaveRequest{
+		failure: "Failed to create bookmark",
+		apply: func(settings Settings) (Settings, bool) {
+			settings.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
+			return settings, true
+		},
+		onSaved: m.closeBookmarkForm,
+	})
+}
+
+// closeBookmarkForm returns from the bookmark form to a refreshed bookmark
+// list once the bookmark is saved.
+func (m *Model) closeBookmarkForm() tea.Cmd {
 	m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
-	m.PopScreen()
+	if m.CurrentScreen() == ScreenJoinServer {
+		m.PopScreen()
+	}
 	return nil
 }
 
@@ -304,34 +333,36 @@ func (m *Model) handleJoinServerCancelledMsg(msg JoinServerCancelledMsg) {
 func (m *Model) handleBookmarkDeletedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	bookmarkMsg := msg.(BookmarkDeletedMsg)
 	bm := bookmarkMsg.Bookmark
-	updatedPreferences := cloneSettings(m.prefs)
 
-	// Remove the bookmark at the index the screen reported, falling back to a
-	// search if that slot no longer holds it.
-	index := bookmarkMsg.Index
-	if index < 0 || index >= len(updatedPreferences.Bookmarks) || updatedPreferences.Bookmarks[index] != bm {
-		index = -1
-		for i, b := range updatedPreferences.Bookmarks {
-			if b == bm {
-				index = i
-				break
+	// Deletes queue rather than being ignored while a save is pending: the
+	// bookmark screen has already removed the row.
+	return m, m.savePreferencesThen(preferencesSaveRequest{
+		failure: "Failed to delete bookmark",
+		apply: func(settings Settings) (Settings, bool) {
+			// Remove the bookmark at the index the screen reported, falling
+			// back to a search if that slot no longer holds it.
+			index := bookmarkMsg.Index
+			if index < 0 || index >= len(settings.Bookmarks) || settings.Bookmarks[index] != bm {
+				index = -1
+				for i, b := range settings.Bookmarks {
+					if b == bm {
+						index = i
+						break
+					}
+				}
 			}
-		}
-	}
-	if index < 0 {
-		m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
-		return m, nil
-	}
-	updatedPreferences.Bookmarks = append(updatedPreferences.Bookmarks[:index], updatedPreferences.Bookmarks[index+1:]...)
-	if err := m.persistPreferences(updatedPreferences); err != nil {
-		m.logger.Error("Failed to delete bookmark", "err", err)
+			if index < 0 {
+				return settings, false
+			}
+			settings.Bookmarks = append(settings.Bookmarks[:index], settings.Bookmarks[index+1:]...)
+			return settings, true
+		},
 		// The screen already removed the row; show the saved list again.
-		m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
-		return m, preferenceErrorCommand("Failed to delete bookmark", err)
-	}
-	*m.prefs = updatedPreferences
-
-	return m, nil
+		onUnsaved: func() tea.Cmd {
+			m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
+			return nil
+		},
+	})
 }
 
 func cloneSettings(settings *Settings) Settings {

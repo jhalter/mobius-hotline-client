@@ -411,7 +411,7 @@ func TestConnectServerReportsLocalDialFailures(t *testing.T) {
 func TestSavePreferencesReportsInvalidDestination(t *testing.T) {
 	m := newTestModel(t)
 	m.cfgPath = t.TempDir()
-	if err := m.savePreferences(); err == nil {
+	if err := m.preferencesWriteFunc()(m.cfgPath, *m.prefs); err == nil {
 		t.Fatal("savePreferences accepted a directory as a file")
 	}
 }

@@ -213,6 +213,12 @@ Keep ownership boundaries clear:
   returns the command that writes it; only one write per session is in flight,
   so transactions leave in the order queued. Each write has a deadline, and a
   failed write closes the connection.
+- Preference changes go through `savePreferencesThen`
+  ([`internal/preferences_save.go`](../internal/preferences_save.go)). Each
+  request says how to change the settings and what to do once they are saved;
+  the change is made against the saved settings when its turn comes, a command
+  writes the file, and `Update` applies the settings only after the write
+  succeeds.
 - Server connections and tracker fetches are connection attempts
   ([`internal/connect_attempts.go`](../internal/connect_attempts.go)). Each
   has an ID, recorded on its loading screen, and a context bounded by

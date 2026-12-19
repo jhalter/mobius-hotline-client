@@ -123,8 +123,8 @@ func TestModelPreferenceWriterSurfacesInjectedWriteFailure(t *testing.T) {
 		}
 		return wantErr
 	}
-	if err := m.savePreferences(); !errors.Is(err, wantErr) {
-		t.Fatalf("savePreferences() error = %v", err)
+	if err := m.preferencesWriteFunc()(m.cfgPath, *m.prefs); !errors.Is(err, wantErr) {
+		t.Fatalf("preferences write error = %v", err)
 	}
 	if !called {
 		t.Fatal("injected preference writer was not called")
@@ -139,8 +139,8 @@ func TestPreferenceHandlersRetainStateAndReturnErrors(t *testing.T) {
 		before := cloneSettings(m.prefs)
 		beforeDownloadDir := m.downloadDir
 		m.screenHistory = []Screen{ScreenHome, ScreenSettings}
-		_, cmd := m.Update(SettingsSavedMsg{Username: "Changed", IconID: 999, DownloadDir: "/changed"})
-		assertPreferenceError(t, cmd, "Failed to save preferences", wantErr)
+		_, _ = m.Update(SettingsSavedMsg{Username: "Changed", IconID: 999, DownloadDir: "/changed"})
+		assertPreferenceError(t, finishPreferenceSaves(t, m), "Failed to save preferences", wantErr)
 		if !reflect.DeepEqual(*m.prefs, before) || m.downloadDir != beforeDownloadDir || m.CurrentScreen() != ScreenSettings {
 			t.Fatalf("failed settings save changed state: prefs %#v, directory %q, screen %v", m.prefs, m.downloadDir, m.CurrentScreen())
 		}
@@ -150,8 +150,8 @@ func TestPreferenceHandlersRetainStateAndReturnErrors(t *testing.T) {
 		m := newFailingPreferenceModel(t, wantErr)
 		before := cloneSettings(m.prefs)
 		m.NavigateTo(ScreenJoinServer)
-		cmd := m.handleJoinServerConnectMsg(JoinServerConnectMsg{Name: "New", Addr: "new:5500", Save: true})
-		assertPreferenceError(t, cmd, "Failed to save bookmark", wantErr)
+		m.handleJoinServerConnectMsg(JoinServerConnectMsg{Name: "New", Addr: "new:5500", Save: true})
+		assertPreferenceError(t, finishPreferenceSaves(t, m), "Failed to save bookmark", wantErr)
 		if !reflect.DeepEqual(*m.prefs, before) || m.loadingScreen != nil || m.CurrentScreen() != ScreenJoinServer {
 			t.Fatalf("failed connect-save changed state: prefs %#v, loading %v, screen %v", m.prefs, m.loadingScreen != nil, m.CurrentScreen())
 		}
@@ -162,8 +162,8 @@ func TestPreferenceHandlersRetainStateAndReturnErrors(t *testing.T) {
 		m.prefs.Bookmarks = []Bookmark{{Name: "Original", Addr: "old:5500"}}
 		before := cloneSettings(m.prefs)
 		m.NavigateTo(ScreenJoinServer)
-		cmd := m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: 0, Name: "Changed", Addr: "new:5500"})
-		assertPreferenceError(t, cmd, "Failed to save bookmark", wantErr)
+		m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: 0, Name: "Changed", Addr: "new:5500"})
+		assertPreferenceError(t, finishPreferenceSaves(t, m), "Failed to save bookmark", wantErr)
 		if !reflect.DeepEqual(*m.prefs, before) || m.CurrentScreen() != ScreenJoinServer {
 			t.Fatalf("failed bookmark edit changed state: prefs %#v, screen %v", m.prefs, m.CurrentScreen())
 		}
@@ -175,8 +175,8 @@ func TestPreferenceHandlersRetainStateAndReturnErrors(t *testing.T) {
 		screen, _ := NewJoinServerScreenForCreate(m)
 		m.joinServerScreen = screen
 		m.NavigateTo(ScreenJoinServer)
-		_, cmd := m.Update(JoinServerBookmarkCreatedMsg{Name: "New", Addr: "new:5500"})
-		assertPreferenceError(t, cmd, "Failed to create bookmark", wantErr)
+		_, _ = m.Update(JoinServerBookmarkCreatedMsg{Name: "New", Addr: "new:5500"})
+		assertPreferenceError(t, finishPreferenceSaves(t, m), "Failed to create bookmark", wantErr)
 		if !reflect.DeepEqual(*m.prefs, before) || m.CurrentScreen() != ScreenJoinServer {
 			t.Fatalf("failed bookmark create changed state: prefs %#v, screen %v", m.prefs, m.CurrentScreen())
 		}
@@ -188,8 +188,8 @@ func TestPreferenceHandlersRetainStateAndReturnErrors(t *testing.T) {
 		m.prefs.Bookmarks = []Bookmark{bookmark}
 		before := cloneSettings(m.prefs)
 		m.NavigateTo(ScreenBookmarks)
-		_, cmd := m.handleBookmarkDeletedMsg(BookmarkDeletedMsg{Bookmark: bookmark})
-		assertPreferenceError(t, cmd, "Failed to delete bookmark", wantErr)
+		_, _ = m.handleBookmarkDeletedMsg(BookmarkDeletedMsg{Bookmark: bookmark})
+		assertPreferenceError(t, finishPreferenceSaves(t, m), "Failed to delete bookmark", wantErr)
 		if !reflect.DeepEqual(*m.prefs, before) || m.CurrentScreen() != ScreenBookmarks {
 			t.Fatalf("failed bookmark delete changed state: prefs %#v, screen %v", m.prefs, m.CurrentScreen())
 		}

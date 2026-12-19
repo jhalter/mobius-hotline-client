@@ -23,13 +23,11 @@ func readConfig(cfgPath string) (*Settings, error) {
 	return &prefs, nil
 }
 
-func (m *Model) savePreferences() error {
-	return m.persistPreferences(*m.prefs)
-}
-
-func (m *Model) persistPreferences(settings Settings) error {
+// preferencesWriteFunc returns the function that writes preferences to disk.
+// It runs in commands; see savePreferencesThen.
+func (m *Model) preferencesWriteFunc() func(path string, settings Settings) error {
 	if m.preferencesWriter != nil {
-		return m.preferencesWriter(m.cfgPath, settings)
+		return m.preferencesWriter
 	}
-	return SaveSettingsAtomic(m.cfgPath, settings)
+	return SaveSettingsAtomic
 }

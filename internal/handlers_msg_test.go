@@ -174,6 +174,7 @@ func TestSettingsAndBookmarkHandlersPersistState(t *testing.T) {
 		EnableBell:   true,
 		EnableSounds: false,
 	})
+	finishPreferenceSaves(t, m)
 	if m.prefs.Username != "Alice" || m.prefs.IconID != 128 || m.downloadDir != "/downloads" || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("saved settings = %#v", m.prefs)
 	}
@@ -184,14 +185,17 @@ func TestSettingsAndBookmarkHandlersPersistState(t *testing.T) {
 
 	m.prefs.Bookmarks = []Bookmark{{Name: "One", Addr: "one:5500"}, {Name: "Two", Addr: "two:5500"}}
 	m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: 0, Name: "Updated", Addr: "new:5500", Login: "guest", TLS: true})
+	finishPreferenceSaves(t, m)
 	if m.prefs.Bookmarks[0].Name != "Updated" || !m.prefs.Bookmarks[0].TLS {
 		t.Fatalf("updated bookmark = %#v", m.prefs.Bookmarks[0])
 	}
 	m.handleJoinServerBookmarkCreatedMsg(JoinServerBookmarkCreatedMsg{Name: "Three", Addr: "three:5500"})
+	finishPreferenceSaves(t, m)
 	if len(m.prefs.Bookmarks) != 3 {
 		t.Fatalf("bookmark count = %d, want 3", len(m.prefs.Bookmarks))
 	}
 	_, _ = m.handleBookmarkDeletedMsg(BookmarkDeletedMsg{Bookmark: m.prefs.Bookmarks[1]})
+	finishPreferenceSaves(t, m)
 	if len(m.prefs.Bookmarks) != 2 || m.prefs.Bookmarks[1].Name != "Three" {
 		t.Fatalf("bookmarks after delete = %#v", m.prefs.Bookmarks)
 	}
@@ -515,12 +519,14 @@ func TestSettingsSavedWithBlankDownloadDirKeepsDefault(t *testing.T) {
 	m.downloadDir = m.defaultDownloadDir
 
 	_, _ = m.handleSettingsSavedMsg(SettingsSavedMsg{Username: "renamed"})
+	finishPreferenceSaves(t, m)
 	if m.downloadDir != m.defaultDownloadDir {
 		t.Fatalf("download dir after saving a blank setting = %q, want default %q", m.downloadDir, m.defaultDownloadDir)
 	}
 
 	custom := filepath.Join(t.TempDir(), "custom")
 	_, _ = m.handleSettingsSavedMsg(SettingsSavedMsg{Username: "renamed", DownloadDir: custom})
+	finishPreferenceSaves(t, m)
 	if m.downloadDir != custom {
 		t.Fatalf("download dir after saving %q = %q", custom, m.downloadDir)
 	}

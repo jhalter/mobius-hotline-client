@@ -262,3 +262,17 @@ func startTestConnectAttempt(m *Model) uint64 {
 	id, _ := m.startConnectAttempt()
 	return id
 }
+
+// finishPreferenceSaves performs every queued preferences write inline, as
+// the save commands would, reduces each outcome, and returns the follow-up
+// commands Update produced without running them.
+func finishPreferenceSaves(t *testing.T, m *Model) tea.Cmd {
+	t.Helper()
+	var cmds []tea.Cmd
+	for m.preferencesSaving != nil {
+		err := m.preferencesWriteFunc()(m.cfgPath, m.preferencesSavingSettings)
+		_, cmd := m.handlePreferencesSavedMsg(preferencesSavedMsg{err: err})
+		cmds = append(cmds, cmd)
+	}
+	return tea.Batch(cmds...)
+}
