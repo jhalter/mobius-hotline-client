@@ -149,7 +149,7 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		m := newTestModel(t)
 		m.PushScreen(ScreenLoading)
 
-		_, cmd := m.Update(serverConnectionAttemptMsg{err: errors.New("normal dial failure")})
+		_, cmd := m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m), err: errors.New("normal dial failure")})
 		if cmd == nil || m.CurrentScreen() != ScreenModal || m.modalScreen.GetTitle() != "Connection Error" ||
 			!strings.Contains(m.modalScreen.content, "normal dial failure") || countScreen(m.screenHistory, ScreenLoading) != 0 ||
 			countScreen(m.screenHistory, ScreenModal) != 1 || len(m.screenHistory) != 2 || m.PreviousScreen() != ScreenHome {
@@ -173,7 +173,7 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: serverMsgMsg{from: "Alice", text: "PM over loading", time: "now"}})
 		pmModal := m.modalScreen
 
-		_, failureCmd := m.Update(serverConnectionAttemptMsg{err: errors.New("deferred dial failure")})
+		_, failureCmd := m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m), err: errors.New("deferred dial failure")})
 		if failureCmd != nil || m.modalScreen != pmModal || len(m.deferredModals) != 1 ||
 			countScreen(m.screenHistory, ScreenLoading) != 0 || countScreen(m.screenHistory, ScreenModal) != 1 ||
 			len(m.screenHistory) != 2 || m.PreviousScreen() != ScreenServerUI {
@@ -203,7 +203,7 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: serverMsgMsg{from: "Alice", text: "PM over invariant loading", time: "now"}})
 		pmModal := m.modalScreen
 
-		_, invariantCmd := m.Update(serverConnectionAttemptMsg{})
+		_, invariantCmd := m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m)})
 		if invariantCmd != nil || m.modalScreen != pmModal || len(m.deferredModals) != 1 ||
 			countScreen(m.screenHistory, ScreenLoading) != 0 || countScreen(m.screenHistory, ScreenModal) != 1 ||
 			len(m.screenHistory) != 2 || m.PreviousScreen() != ScreenServerUI {

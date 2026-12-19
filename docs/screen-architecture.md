@@ -213,6 +213,12 @@ Keep ownership boundaries clear:
   returns the command that writes it; only one write per session is in flight,
   so transactions leave in the order queued. Each write has a deadline, and a
   failed write closes the connection.
+- Server connections and tracker fetches are connection attempts
+  ([`internal/connect_attempts.go`](../internal/connect_attempts.go)). Each
+  has an ID, recorded on its loading screen, and a context bounded by
+  `connectTimeout`. Dismissing the loading screen cancels that attempt, and a
+  result for an attempt that is no longer tracked is dropped, closing any
+  connection it made.
 - Hotline transaction callbacks in
   [`internal/handlers_transaction.go`](../internal/handlers_transaction.go)
   parse protocol data and enqueue messages with `Model.send`; they do not edit

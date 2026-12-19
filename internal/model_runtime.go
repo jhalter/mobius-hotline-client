@@ -27,6 +27,8 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(serverConnectedMsg{}, m.handleServerConnectedMsg)
 	m.registerHandler(serverConnectionAttemptMsg{}, m.handleServerConnectionAttemptMsg)
 	m.registerHandler(trackerListMsg{}, m.handleTrackerListMsg)
+	m.registerHandler(trackerFetchResultMsg{}, m.handleTrackerFetchResultMsg)
+	m.registerHandler(connectAttemptTimedOutMsg{}, m.handleConnectAttemptTimedOutMsg)
 	m.registerHandler(clockTickMsg{}, m.handleClockTick)
 	m.registerHandler(toastFadeMsg{}, m.handleToastFade)
 	m.registerHandler(toastExpiredMsg{}, m.handleToastExpired)

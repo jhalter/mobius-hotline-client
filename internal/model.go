@@ -103,6 +103,10 @@ type Model struct {
 	// Task management for file downloads and uploads (global - spans all sessions)
 	taskManager *TaskManager
 	downloadDir string
+	// connectAttempts are the connection attempts and tracker fetches loading
+	// screens are waiting on, by ID; see startConnectAttempt.
+	connectAttempts      map[uint64]*connectAttempt
+	lastConnectAttemptID uint64
 	// sessionWriteTimeout overrides defaultSessionWriteTimeout when positive.
 	sessionWriteTimeout time.Duration
 	// defaultDownloadDir is used when the settings leave DownloadDir blank.

@@ -188,6 +188,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case outboxSentMsg:
 		return m, m.handleOutboxSent(session, sessionUpdate)
 
+	case keepaliveTickMsg:
+		return m, m.handleKeepaliveTick(session)
+
 	case chatSendResultMsg:
 		if sessionUpdate.err != nil && session.serverScreen != nil {
 			session.serverScreen.restoreFailedChat(sessionUpdate.text, sessionUpdate.err.Error())
@@ -462,6 +465,8 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	isActive := session == m.activeSession()
+	// The server accepted the login; the connection attempt is complete.
+	m.endConnectAttemptForSession(session.ID)
 
 	// Pop loading screen if it's active
 	if isActive && m.CurrentScreen() == ScreenLoading {

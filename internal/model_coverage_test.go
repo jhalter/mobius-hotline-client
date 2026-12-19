@@ -386,23 +386,22 @@ func TestConnectServerReportsLocalDialFailures(t *testing.T) {
 			}()
 
 			m := newTestModel(t)
-			message := m.connectServer(serverConnectionRequest{
+			attempt := m.connectServer(context.Background(), serverConnectionRequest{
 				displayName: "Local",
 				addr:        listener.Addr().String(),
 				login:       "guest",
 				useTLS:      useTLS,
 				username:    "tester",
 				icon:        []byte{0x01, 0x9e},
-			})
+			}, defaultDialContext)
 			<-serverDone
-			attempt, ok := message.(serverConnectionAttemptMsg)
-			if !ok || attempt.err == nil || attempt.session != nil {
-				t.Fatalf("connect result = %#v", message)
+			if attempt.err == nil || attempt.session != nil {
+				t.Fatalf("connect result = %#v", attempt)
 			}
 			if useTLS && !strings.Contains(attempt.err.Error(), "TLS connection") {
 				t.Fatalf("TLS error = %q", attempt.err)
 			}
-			if !useTLS && !strings.Contains(attempt.err.Error(), "error joining") {
+			if !useTLS && !strings.Contains(attempt.err.Error(), "handshake error") {
 				t.Fatalf("plain error = %q", attempt.err)
 			}
 		})

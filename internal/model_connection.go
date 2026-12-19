@@ -3,8 +3,11 @@ package internal
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/uuid"
@@ -78,9 +81,10 @@ type serverConnectionRequest struct {
 	icon        []byte
 }
 
-// connectServer performs blocking connection work without mutating Model. The
-// resulting session is installed by Model.Update.
-func (m *Model) connectServer(request serverConnectionRequest) tea.Msg {
+// connectServer dials the server, completes the Hotline handshake and sends
+// the login, giving up when ctx is cancelled or its deadline passes. It does
+// not mutate Model; Model.Update installs the resulting session.
+func (m *Model) connectServer(ctx context.Context, request serverConnectionRequest, dial dialContextFunc) serverConnectionAttemptMsg {
 	addr := request.addr
 
 	// Append default port to address if no port supplied
@@ -111,55 +115,83 @@ func (m *Model) connectServer(request serverConnectionRequest) tea.Msg {
 	// Register transaction handlers for this session
 	m.registerSessionHandlers(session)
 
-	var err error
+	conn, err := dial(ctx, "tcp", addr)
+	if err != nil {
+		session.connectionCtxCancel()
+		return serverConnectionAttemptMsg{err: connectAttemptError(ctx, "connecting", err)}
+	}
 	if request.useTLS {
-		// Create TLS connection
-		session.hlClient.Connection, err = tls.Dial("tcp", addr, &tls.Config{
-			InsecureSkipVerify: true,
-		})
-		if err != nil {
-			if session.connectionCtxCancel != nil {
-				session.connectionCtxCancel()
-			}
-			return serverConnectionAttemptMsg{err: fmt.Errorf("TLS connection error: %v", err)}
+		tlsConn := tls.Client(conn, &tls.Config{InsecureSkipVerify: true})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			session.connectionCtxCancel()
+			return serverConnectionAttemptMsg{err: connectAttemptError(ctx, "TLS connection", err)}
 		}
+		conn = tlsConn
+	}
+	session.hlClient.Connection = conn
 
-		// Perform handshake
-		if err := session.hlClient.Handshake(); err != nil {
-			if session.connectionCtxCancel != nil {
-				session.connectionCtxCancel()
-			}
-			_ = session.hlClient.Disconnect()
-			return serverConnectionAttemptMsg{err: fmt.Errorf("handshake error: %v", err)}
-		}
-
-		// Send login transaction
-		err = session.hlClient.Send(
-			hotline.NewTransaction(
-				hotline.TranLogin, [2]byte{0, 0},
-				hotline.NewField(hotline.FieldUserName, []byte(request.username)),
-				hotline.NewField(hotline.FieldUserIconID, request.icon),
-				hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte(request.login))),
-				hotline.NewField(hotline.FieldUserPassword, hotline.EncodeString([]byte(request.password))),
-			),
-		)
-		if err != nil {
-			if session.connectionCtxCancel != nil {
-				session.connectionCtxCancel()
-			}
-			_ = session.hlClient.Disconnect()
-			return serverConnectionAttemptMsg{err: fmt.Errorf("login error: %v", err)}
-		}
-	} else {
-		if err := session.hlClient.Connect(addr, request.login, request.password); err != nil {
-			if session.connectionCtxCancel != nil {
-				session.connectionCtxCancel()
-			}
-			return serverConnectionAttemptMsg{err: fmt.Errorf("error joining server: %v", err)}
-		}
+	if err := loginToServer(ctx, session.hlClient, request); err != nil {
+		_ = conn.Close()
+		session.connectionCtxCancel()
+		return serverConnectionAttemptMsg{err: err}
 	}
 
 	return serverConnectionAttemptMsg{session: session}
+}
+
+// loginToServer performs the Hotline handshake and sends the login on the
+// client's connection. The connection's deadline follows ctx, and cancelling
+// ctx closes the connection so a silent server can't hold the attempt open.
+func loginToServer(ctx context.Context, client *hotline.Client, request serverConnectionRequest) error {
+	conn := client.Connection
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+
+	err := client.Handshake()
+	if err != nil {
+		err = connectAttemptError(ctx, "handshake", err)
+	} else if err = client.Send(
+		hotline.NewTransaction(
+			hotline.TranLogin, [2]byte{0, 0},
+			hotline.NewField(hotline.FieldUserName, []byte(request.username)),
+			hotline.NewField(hotline.FieldUserIconID, request.icon),
+			hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte(request.login))),
+			hotline.NewField(hotline.FieldUserPassword, hotline.EncodeString([]byte(request.password))),
+		),
+	); err != nil {
+		err = connectAttemptError(ctx, "login", err)
+	}
+
+	if !stop() {
+		// ctx ended first and its AfterFunc closed the connection.
+		return connectAttemptError(ctx, "connecting", context.Cause(ctx))
+	}
+	if err != nil {
+		return err
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return nil
+}
+
+// errConnectCancelled reports an attempt the user cancelled.
+var errConnectCancelled = errors.New("connection cancelled")
+
+// connectAttemptError describes a failed step of a connection attempt,
+// preferring the attempt's own timeout or cancellation over the low-level
+// error it caused.
+func connectAttemptError(ctx context.Context, step string, err error) error {
+	switch {
+	// The connection's deadline matches ctx's and can expire first.
+	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
+		return fmt.Errorf("timed out after %s (%s)", connectTimeout, step)
+	case errors.Is(ctx.Err(), context.Canceled):
+		return errConnectCancelled
+	default:
+		return fmt.Errorf("%s error: %w", step, err)
+	}
 }
 
 // waitForSessionDisconnect runs the blocking transaction loop as a Bubble Tea

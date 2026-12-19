@@ -173,6 +173,7 @@ func (m *Model) removeSession(index int) {
 	// Clean up transfers before disconnecting so pending tasks always reach a
 	// terminal state even when no protocol reply can arrive.
 	session := m.sessions[index]
+	m.endConnectAttemptForSession(session.ID)
 	m.failPendingTransfersForSession(session)
 	session.Disconnect()
 

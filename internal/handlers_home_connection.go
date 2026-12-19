@@ -136,9 +136,7 @@ func (m *Model) handleBookmarkCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 	if len(m.sessions) >= MaxSessions {
-		return func() tea.Msg {
-			return serverConnectionAttemptMsg{err: fmt.Errorf("maximum of %d server connections reached", MaxSessions)}
-		}
+		return m.showOrDeferGlobalModal(ModalTypeError, "Connection Error", maxSessionsError().Error(), []string{"OK"})
 	}
 
 	// Save bookmark if requested
@@ -167,21 +165,53 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 	}
 
 	// Show loading screen while connecting
-	var loadingCmd tea.Cmd
-	m.loadingScreen, loadingCmd = NewLoadingScreen("Connecting to server...", m)
-	m.PushScreen(ScreenLoading)
+	attemptID, ctx := m.startConnectAttempt()
+	loadingCmd := m.showConnectAttemptLoading(attemptID, "Connecting to server...")
 
 	// Connect to server asynchronously
+	dial := m.resolvedDialContext()
 	connectCmd := func() tea.Msg {
-		return m.connectServer(request)
+		result := m.connectServer(ctx, request, dial)
+		result.attemptID = attemptID
+		return result
 	}
 
 	return tea.Batch(loadingCmd, connectCmd)
 }
 
+func maxSessionsError() error {
+	return fmt.Errorf("maximum of %d server connections reached", MaxSessions)
+}
+
 func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	attemptMsg := msg.(serverConnectionAttemptMsg)
+	attempt := m.connectAttempts[attemptMsg.attemptID]
+	if attempt == nil {
+		// The user cancelled the attempt, or it timed out. Close a connection
+		// that completed anyway rather than pulling the user into it.
+		if session := attemptMsg.session; session != nil {
+			return m, func() tea.Msg {
+				session.Disconnect()
+				return nil
+			}
+		}
+		return m, nil
+	}
+	if attemptMsg.err == nil && attemptMsg.session != nil && len(m.sessions) >= MaxSessions {
+		// Other connections completed while this one was in flight.
+		session := attemptMsg.session
+		m.endConnectAttempt(attemptMsg.attemptID)
+		m.retireConnectionLoadingScreen()
+		return m, tea.Batch(
+			func() tea.Msg {
+				session.Disconnect()
+				return nil
+			},
+			m.showOrDeferGlobalModal(ModalTypeError, "Connection Error", maxSessionsError().Error(), []string{"OK"}),
+		)
+	}
 	if attemptMsg.err != nil || attemptMsg.session == nil {
+		m.endConnectAttempt(attemptMsg.attemptID)
 		errorText := "Connection completed without a session"
 		if attemptMsg.err != nil {
 			errorText = attemptMsg.err.Error()
@@ -198,11 +228,17 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 	m.sessions = append(m.sessions, attemptMsg.session)
 	m.activeSessionIndex = len(m.sessions) - 1
 
-	// Connection succeeded - keep loading screen until serverConnectedMsg arrives
-	return m, m.waitForSessionDisconnect(
-		attemptMsg.session.ID,
-		attemptMsg.session.hlClient,
-		attemptMsg.session.connectionCtx,
+	// Connection succeeded - keep loading screen until serverConnectedMsg
+	// arrives. The attempt stays tracked so the loading screen can still be
+	// cancelled, or time out, while the server considers the login.
+	attempt.sessionID = attemptMsg.session.ID
+	return m, tea.Batch(
+		m.waitForSessionDisconnect(
+			attemptMsg.session.ID,
+			attemptMsg.session.hlClient,
+			attemptMsg.session.connectionCtx,
+		),
+		scheduleKeepalive(attemptMsg.session.ID),
 	)
 }
 
@@ -326,13 +362,12 @@ func (m *Model) handleHomeBookmarksMsg() {
 
 func (m *Model) handleHomeTrackerMsg() tea.Cmd {
 	m.logger.Info("Browse tracker key pressed")
-	var cmd tea.Cmd
-	m.loadingScreen, cmd = NewLoadingScreen("Connecting to tracker...", m)
-	m.PushScreen(ScreenLoading)
+	attemptID, ctx := m.startConnectAttempt()
+	loadingCmd := m.showConnectAttemptLoading(attemptID, "Connecting to tracker...")
 	// Capture the effect rather than reading mutable model state when the
 	// asynchronous command eventually runs.
 	dialContext := m.resolvedDialContext()
-	return tea.Batch(cmd, fetchTrackerListWithDial(m.prefs.Tracker, dialContext))
+	return tea.Batch(loadingCmd, fetchTrackerForAttempt(ctx, attemptID, m.prefs.Tracker, dialContext))
 }
 
 func (m *Model) handleHomeSettingsMsg() tea.Cmd {

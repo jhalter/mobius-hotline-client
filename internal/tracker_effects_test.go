@@ -249,9 +249,12 @@ func TestTrackerEffectsHomeCommandCapturesInjectedDial(t *testing.T) {
 	if !ok || len(batch) != 2 {
 		t.Fatalf("home tracker command returned %T with %d children", result, len(batch))
 	}
-	msg := batch[1]()
-	if _, ok := msg.(trackerListMsg); !ok {
-		t.Fatalf("captured tracker command returned %T", msg)
+	fetched, ok := batch[1]().(trackerFetchResultMsg)
+	if !ok {
+		t.Fatal("captured tracker command did not return a tracker fetch result")
+	}
+	if _, ok := fetched.msg.(trackerListMsg); !ok {
+		t.Fatalf("captured tracker fetch returned %T", fetched.msg)
 	}
 	if firstCalls != 1 || replacementCalls != 0 {
 		t.Fatalf("dial calls = captured %d, replacement %d", firstCalls, replacementCalls)

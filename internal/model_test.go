@@ -205,7 +205,7 @@ func TestConnectionAttemptIsInstalledByUpdate(t *testing.T) {
 	session := newTestSession("connected")
 	session.connectionCtx = ctx
 
-	_, cmd := m.Update(serverConnectionAttemptMsg{session: session})
+	_, cmd := m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m), session: session})
 	if len(m.sessions) != 1 || m.sessions[0] != session {
 		t.Fatalf("sessions = %#v, want connected session", m.sessions)
 	}
@@ -221,7 +221,7 @@ func TestConnectionAttemptWithoutSessionReturnsErrorMessage(t *testing.T) {
 	m := newTestModel(t)
 	m.PushScreen(ScreenLoading)
 
-	_, cmd := m.Update(serverConnectionAttemptMsg{})
+	_, cmd := m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m)})
 	if cmd == nil || m.CurrentScreen() != ScreenModal || m.modalScreen == nil || m.modalScreen.GetTitle() != "Connection Error" ||
 		m.modalScreen.content != "Connection completed without a session" || countScreen(m.screenHistory, ScreenLoading) != 0 ||
 		countScreen(m.screenHistory, ScreenModal) != 1 {

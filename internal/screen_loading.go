@@ -15,6 +15,8 @@ type LoadingScreen struct {
 	spinner       spinner.Model
 	message       string
 	width, height int
+	// attemptID identifies the connection attempt the screen waits on.
+	attemptID uint64
 }
 
 // NewLoadingScreen creates a new loading screen instance

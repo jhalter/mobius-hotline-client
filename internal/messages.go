@@ -88,8 +88,11 @@ type serverConnectedMsg struct {
 
 // serverConnectionAttemptMsg is sent after joinServer() completes (success or failure)
 type serverConnectionAttemptMsg struct {
-	session *ServerSession
-	err     error
+	// attemptID is the connection attempt the result belongs to; results
+	// for attempts that are no longer tracked are dropped.
+	attemptID uint64
+	session   *ServerSession
+	err       error
 }
 
 // userChangedMsg carries a parsed user update from a connection worker. The

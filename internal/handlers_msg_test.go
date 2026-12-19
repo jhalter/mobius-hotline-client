@@ -448,7 +448,7 @@ func TestModelGlobalKeysAndDisconnectMessages(t *testing.T) {
 func TestConnectionFailureAndMaximumSessions(t *testing.T) {
 	m := newTestModel(t)
 	m.PushScreen(ScreenLoading)
-	_, _ = m.Update(serverConnectionAttemptMsg{err: errors.New("dial failed")})
+	_, _ = m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m), err: errors.New("dial failed")})
 	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || !strings.Contains(m.modalScreen.GetTitle(), "Connection") {
 		t.Fatal("connection failure did not open error modal")
 	}
@@ -457,10 +457,12 @@ func TestConnectionFailureAndMaximumSessions(t *testing.T) {
 	for i := 0; i < MaxSessions; i++ {
 		m.sessions = append(m.sessions, newTestSession(string(rune('a'+i))))
 	}
-	cmd := m.handleJoinServerConnectMsg(JoinServerConnectMsg{})
-	got := runCommandAs[serverConnectionAttemptMsg](t, cmd)
-	if got.err == nil || !strings.Contains(got.err.Error(), "maximum") {
-		t.Fatalf("max sessions error = %v", got.err)
+	m.handleJoinServerConnectMsg(JoinServerConnectMsg{})
+	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || !strings.Contains(m.modalScreen.content, "maximum") {
+		t.Fatalf("max sessions did not show an error: screen=%v modal=%#v", m.CurrentScreen(), m.modalScreen)
+	}
+	if len(m.connectAttempts) != 0 {
+		t.Fatal("max sessions started a connection attempt")
 	}
 }
 

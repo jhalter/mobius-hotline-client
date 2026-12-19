@@ -254,3 +254,10 @@ func runOutboxAs[T any](t *testing.T, m *Model, session *ServerSession, cmd tea.
 	}
 	return got
 }
+
+// startTestConnectAttempt registers a connection attempt, as starting a
+// connection does, so a test can deliver its result.
+func startTestConnectAttempt(m *Model) uint64 {
+	id, _ := m.startConnectAttempt()
+	return id
+}

@@ -226,12 +226,6 @@ func (m *Model) handleModalCancelledMsgForSession(msg ModalCancelledMsg) tea.Cmd
 	return m.showNextDeferredModal()
 }
 
-// handleLoadingCancelledMsgHandler handles when the loading screen is cancelled (ESC pressed)
-func (m *Model) handleLoadingCancelledMsgHandler(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.PopScreen()
-	return m, nil
-}
-
 // handleModalButtonClickedMsg handles modal button clicks
 func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || msg.ModalToken != m.modalScreen.modalToken {
