@@ -101,9 +101,11 @@ type Model struct {
 	lastPickerLocation string // Remember last location
 
 	// Task management for file downloads and uploads (global - spans all sessions)
-	taskManager  *TaskManager
-	downloadDir  string
-	taskProgress map[string]progress.Model // task ID -> progress model
+	taskManager *TaskManager
+	downloadDir string
+	// defaultDownloadDir is used when the settings leave DownloadDir blank.
+	defaultDownloadDir string
+	taskProgress       map[string]progress.Model // task ID -> progress model
 
 	// Application chrome
 	now                time.Time // advanced by clockTickMsg
@@ -158,10 +160,8 @@ func newModelWithDependencies(
 		return nil, fmt.Errorf("pick welcome banner: %w", err)
 	}
 
-	downloadDir := prefs.DownloadDir
-	if downloadDir == "" {
-		downloadDir = filepath.Join(home, "Downloads", "Hotline")
-	}
+	defaultDownloadDir := filepath.Join(home, "Downloads", "Hotline")
+	downloadDir := resolveDownloadDir(prefs.DownloadDir, defaultDownloadDir)
 
 	soundPlayer, soundErr := dependencies.newSound(prefs.EnableSounds)
 	if soundErr != nil {
@@ -186,6 +186,7 @@ func newModelWithDependencies(
 		agreementQueue:     make([]string, 0, MaxSessions),
 		taskManager:        NewTaskManager(),
 		downloadDir:        downloadDir,
+		defaultDownloadDir: defaultDownloadDir,
 		lastPickerLocation: home,
 		taskProgress:       make(map[string]progress.Model),
 		screenHistory:      []Screen{ScreenHome},
@@ -208,4 +209,13 @@ func validateModelDependencies(dependencies modelDependencies) error {
 	default:
 		return nil
 	}
+}
+
+// resolveDownloadDir returns the configured download directory, or
+// defaultDir when the setting is blank.
+func resolveDownloadDir(configured, defaultDir string) string {
+	if strings.TrimSpace(configured) == "" {
+		return defaultDir
+	}
+	return configured
 }

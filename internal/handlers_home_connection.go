@@ -69,8 +69,8 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	*m.prefs = updatedPreferences
 
-	// Update the active download directory
-	m.downloadDir = m.prefs.DownloadDir
+	// Update the active download directory; a blank setting means the default.
+	m.downloadDir = resolveDownloadDir(m.prefs.DownloadDir, m.defaultDownloadDir)
 
 	// Update sound player enabled state
 	if m.soundPlayer != nil {

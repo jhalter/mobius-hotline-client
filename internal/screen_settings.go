@@ -102,7 +102,13 @@ type SettingsScreen struct {
 }
 
 // buildSettingsForm creates a Huh form for editing settings
-func buildSettingsForm(username, iconID, tracker, downloadDir *string, enableBell, enableSounds, enableMouse *bool) *huh.Form {
+// defaultDownloadDir is shown as the download directory's placeholder, since
+// leaving the field blank selects it.
+func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDownloadDir string, enableBell, enableSounds, enableMouse *bool) *huh.Form {
+	downloadPlaceholder := "Download Directory"
+	if defaultDownloadDir != "" {
+		downloadPlaceholder = defaultDownloadDir
+	}
 	return huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
@@ -126,7 +132,8 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, enableBel
 			huh.NewInput().
 				Key("downloadDir").
 				Title("Download Directory").
-				Placeholder("Download Directory").
+				Description("Leave blank for the default.").
+				Placeholder(downloadPlaceholder).
 				Value(downloadDir),
 
 			huh.NewConfirm().
@@ -175,7 +182,7 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 		enableMouse:  !prefs.DisableMouse,
 	}
 
-	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, &screen.enableBell, &screen.enableSounds, &screen.enableMouse)
+	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.enableBell, &screen.enableSounds, &screen.enableMouse)
 
 	cmd := screen.form.Init()
 	return screen, cmd

@@ -500,3 +500,21 @@ func transactionTypes(transactions []hotline.Transaction) []hotline.TranType {
 func uint32Field(transaction hotline.Transaction, fieldType hotline.FieldType) uint32 {
 	return binary.BigEndian.Uint32(transaction.GetField(fieldType).Data)
 }
+
+func TestSettingsSavedWithBlankDownloadDirKeepsDefault(t *testing.T) {
+	m := newTestModel(t)
+	m.cfgPath = filepath.Join(t.TempDir(), "prefs.yaml")
+	m.defaultDownloadDir = filepath.Join(t.TempDir(), "Downloads", "Hotline")
+	m.downloadDir = m.defaultDownloadDir
+
+	_, _ = m.handleSettingsSavedMsg(SettingsSavedMsg{Username: "renamed"})
+	if m.downloadDir != m.defaultDownloadDir {
+		t.Fatalf("download dir after saving a blank setting = %q, want default %q", m.downloadDir, m.defaultDownloadDir)
+	}
+
+	custom := filepath.Join(t.TempDir(), "custom")
+	_, _ = m.handleSettingsSavedMsg(SettingsSavedMsg{Username: "renamed", DownloadDir: custom})
+	if m.downloadDir != custom {
+		t.Fatalf("download dir after saving %q = %q", custom, m.downloadDir)
+	}
+}
