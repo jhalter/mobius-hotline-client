@@ -14,7 +14,7 @@ import (
 func TestResolveDownloadPath(t *testing.T) {
 	dir := t.TempDir()
 
-	got, err := resolveDownloadPath(dir, "archive.tar.gz")
+	got, err := resolveDownloadPath(dir, "archive.tar.gz", true)
 	if err != nil {
 		t.Fatalf("resolveDownloadPath() error = %v", err)
 	}
@@ -31,7 +31,7 @@ func TestResolveDownloadPath(t *testing.T) {
 		t.Fatalf("write second conflict file: %v", err)
 	}
 
-	got, err = resolveDownloadPath(dir, "archive.tar.gz")
+	got, err = resolveDownloadPath(dir, "archive.tar.gz", true)
 	if err != nil {
 		t.Fatalf("resolveDownloadPath() with conflicts error = %v", err)
 	}
@@ -51,12 +51,21 @@ func TestResolveDownloadPathAvoidsOrphanedSidecar(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := resolveDownloadPath(dir, "About This Area")
+	got, err := resolveDownloadPath(dir, "About This Area", true)
 	if err != nil {
 		t.Fatalf("resolveDownloadPath() error = %v", err)
 	}
 	if want := filepath.Join(dir, "About This Area (2)"); got != want {
 		t.Fatalf("resolveDownloadPath() = %q, want %q", got, want)
+	}
+
+	// Without sidecars in play the orphan is no obstacle.
+	got, err = resolveDownloadPath(dir, "About This Area", false)
+	if err != nil {
+		t.Fatalf("resolveDownloadPath() without sidecars error = %v", err)
+	}
+	if want := filepath.Join(dir, "About This Area"); got != want {
+		t.Fatalf("resolveDownloadPath() without sidecars = %q, want %q", got, want)
 	}
 }
 
@@ -64,7 +73,7 @@ func TestResolveDownloadPathRejectsTraversal(t *testing.T) {
 	dir := t.TempDir()
 	for _, fileName := range []string{"", ".", "..", "../escape", "sub/file", `sub\file`, filepath.Join(string(filepath.Separator), "tmp", "escape")} {
 		t.Run(fileName, func(t *testing.T) {
-			if path, err := resolveDownloadPath(dir, fileName); err == nil {
+			if path, err := resolveDownloadPath(dir, fileName, true); err == nil {
 				t.Fatalf("resolveDownloadPath(%q) = %q, want error", fileName, path)
 			}
 		})

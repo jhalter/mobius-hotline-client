@@ -130,7 +130,7 @@ func readFolderItemHeader(r io.Reader) (folderDownloadItem, error) {
 }
 
 func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID, folderName string, refNum [4]byte, itemCount int, openOutput downloadOutputOpener, dialContext dialContextFunc) tea.Msg {
-	rootPath, err := resolveDownloadPath(downloadDir, folderName)
+	rootPath, err := resolveDownloadPath(downloadDir, folderName, !m.nativeResourceForks)
 	if err != nil {
 		return failedTaskStatus(taskID, "", fmt.Errorf("invalid download path: %w", err))
 	}

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"time"
 
@@ -104,6 +105,9 @@ type Model struct {
 	// Task management for file downloads and uploads (global - spans all sessions)
 	taskManager *TaskManager
 	downloadDir string
+	// nativeResourceForks stores a download's resource fork on the file itself
+	// (macOS) instead of in an AppleDouble sidecar, and uploads it from there.
+	nativeResourceForks bool
 	// connectAttempts are the connection attempts and tracker fetches loading
 	// screens are waiting on, by ID; see startConnectAttempt.
 	connectAttempts      map[uint64]*connectAttempt
@@ -187,26 +191,27 @@ func newModelWithDependencies(
 	}
 
 	return &Model{
-		msgHandlers:        make(map[reflect.Type]msgHandler),
-		screenActionOwners: make(map[reflect.Type]Screen),
-		cfgPath:            cfgPath,
-		prefs:              prefs,
-		logger:             logger,
-		debugBuffer:        db,
-		soundPlayer:        soundPlayer,
-		bell:               dependencies.bell,
-		bannerPicker:       dependencies.pickBanner,
-		welcomeBanner:      welcomeBanner,
-		sessions:           make([]*ServerSession, 0, MaxSessions),
-		activeSessionIndex: -1,
-		agreementQueue:     make([]string, 0, MaxSessions),
-		taskManager:        NewTaskManager(),
-		downloadDir:        downloadDir,
-		defaultDownloadDir: defaultDownloadDir,
-		lastPickerLocation: home,
-		taskProgress:       make(map[string]progress.Model),
-		screenHistory:      []Screen{ScreenHome},
-		now:                time.Now(),
+		msgHandlers:         make(map[reflect.Type]msgHandler),
+		screenActionOwners:  make(map[reflect.Type]Screen),
+		cfgPath:             cfgPath,
+		prefs:               prefs,
+		logger:              logger,
+		debugBuffer:         db,
+		soundPlayer:         soundPlayer,
+		bell:                dependencies.bell,
+		bannerPicker:        dependencies.pickBanner,
+		welcomeBanner:       welcomeBanner,
+		sessions:            make([]*ServerSession, 0, MaxSessions),
+		activeSessionIndex:  -1,
+		agreementQueue:      make([]string, 0, MaxSessions),
+		taskManager:         NewTaskManager(),
+		downloadDir:         downloadDir,
+		nativeResourceForks: runtime.GOOS == "darwin",
+		defaultDownloadDir:  defaultDownloadDir,
+		lastPickerLocation:  home,
+		taskProgress:        make(map[string]progress.Model),
+		screenHistory:       []Screen{ScreenHome},
+		now:                 time.Now(),
 	}, nil
 }
 
