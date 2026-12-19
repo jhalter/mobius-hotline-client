@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 
 	"charm.land/bubbles/v2/progress"
@@ -77,7 +78,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// the pictures on screen change, leaving stale characters (or Kitty's
 	// image placeholders, drawn as "�") behind. Repaint the whole screen
 	// whenever that happens.
-	if after := m.imageScene(); after != scene && (scene.bannerRows > 0 || after.bannerRows > 0) {
+	if after := m.imageScene(); after != scene && (!scene.banner.Empty() || !after.banner.Empty()) {
 		cmd = tea.Batch(cmd, tea.ClearScreen)
 	}
 	// The home banner animates only while it is on screen. Restart it when
@@ -299,7 +300,11 @@ func (m *Model) View() tea.View {
 
 func (m *Model) Start() error {
 	// Store program reference for sending messages from transaction handlers
-	m.program = tea.NewProgram(m)
+	var opts []tea.ProgramOption
+	if protocol, ok := preferredImageProtocol(os.Getenv); ok {
+		opts = append(opts, tea.WithImageProtocol(protocol))
+	}
+	m.program = tea.NewProgram(m, opts...)
 
 	// Transaction handlers are now registered per-session in registerSessionHandlers()
 

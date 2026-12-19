@@ -446,14 +446,9 @@ func (s *ServerScreen) View() tea.View {
 		blank := strings.Repeat(" ", s.chatViewport.Width())
 		rows := strings.Repeat(blank+"\n", s.bannerRows)
 		chatContent = rows + chatContent
-		images = append(images, tea.Image{
-			Image:  s.banner.frames[s.bannerFrame],
-			X:      1, // inside the border, covering the left padding
-			Y:      1,
-			Width:  s.chatViewport.Width() + 1,
-			Height: s.bannerRows,
-			Fit:    s.bannerFit,
-		})
+		if img, ok := s.bannerImage(); ok {
+			images = append(images, img)
+		}
 	}
 	chatView := renderPane(chatStyle, chatFocused, chatContent)
 	chatView = s.overlayScrollbackIndicator(chatView)
@@ -505,6 +500,22 @@ func (s *ServerScreen) View() tea.View {
 	return view
 }
 
+// bannerImage is the banner as the screen shows it, at the top of the chat
+// box, in the screen's own coordinates. ok is false when no banner shows.
+func (s *ServerScreen) bannerImage() (img tea.Image, ok bool) {
+	if s.bannerRows == 0 || len(s.banner.frames) == 0 {
+		return tea.Image{}, false
+	}
+	return tea.Image{
+		Image:  s.banner.frames[s.bannerFrame],
+		X:      1, // inside the border, covering the left padding
+		Y:      1,
+		Width:  s.chatViewport.Width() + 1,
+		Height: s.bannerRows,
+		Fit:    s.bannerFit,
+	}, true
+}
+
 // SetBanner shows the server's banner at the top of the chat and, for an
 // animated banner, starts its frame ticks.
 func (s *ServerScreen) SetBanner(sessionID string, banner serverBanner) tea.Cmd {
@@ -518,13 +529,18 @@ func (s *ServerScreen) SetBanner(sessionID string, banner serverBanner) tea.Cmd 
 	return bannerFrameTick(sessionID, s.bannerSeq, banner.delays[0])
 }
 
-// AdvanceBanner shows the next frame of an animated banner.
-func (s *ServerScreen) AdvanceBanner(sessionID string, seq int) tea.Cmd {
+// AdvanceBanner shows the next frame of an animated banner. While the
+// banner can't be seen (onScreen is false) it holds its frame and checks
+// back now and then, so no pictures are sent for nobody to see.
+func (s *ServerScreen) AdvanceBanner(sessionID string, seq int, onScreen bool) tea.Cmd {
 	if seq != s.bannerSeq || len(s.banner.frames) < 2 {
 		return nil
 	}
 	if s.model.imageCellsKnown && !s.model.terminalDrawsImages() {
 		return nil // never shown here, so stop ticking
+	}
+	if !onScreen {
+		return bannerFrameTick(sessionID, seq, hiddenBannerCheck)
 	}
 	next := s.bannerFrame + 1
 	if next == len(s.banner.frames) {

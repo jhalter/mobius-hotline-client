@@ -29,6 +29,18 @@ type bannerReplyMsg struct {
 // maxBannerPixels bounds the decoded size of all of a banner's frames.
 const maxBannerPixels = 16 << 20
 
+// minBannerFrameDelay caps an animated banner at 10 frames a second. Each
+// frame is a new picture that Bubble Tea encodes and sends whole, and the
+// terminal decodes and swaps it in; some terminals flash while swapping. GIFs
+// often use delays of 20 to 50ms, so frames that would show sooner than this
+// are dropped and their time given to the frame before, keeping the
+// animation's speed.
+const minBannerFrameDelay = 100 * time.Millisecond
+
+// hiddenBannerCheck is how often a paused banner checks whether it is back
+// on screen.
+const hiddenBannerCheck = 250 * time.Millisecond
+
 // bannerLoadedMsg carries a decoded server banner.
 type bannerLoadedMsg struct {
 	banner serverBanner
@@ -187,7 +199,28 @@ func gifBanner(g *gif.GIF) serverBanner {
 			canvas = previous
 		}
 	}
+	banner.frames, banner.delays = throttleFrames(banner.frames, banner.delays)
 	return banner
+}
+
+// throttleFrames drops frames that would show less than minBannerFrameDelay
+// after the one before, adding their time to the frame kept, so the
+// animation runs at the same speed with fewer picture swaps.
+func throttleFrames(frames []image.Image, delays []time.Duration) ([]image.Image, []time.Duration) {
+	var keptFrames []image.Image
+	var keptDelays []time.Duration
+	for i := 0; i < len(frames); {
+		delay := delays[i]
+		next := i + 1
+		for delay < minBannerFrameDelay && next < len(frames) {
+			delay += delays[next]
+			next++
+		}
+		keptFrames = append(keptFrames, frames[i])
+		keptDelays = append(keptDelays, delay)
+		i = next
+	}
+	return keptFrames, keptDelays
 }
 
 func cloneRGBA(src *image.RGBA) *image.RGBA {

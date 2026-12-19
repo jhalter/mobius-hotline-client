@@ -433,7 +433,7 @@ func TestAnimatedBannerCyclesFrames(t *testing.T) {
 	}
 	if err := gif.EncodeAll(&buf, &gif.GIF{
 		Image: []*image.Paletted{frame(255), frame(0), frame(128)},
-		Delay: []int{5, 0, 20},
+		Delay: []int{10, 0, 20}, // 0 means the browser default of 100ms
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +441,7 @@ func TestAnimatedBannerCyclesFrames(t *testing.T) {
 	if err != nil || len(banner.frames) != 3 || !banner.loop {
 		t.Fatalf("decodeBanner = %d frames, loop %v, %v", len(banner.frames), banner.loop, err)
 	}
-	if banner.delays[0] != 50*time.Millisecond || banner.delays[1] != 100*time.Millisecond {
+	if banner.delays[0] != 100*time.Millisecond || banner.delays[1] != 100*time.Millisecond || banner.delays[2] != 200*time.Millisecond {
 		t.Fatalf("delays = %v", banner.delays)
 	}
 
@@ -463,13 +463,13 @@ func TestAnimatedBannerCyclesFrames(t *testing.T) {
 	// Ticks for a replaced banner stop.
 	old := screen.bannerSeq
 	screen.SetBanner(session.ID, banner)
-	if cmd := screen.AdvanceBanner(session.ID, old); cmd != nil {
+	if cmd := screen.AdvanceBanner(session.ID, old, true); cmd != nil {
 		t.Fatal("stale banner tick kept animating")
 	}
 	banner.loop = false
 	screen.SetBanner(session.ID, banner)
 	screen.bannerFrame = 2
-	if cmd := screen.AdvanceBanner(session.ID, screen.bannerSeq); cmd != nil {
+	if cmd := screen.AdvanceBanner(session.ID, screen.bannerSeq, true); cmd != nil {
 		t.Fatal("banner that plays once kept going after its last frame")
 	}
 }
@@ -570,7 +570,7 @@ func TestBannerHiddenWithoutRealImageSupport(t *testing.T) {
 	if screen.bannerRows != 0 || len(m.View().Images) != 0 {
 		t.Fatal("banner shown with half blocks")
 	}
-	if cmd := screen.AdvanceBanner(session.ID, screen.bannerSeq); cmd != nil {
+	if cmd := screen.AdvanceBanner(session.ID, screen.bannerSeq, true); cmd != nil {
 		t.Fatal("hidden banner kept animating")
 	}
 
@@ -647,10 +647,114 @@ func TestScreenChangesRepaintWhenABannerIsInvolved(t *testing.T) {
 	if _, cmd := m.Update(LogsCancelledMsg{}); !repaints(cmd) {
 		t.Fatal("returning to the banner did not repaint")
 	}
-	if _, cmd := m.Update(tea.KeyPressMsg(tea.Key{Code: 'k', Mod: tea.ModCtrl})); !repaints(cmd) {
-		t.Fatal("opening a dialog over the banner did not repaint")
-	}
 	if _, cmd := m.Update(clockTickMsg{}); repaints(cmd) {
 		t.Fatal("repainted although the pictures did not change")
+	}
+
+	// The menu opens mid-screen, clear of the banner, so the banner's
+	// picture doesn't change and a repaint would only flash.
+	if _, cmd := m.Update(tea.KeyPressMsg(tea.Key{Code: 'k', Mod: tea.ModCtrl})); repaints(cmd) {
+		t.Fatal("a dialog clear of the banner repainted")
+	}
+	if _, cmd := m.Update(QuickMenuCancelledMsg{}); repaints(cmd) || m.visibleScreen() != ScreenServerUI {
+		t.Fatal("closing a dialog clear of the banner repainted")
+	}
+
+	// In a short window the menu covers part of the banner.
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 14})
+	if _, cmd := m.Update(tea.KeyPressMsg(tea.Key{Code: 'k', Mod: tea.ModCtrl})); m.imageScene().covered.Empty() || !repaints(cmd) {
+		t.Fatalf("opening a dialog over the banner did not repaint (scene %+v)", m.imageScene())
+	}
+	if _, cmd := m.Update(QuickMenuCancelledMsg{}); !repaints(cmd) {
+		t.Fatal("closing a dialog over the banner did not repaint")
+	}
+
+	// A new frame swaps the picture in the same box, which leaves nothing
+	// stale, so it doesn't repaint.
+	frames := []image.Image{image.NewRGBA(image.Rect(0, 0, 468, 60)), image.NewRGBA(image.Rect(0, 0, 468, 60))}
+	session.serverScreen.SetBanner(session.ID, serverBanner{frames: frames, delays: []time.Duration{time.Second, time.Second}, loop: true})
+	if _, cmd := m.Update(SessionMsg{SessionID: session.ID, Msg: bannerFrameMsg{seq: session.serverScreen.bannerSeq}}); repaints(cmd) || session.serverScreen.bannerFrame != 1 {
+		t.Fatal("a new banner frame repainted the screen")
+	}
+}
+
+func TestFastBannerFramesAreThrottled(t *testing.T) {
+	ms := time.Millisecond
+	var frames []image.Image
+	for range 6 {
+		frames = append(frames, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	}
+	// 30ms frames, then a long one: the fast ones merge into 100ms+ steps.
+	kept, delays := throttleFrames(frames, []time.Duration{30 * ms, 30 * ms, 30 * ms, 30 * ms, 30 * ms, 500 * ms})
+	if len(kept) != 2 || kept[0] != frames[0] || kept[1] != frames[4] {
+		t.Fatalf("kept %d frames", len(kept))
+	}
+	if delays[0] != 120*ms || delays[1] != 530*ms {
+		t.Fatalf("delays = %v, want the dropped frames' time kept", delays)
+	}
+	var total time.Duration
+	for _, d := range delays {
+		total += d
+		if d < minBannerFrameDelay {
+			t.Fatalf("frame shown for %v, under the cap", d)
+		}
+	}
+	if total != 650*ms {
+		t.Fatalf("animation length %v, want 650ms", total)
+	}
+}
+
+func TestBannerPausesWhenNobodyCanSeeIt(t *testing.T) {
+	m, session := newServerUITestModel(t)
+	screen := session.serverScreen
+	frames := []image.Image{image.NewRGBA(image.Rect(0, 0, 468, 60)), image.NewRGBA(image.Rect(0, 0, 468, 60))}
+	screen.SetBanner(session.ID, serverBanner{frames: frames, delays: []time.Duration{time.Second, time.Second}, loop: true})
+	tick := func() tea.Cmd {
+		_, cmd := m.Update(SessionMsg{SessionID: session.ID, Msg: bannerFrameMsg{seq: screen.bannerSeq}})
+		return cmd
+	}
+
+	if tick(); screen.bannerFrame != 1 {
+		t.Fatal("visible banner did not advance")
+	}
+	for name, hide := range map[string]func(){
+		"another screen": func() { m.PushScreen(ScreenLogs) },
+		"a dialog":       func() { m.quickMenuScreen = NewQuickMenuScreen(m); m.PushScreen(ScreenQuickMenu) },
+		"the background": func() { _, _ = m.Update(tea.BlurMsg{}) },
+	} {
+		hide()
+		frame := screen.bannerFrame
+		if cmd := tick(); cmd == nil || screen.bannerFrame != frame {
+			t.Fatalf("behind %s: frame %d -> %d, still ticking %v", name, frame, screen.bannerFrame, cmd != nil)
+		}
+		_, _ = m.Update(tea.FocusMsg{})
+		m.NavigateTo(ScreenServerUI)
+		if tick(); screen.bannerFrame == frame {
+			t.Fatalf("banner did not resume after %s", name)
+		}
+	}
+}
+
+func TestITerm2UsesKittyGraphics(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"iTerm2 3.7.9", map[string]string{"TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.7.9"}, true},
+		{"iTerm2 4.0", map[string]string{"TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "4.0.1"}, true},
+		{"iTerm2 beta", map[string]string{"TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.7beta2"}, true},
+		{"iTerm2 over SSH", map[string]string{"LC_TERMINAL": "iTerm2", "LC_TERMINAL_VERSION": "3.7.0"}, true},
+		{"older iTerm2", map[string]string{"TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.6.9"}, false},
+		{"unknown version", map[string]string{"TERM_PROGRAM": "iTerm.app"}, false},
+		{"iTerm2 in tmux", map[string]string{"TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.7.9", "TMUX": "/tmp/tmux-501/default,1,0"}, false},
+		{"Ghostty", map[string]string{"TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.2.0"}, false},
+		{"Terminal.app", map[string]string{"TERM_PROGRAM": "Apple_Terminal", "TERM_PROGRAM_VERSION": "455"}, false},
+	}
+	for _, tt := range tests {
+		protocol, ok := preferredImageProtocol(func(k string) string { return tt.env[k] })
+		if ok != tt.want || ok && protocol != tea.ImageProtocolKitty {
+			t.Errorf("%s: preferredImageProtocol = %v, %v; want Kitty %v", tt.name, protocol, ok, tt.want)
+		}
 	}
 }

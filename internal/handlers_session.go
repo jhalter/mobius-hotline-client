@@ -208,7 +208,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		if session.serverScreen == nil {
 			return m, nil
 		}
-		return m, session.serverScreen.AdvanceBanner(session.ID, sessionUpdate.seq)
+		return m, session.serverScreen.AdvanceBanner(session.ID, sessionUpdate.seq, m.bannerOnScreen(session))
 
 	case downloadReplyMsg:
 		return m.handleDownloadReplyForSession(session, sessionUpdate)

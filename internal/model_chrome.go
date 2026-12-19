@@ -391,20 +391,43 @@ func (m *Model) dialogArea(dialog string) image.Rectangle {
 	return image.Rect(x, y, x+w, y+h)
 }
 
-// imageScene identifies what decides the pictures on screen: which screen
-// is showing (dialogs clip the pictures under them), which session, and the
-// rows its banner takes.
+// bannerOnScreen reports whether a session's banner can be seen: its server
+// screen is showing, with no dialog over it, in a window that has focus.
+// Each banner frame is a new picture sent to the terminal, so the animation
+// pauses whenever nobody can see it.
+func (m *Model) bannerOnScreen(session *ServerSession) bool {
+	return m.activeSession() == session && m.visibleScreen() == ScreenServerUI && !m.inBackground()
+}
+
+// imageScene describes the pictures on screen: where the banner is and the
+// part of it a dialog covers. Bubble Tea's renderer can leave stale cells
+// behind when the pictures change, so Update repaints the screen when the
+// scene changes; a full repaint flashes, so the scene leaves out anything
+// that doesn't change the pictures, such as a dialog clear of the banner.
+// The banner's frame is left out too: swapping pictures in the same box
+// doesn't leave stale cells.
 type imageScene struct {
-	visible    Screen
-	session    int
-	bannerRows int
+	session int             // which session's banner
+	banner  image.Rectangle // where the banner is; empty when none shows
+	covered image.Rectangle // the part of the banner a dialog covers
 }
 
 func (m *Model) imageScene() imageScene {
-	scene := imageScene{visible: m.visibleScreen(), session: m.activeSessionIndex}
-	if base, _ := m.baseScreen(); base == ScreenServerUI {
-		if session := m.activeSession(); session != nil && session.serverScreen != nil {
-			scene.bannerRows = session.serverScreen.bannerRows
+	scene := imageScene{session: m.activeSessionIndex}
+	base, _ := m.baseScreen()
+	session := m.activeSession()
+	if base != ScreenServerUI || session == nil || session.serverScreen == nil {
+		return scene
+	}
+	img, ok := session.serverScreen.bannerImage()
+	if !ok {
+		return scene
+	}
+	top := m.TabBarHeight() // renderScreen draws server screens below the tab bar
+	scene.banner = image.Rect(img.X, img.Y+top, img.X+img.Width, img.Y+top+img.Height)
+	if isOverlayScreen(m.visibleScreen()) {
+		if dialog := m.currentScreen(); dialog != nil {
+			scene.covered = m.dialogArea(dialog.View().Content).Intersect(scene.banner)
 		}
 	}
 	return scene
