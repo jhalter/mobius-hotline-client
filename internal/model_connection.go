@@ -95,6 +95,7 @@ func (m *Model) connectServer(request serverConnectionRequest) tea.Msg {
 		DisplayName:      request.displayName,
 		Address:          addr,
 		hlClient:         hotline.NewClient(request.username, m.logger),
+		useTLS:           request.useTLS,
 		screenHistory:    []Screen{ScreenServerUI},
 		pendingDownloads: make(map[[4]byte]string),
 		pendingUploads:   make(map[[4]byte]string),

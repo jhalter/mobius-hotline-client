@@ -260,7 +260,7 @@ func (m *Model) handleDownloadReplyForSession(session *ServerSession, downloadRe
 	downloadDir := m.downloadDir
 	taskID = task.ID
 	fileName := task.FileName
-	dialContext := m.resolvedDialContext()
+	dialContext := m.transferDialContext(session)
 	return m, func() tea.Msg {
 		return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, downloadReply.refNum, downloadReply.transferSize, openDownloadOutput, dialContext)
 	}
@@ -295,7 +295,7 @@ func (m *Model) handleUploadReplyForSession(session *ServerSession, uploadReply 
 	task.Status = TaskActive
 
 	localPath := task.LocalPath
-	dialContext := m.resolvedDialContext()
+	dialContext := m.transferDialContext(session)
 	return m, func() tea.Msg {
 		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply.refNum, dialContext)
 	}
