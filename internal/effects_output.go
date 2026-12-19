@@ -3,6 +3,8 @@ package internal
 import (
 	"fmt"
 	"os"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 type soundOutput interface {
@@ -20,7 +22,8 @@ type modelDependencies struct {
 	homeDirectory homeDirectoryFunc
 	newSound      soundOutputFactory
 	pickBanner    bannerPickerFunc
-	bell          func()
+	// bell returns the command that rings the terminal bell.
+	bell func() tea.Cmd
 }
 
 func defaultModelDependencies() modelDependencies {
@@ -35,16 +38,23 @@ func defaultModelDependencies() modelDependencies {
 			return player, err
 		},
 		pickBanner: pickEmbeddedBanner,
-		bell: func() {
-			fmt.Print("\a")
-		},
+		bell: ringTerminalBell,
+
 	}
 }
 
-func (m *Model) ringBell() {
-	if m.bell != nil {
-		m.bell()
+// ringTerminalBell sends BEL through the program, which writes it in step
+// with the renderer instead of interleaving it with a frame.
+func ringTerminalBell() tea.Cmd {
+	return tea.Raw("\a")
+}
+
+// ringBell returns the command that rings the bell.
+func (m *Model) ringBell() tea.Cmd {
+	if m.bell == nil {
+		return nil
 	}
+	return m.bell()
 }
 
 func (m *Model) nextBanner() (string, error) {

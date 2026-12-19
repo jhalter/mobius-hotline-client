@@ -15,18 +15,17 @@ func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
-	m.reduceChatMessage(session, msg.(chatMsg))
-	return m, nil
+	return m, m.reduceChatMessage(session, msg.(chatMsg))
 }
 
-func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) {
+func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
 	m.addChatMessage(session, msg.text)
 	if m.inBackground() {
 		m.unreadWhileBlurred++
 	}
 	if session != m.activeSession() {
 		session.hasUnreadActivity = true
-		return
+		return nil
 	}
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundChatMsg)
@@ -34,8 +33,9 @@ func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) {
 	// Ring for attention only when the window is in the background, or when
 	// the terminal doesn't report focus at all.
 	if m.prefs.EnableBell && (!m.focusReported || m.blurred) {
-		m.ringBell()
+		return m.ringBell()
 	}
+	return nil
 }
 
 // chatSpeakerPattern matches the speaker prefix of a chat line, such as
@@ -82,7 +82,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 
 	switch sessionUpdate := msg.Msg.(type) {
 	case chatMsg:
-		m.reduceChatMessage(session, sessionUpdate)
+		return m, m.reduceChatMessage(session, sessionUpdate)
 
 	case newNewsMsg:
 		if session == m.activeSession() {

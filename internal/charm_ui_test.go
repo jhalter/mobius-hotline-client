@@ -87,7 +87,7 @@ func TestTransferCompletionShowsToast(t *testing.T) {
 
 func TestFocusGatesBellAndCountsUnread(t *testing.T) {
 	m, bellCalls := newTestModel(t), 0
-	m.bell = func() { bellCalls++ }
+	m.bell = func() tea.Cmd { bellCalls++; return nil }
 	m.prefs.EnableBell = true
 	session := newTestSession("bell")
 	session.DisplayName = "Bell Server"
@@ -756,5 +756,26 @@ func TestITerm2UsesKittyGraphics(t *testing.T) {
 		if ok != tt.want || ok && protocol != tea.ImageProtocolKitty {
 			t.Errorf("%s: preferredImageProtocol = %v, %v; want Kitty %v", tt.name, protocol, ok, tt.want)
 		}
+	}
+}
+
+func TestBellIsReturnedAsARawCommand(t *testing.T) {
+	m := newTestModel(t)
+	m.bell = ringTerminalBell
+	m.prefs.EnableBell = true
+	session := newTestSession("bell-command")
+	session.serverScreen = NewServerScreen(m)
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+
+	// No focus reports, so the bell rings; it must come back as a command
+	// the program writes, not a direct write to the terminal.
+	_, cmd := m.handleChatMsgfunc(chatMsg{text: "alice: ping"})
+	if cmd == nil {
+		t.Fatal("chat message did not return the bell command")
+	}
+	raw, ok := cmd().(tea.RawMsg)
+	if !ok || raw.Msg != "\a" {
+		t.Fatalf("bell command returned %#v, want tea.RawMsg with BEL", raw)
 	}
 }

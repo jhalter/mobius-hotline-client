@@ -185,10 +185,11 @@ func modalCancelMessage(m *Model, sessionID string) ModalCancelledMsg {
 	return msg
 }
 
-func (r *recordingBell) ring() {
+func (r *recordingBell) ring() tea.Cmd {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.count++
+	return nil
 }
 
 func (r *recordingBell) calls() int {

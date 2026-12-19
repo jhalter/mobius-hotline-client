@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 type constructionSound struct {
@@ -66,8 +68,9 @@ func (effects *constructionEffects) dependencies() modelDependencies {
 			effects.bannerCalls++
 			return effects.banner, effects.bannerErr
 		},
-		bell: func() {
+		bell: func() tea.Cmd {
 			effects.bellCalls++
+			return nil
 		},
 	}
 }

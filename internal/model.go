@@ -62,7 +62,7 @@ type Model struct {
 	logger            *slog.Logger
 	debugBuffer       *DebugBuffer
 	soundPlayer       soundOutput
-	bell              func()
+	bell              func() tea.Cmd
 	bannerPicker      bannerPickerFunc
 	networkDial       dialContextFunc
 
