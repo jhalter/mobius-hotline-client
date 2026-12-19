@@ -166,7 +166,7 @@ func (m *Model) connectServer(request serverConnectionRequest) tea.Msg {
 // command. It returns a message and never mutates Model directly.
 func (m *Model) waitForSessionDisconnect(sessionID string, client *hotline.Client, connectionCtx context.Context) tea.Cmd {
 	return func() tea.Msg {
-		err := client.HandleTransactions(connectionCtx)
+		err := readSessionTransactions(connectionCtx, client)
 		m.logger.Error("Transaction scanning failed", "err", err, "sessionID", sessionID)
 		return disconnectSessionMsg{sessionID: sessionID}
 	}
