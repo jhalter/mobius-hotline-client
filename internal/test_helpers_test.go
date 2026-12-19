@@ -276,3 +276,33 @@ func finishPreferenceSaves(t *testing.T, m *Model) tea.Cmd {
 	}
 	return tea.Batch(cmds...)
 }
+
+// runCommands runs cmd and the commands of any batch it returns, and returns
+// the messages they produce, without nils or batches. A command still running
+// after a second, such as a tick, is skipped.
+func runCommands(t *testing.T, cmd tea.Cmd) []tea.Msg {
+	t.Helper()
+	var msgs []tea.Msg
+	pending := []tea.Cmd{cmd}
+	for len(pending) > 0 {
+		next := pending[0]
+		pending = pending[1:]
+		if next == nil {
+			continue
+		}
+		done := make(chan tea.Msg, 1)
+		go func() { done <- next() }()
+		select {
+		case msg := <-done:
+			switch msg := msg.(type) {
+			case nil:
+			case tea.BatchMsg:
+				pending = append(pending, msg...)
+			default:
+				msgs = append(msgs, msg)
+			}
+		case <-time.After(time.Second):
+		}
+	}
+	return msgs
+}

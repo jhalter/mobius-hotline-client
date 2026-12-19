@@ -175,7 +175,11 @@ func (m *Model) removeSession(index int) {
 	session := m.sessions[index]
 	m.endConnectAttemptForSession(session.ID)
 	m.failPendingTransfersForSession(session)
-	session.Disconnect()
+	// Closing can block (a TLS close writes to the server), so Update hands
+	// the connection to a command; see closePendingConnections.
+	if client := session.detach(); client != nil {
+		m.connectionsToClose = append(m.connectionsToClose, client)
+	}
 
 	// Remove from slice
 	m.sessions = append(m.sessions[:index], m.sessions[index+1:]...)

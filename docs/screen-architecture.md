@@ -213,6 +213,9 @@ Keep ownership boundaries clear:
   returns the command that writes it; only one write per session is in flight,
   so transactions leave in the order queued. Each write has a deadline, and a
   failed write closes the connection.
+- Removing a session (`removeSession`) detaches it in `Update`: it marks the
+  disconnect as the client's and cancels the session's context, and `Update`
+  returns a command that closes the connection.
 - Preference changes go through `savePreferencesThen`
   ([`internal/preferences_save.go`](../internal/preferences_save.go)). Each
   request says how to change the settings and what to do once they are saved;

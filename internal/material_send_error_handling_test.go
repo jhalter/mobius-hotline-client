@@ -166,7 +166,7 @@ func TestMaterialAgreementFailureCanDeclineOriginatingSession(t *testing.T) {
 		t.Fatal("agreement failure was not retained before decline")
 	}
 	_, declineCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Disagree", origin.ID))
-	if declineCmd != nil || len(m.sessions) != 1 || m.sessions[0] != other || m.activeSession() != other || m.CurrentScreen() != ScreenServerUI {
+	if len(runCommands(t, declineCmd)) != 0 || len(m.sessions) != 1 || m.sessions[0] != other || m.activeSession() != other || m.CurrentScreen() != ScreenServerUI {
 		t.Fatalf("decline result: cmd=%v sessions=%v active=%p screen=%v", declineCmd != nil, m.sessions, m.activeSession(), m.CurrentScreen())
 	}
 }

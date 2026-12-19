@@ -171,7 +171,11 @@ func TestCancellingTheLoadingScreenWhileTheLoginIsPendingDisconnects(t *testing.
 		t.Fatalf("after connecting: sessions=%d screen=%v", len(m.sessions), m.CurrentScreen())
 	}
 
-	_, _ = m.Update(LoadingCancelledMsg{})
+	_, cancelCmd := m.Update(LoadingCancelledMsg{})
+	if conn.isClosed() {
+		t.Fatal("Update closed the connection itself")
+	}
+	runCommands(t, cancelCmd)
 	if len(m.sessions) != 0 || !conn.isClosed() || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("after cancelling: sessions=%d closed=%v screen=%v", len(m.sessions), conn.isClosed(), m.CurrentScreen())
 	}
@@ -190,7 +194,8 @@ func TestLoginThatGetsNoReplyTimesOut(t *testing.T) {
 	conn := attachRecordingClient(m, session)
 	_, _ = m.Update(serverConnectionAttemptMsg{attemptID: attemptID, session: session})
 
-	_, _ = m.Update(connectAttemptTimedOutMsg{attemptID: attemptID})
+	_, timeoutCmd := m.Update(connectAttemptTimedOutMsg{attemptID: attemptID})
+	runCommands(t, timeoutCmd)
 	if len(m.sessions) != 0 || !conn.isClosed() {
 		t.Fatalf("after the login timed out: sessions=%d closed=%v", len(m.sessions), conn.isClosed())
 	}

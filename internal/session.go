@@ -124,15 +124,23 @@ func (s *ServerSession) resizeAllScreens(w, h int) {
 	resizeSessionScreens(s, w, h)
 }
 
-// Disconnect cleans up the session connection
+// Disconnect cleans up the session connection. It closes the connection
+// itself, so Update uses detach instead; Disconnect is for commands handling
+// sessions the model never installed.
 func (s *ServerSession) Disconnect() {
+	if client := s.detach(); client != nil {
+		_ = client.Disconnect()
+	}
+}
+
+// detach marks the session as disconnecting by the client and cancels its
+// context, returning the client whose connection still needs closing.
+func (s *ServerSession) detach() *hotline.Client {
 	s.clientDisconnecting = true
 	if s.connectionCtxCancel != nil {
 		s.connectionCtxCancel()
 		s.connectionCtxCancel = nil
 	}
 	s.connectionCtx = nil
-	if s.hlClient != nil {
-		_ = s.hlClient.Disconnect()
-	}
+	return s.hlClient
 }

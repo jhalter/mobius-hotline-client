@@ -11,6 +11,7 @@ import (
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
+	"github.com/jhalter/mobius/hotline"
 )
 
 // Screen types
@@ -107,6 +108,9 @@ type Model struct {
 	// screens are waiting on, by ID; see startConnectAttempt.
 	connectAttempts      map[uint64]*connectAttempt
 	lastConnectAttemptID uint64
+	// connectionsToClose are the clients of sessions removed during the
+	// current update; Update closes them from a command.
+	connectionsToClose []*hotline.Client
 	// preferencesQueue holds preference changes waiting to be written, and
 	// preferencesSaving the one being written, with the settings it writes;
 	// see savePreferencesThen.

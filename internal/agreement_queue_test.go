@@ -289,7 +289,7 @@ func TestConcurrentAgreementFailureRetryAndDeclineAdvanceQueue(t *testing.T) {
 	}
 
 	_, finalCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Disagree", sessionB.ID))
-	if finalCmd != nil || len(m.sessions) != 0 || m.CurrentScreen() != ScreenHome || countScreen(m.screenHistory, ScreenModal) != 0 {
+	if len(runCommands(t, finalCmd)) != 0 || len(m.sessions) != 0 || m.CurrentScreen() != ScreenHome || countScreen(m.screenHistory, ScreenModal) != 0 {
 		t.Fatalf("final decline: cmd=%v sessions=%v screen=%v history=%v", finalCmd != nil, m.sessions, m.CurrentScreen(), m.screenHistory)
 	}
 }

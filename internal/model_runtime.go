@@ -90,7 +90,27 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.bannerAnimating = true
 		cmd = tea.Batch(cmd, homeBannerFrame())
 	}
+	// Close the connections of sessions this update removed.
+	if closeCmd := m.closePendingConnections(); closeCmd != nil {
+		cmd = tea.Batch(cmd, closeCmd)
+	}
 	return model, cmd
+}
+
+// closePendingConnections returns the command that closes the connections
+// of removed sessions, and forgets them.
+func (m *Model) closePendingConnections() tea.Cmd {
+	if len(m.connectionsToClose) == 0 {
+		return nil
+	}
+	clients := m.connectionsToClose
+	m.connectionsToClose = nil
+	return func() tea.Msg {
+		for _, client := range clients {
+			_ = client.Disconnect()
+		}
+		return nil
+	}
 }
 
 func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
