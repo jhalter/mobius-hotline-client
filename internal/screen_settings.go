@@ -58,6 +58,12 @@ var DefaultSettings = Settings{
 			Login:    "guest",
 			Password: "",
 		},
+		{
+			Name:     "MacDomain",
+			Addr:     "hotline.system7today.com:5500",
+			Login:    "guest",
+			Password: "",
+		},
 	},
 }
 

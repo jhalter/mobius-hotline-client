@@ -101,6 +101,11 @@ Bookmarks:
     Login: guest
     Password: ""
     TLS: false
+  - Name: MacDomain
+    Addr: hotline.system7today.com:5500
+    Login: guest
+    Password: ""
+    TLS: false
 ```
 
 Bookmark passwords are stored in plain text. The client writes the file with owner-only (`0600`) permissions.
