@@ -519,7 +519,7 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Create and initialize ServerScreen for this session
 	session.serverScreen = NewServerScreen(m)
 	session.serverScreen.SetServerName(session.DisplayName)
-	session.serverScreen.SetSize(m.width, m.height)
+	session.serverScreen.SetSize(m.width, m.sessionScreenHeight())
 	session.serverScreen.SetUserAccess(session.userAccess)
 	session.serverScreen.FocusChatInput()
 

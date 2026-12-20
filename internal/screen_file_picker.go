@@ -63,7 +63,7 @@ func NewFilePickerScreen(startDir string, m *Model) *FilePickerScreen {
 	fp.KeyMap.Open = key.NewBinding(key.WithKeys("l", "right", "enter", filePickerUploadKey), key.WithHelp("l", "open"))
 	fp.KeyMap.Select = key.NewBinding(key.WithKeys("enter", filePickerUploadKey), key.WithHelp("enter", "select"))
 
-	return &FilePickerScreen{
+	screen := &FilePickerScreen{
 		filePicker: fp,
 		help:       style.NewHelp(),
 		keys: filePickerKeyMap{
@@ -76,6 +76,8 @@ func NewFilePickerScreen(startDir string, m *Model) *FilePickerScreen {
 		height:       m.height,
 		lastLocation: startDir,
 	}
+	screen.layout()
+	return screen
 }
 
 // Init implements tea.Model
@@ -103,30 +105,30 @@ func (s *FilePickerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *FilePickerScreen) View() tea.View {
-	content := lipgloss.Place(
-		s.width,
-		s.height,
-		lipgloss.Center,
-		lipgloss.Center,
-		style.RenderGradientBorder(style.SubScreenStyle.Width(s.width-20),
-			lipgloss.JoinVertical(
-				lipgloss.Left,
-				style.SubTitleStyle.Render(style.GradientTitle("Select file or folder to upload")),
-				s.filePicker.View(),
-				s.help.View(s.keys),
-			),
-			style.CurrentTheme.FocusGradient...,
-		),
-		style.BackdropWhitespace()...,
+	content := lipgloss.NewStyle().Width(s.contentWidth()).Render(
+		lipgloss.JoinVertical(lipgloss.Left, s.filePicker.View(), "", s.help.View(s.keys)),
 	)
-	return tea.NewView(content)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Select file or folder to upload", content))
+}
+
+// contentWidth is the width of the picker and its help.
+func (s *FilePickerScreen) contentWidth() int {
+	return max(s.width-24, 20)
+}
+
+// layout sizes the picker to leave room for the frame, a blank line and the
+// help, which takes more rows while it shows every key.
+func (s *FilePickerScreen) layout() {
+	s.help.SetWidth(s.contentWidth())
+	helpRows := lipgloss.Height(s.help.View(s.keys))
+	s.filePicker.SetHeight(max(s.height-subscreenChromeRows-1-helpRows, 1))
 }
 
 // SetSize updates dimensions
 func (s *FilePickerScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.filePicker.SetHeight(height - 11)
+	s.layout()
 }
 
 // handleKeys handles keyboard input
@@ -134,6 +136,7 @@ func (s *FilePickerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd
 	switch msg.String() {
 	case "?":
 		s.help.ShowAll = !s.help.ShowAll
+		s.layout()
 		return s, nil
 	case "esc":
 		return s, func() tea.Msg { return FilePickerCancelledMsg{} }

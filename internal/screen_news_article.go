@@ -22,6 +22,7 @@ type NewsArticlePostCancelledMsg struct{}
 // NewsArticlePostScreen is a self-contained BubbleTea model for posting/replying to news articles
 type NewsArticlePostScreen struct {
 	form          *huh.Form
+	fit           formFit // keeps the form inside the screen
 	parentID      uint32
 	path          []string
 	width, height int
@@ -78,10 +79,12 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 		parentID: parentID,
 		path:     pathCopy,
 		width:    m.width,
-		height:   m.height,
+		height:   m.sessionScreenHeight(),
 	}
 
 	cmd := form.Init()
+	screen.fit = newFormFit(screen.form, 60, 5)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -157,6 +160,9 @@ func (s *NewsArticlePostScreen) View() tea.View {
 func (s *NewsArticlePostScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+	if s.form != nil {
+		s.form = s.fit.apply(s.form, width, height)
+	}
 }
 
 // restyle takes on the current theme after it changes.

@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
@@ -92,45 +93,64 @@ func (s *TasksScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *TasksScreen) View() tea.View {
+	width := s.contentWidth()
+	// Rows inside the frame, less the blank line and help at the bottom.
+	rows := max(s.height-subscreenChromeRows-2, 1)
+	section := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.Highlight)
+	muted := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted)
+
+	var lines []string
+	// add appends a block of lines if they fit, keeping a row free for the
+	// note of what did not when reserve is set.
+	add := func(block string, reserve bool) bool {
+		blockLines := strings.Split(block, "\n")
+		free := rows - len(lines)
+		if reserve {
+			free--
+		}
+		if len(blockLines) > free {
+			return false
+		}
+		lines = append(lines, blockLines...)
+		return true
+	}
+	// addTasks adds the tasks that fit, then a note of how many did not.
+	addTasks := func(blocks []string) {
+		for i, block := range blocks {
+			if !add(block, i < len(blocks)-1) {
+				add(muted.Render(fmt.Sprintf("+%d more", len(blocks)-i)), false)
+				return
+			}
+		}
+	}
+
 	activeTasks := s.model.taskManager.GetActive()
-	completedTasks := s.model.taskManager.GetCompleted(10)
-
-	var b strings.Builder
-
-	// Active section
 	if len(activeTasks) > 0 {
-		sectionStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.Highlight)
-		b.WriteString(sectionStyle.Render("Active Downloads"))
-		b.WriteString("\n\n")
-
-		for _, task := range activeTasks {
-			b.WriteString(s.renderTask(task))
-			b.WriteString("\n\n")
+		add(section.Render("Active Transfers")+"\n", false)
+		blocks := make([]string, len(activeTasks))
+		for i, task := range activeTasks {
+			blocks[i] = s.renderTask(task, width) + "\n"
 		}
+		addTasks(blocks)
 	} else {
-		mutedStyle := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted)
-		b.WriteString(mutedStyle.Render("No active downloads"))
-		b.WriteString("\n\n")
+		add(muted.Render("No active transfers")+"\n", false)
 	}
 
-	// Completed section
-	if len(completedTasks) > 0 {
-		b.WriteString("\n")
-		sectionStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.Highlight)
-		b.WriteString(sectionStyle.Render("Recent Completed"))
-		b.WriteString("\n\n")
-
-		for _, task := range completedTasks {
-			b.WriteString(s.renderCompletedTask(task))
-			b.WriteString("\n")
+	if completedTasks := s.model.taskManager.GetCompleted(10); len(completedTasks) > 0 && add("\n"+section.Render("Recently Completed")+"\n", true) {
+		blocks := make([]string, len(completedTasks))
+		for i, task := range completedTasks {
+			blocks[i] = s.renderCompletedTask(task, width)
 		}
+		addTasks(blocks)
 	}
 
-	// Help
-	b.WriteString("\n")
-	b.WriteString(s.help.View(s.keys))
+	content := strings.Join(lines, "\n") + "\n\n" + s.help.View(s.keys)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Transfers", content))
+}
 
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Tasks", b.String()))
+// contentWidth is the width of the transfer list.
+func (s *TasksScreen) contentWidth() int {
+	return max(min(s.width-subscreenSideMargin, 100), 20)
 }
 
 // SetSize updates dimensions
@@ -149,12 +169,12 @@ func (s *TasksScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 }
 
 // renderTask renders an active task with progress bar
-func (s *TasksScreen) renderTask(task *Task) string {
+func (s *TasksScreen) renderTask(task *Task, width int) string {
 	var b strings.Builder
 
 	// File name
 	highlightStyle := lipgloss.NewStyle().Bold(true).Foreground(style.CurrentTheme.Highlight)
-	b.WriteString(highlightStyle.Render(task.DisplayName()))
+	b.WriteString(highlightStyle.Render(ansi.Truncate(task.DisplayName(), width, "…")))
 	b.WriteString("\n")
 
 	// Progress bar
@@ -162,7 +182,9 @@ func (s *TasksScreen) renderTask(task *Task) string {
 	if task.TotalBytes > 0 {
 		prog = min(float64(task.TransferredBytes)/float64(task.TotalBytes), 1)
 	}
-	b.WriteString(s.bar.ViewAs(prog))
+	bar := s.bar // a copy, sized to the list
+	bar.SetWidth(min(40, width))
+	b.WriteString(bar.ViewAs(prog))
 	b.WriteString("\n")
 
 	// Stats
@@ -193,13 +215,14 @@ func (s *TasksScreen) renderTask(task *Task) string {
 	if task.IsFolder {
 		stats += fmt.Sprintf(" • %d / %d items", task.CompletedItems, task.TotalItems)
 	}
-	b.WriteString(mutedStyle.Render(stats))
+	b.WriteString(mutedStyle.Render(ansi.Truncate(stats, width, "…")))
 
 	return b.String()
 }
 
-// renderCompletedTask renders a completed task
-func (s *TasksScreen) renderCompletedTask(task *Task) string {
+// renderCompletedTask renders a completed task on one line, width wide at
+// most.
+func (s *TasksScreen) renderCompletedTask(task *Task, width int) string {
 	var icon, status string
 
 	successStyle := lipgloss.NewStyle().Foreground(style.CurrentTheme.Success)
@@ -222,7 +245,10 @@ func (s *TasksScreen) renderCompletedTask(task *Task) string {
 		}
 	}
 
-	return fmt.Sprintf("%s %s  %s", icon, task.DisplayName(), mutedStyle.Render(status))
+	// The status keeps its room; a long name is cut short first.
+	status = ansi.Truncate(status, max(width/2, width-2-lipgloss.Width(task.DisplayName())-2), "…")
+	name := ansi.Truncate(task.DisplayName(), max(width-2-2-lipgloss.Width(status), 1), "…")
+	return fmt.Sprintf("%s %s  %s", icon, name, mutedStyle.Render(status))
 }
 
 // restyle takes on the current theme after it changes.

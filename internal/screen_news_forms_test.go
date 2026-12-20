@@ -22,8 +22,8 @@ func TestNewsArticlePostScreenConstructorKeysSizingAndView(t *testing.T) {
 	if !reflect.DeepEqual(screen.path, []string{"General", "Projects"}) {
 		t.Fatalf("article path shares caller storage: %q", screen.path)
 	}
-	if screen.width != m.width || screen.height != m.height {
-		t.Fatalf("initial size = %dx%d, want %dx%d", screen.width, screen.height, m.width, m.height)
+	if screen.width != m.width || screen.height != m.sessionScreenHeight() {
+		t.Fatalf("initial size = %dx%d, want %dx%d", screen.width, screen.height, m.width, m.sessionScreenHeight())
 	}
 	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "New Article") {
 		t.Fatalf("new article view omitted title: %q", content)

@@ -1,6 +1,7 @@
 package internal
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"image/color"
 	"strings"
 	"testing"
@@ -17,8 +18,7 @@ func serverLayoutModel(t *testing.T, width, height int) (*Model, *ServerSession)
 	t.Helper()
 	m, session := newServerUITestModel(t)
 	m.imageCellsKnown = false // no banner
-	m.width, m.height = width, height
-	session.serverScreen.SetSize(width, height)
+	_, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: height})
 	return m, session
 }
 

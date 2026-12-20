@@ -1,0 +1,243 @@
+package internal
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/mobius-hotline-client/internal/style"
+	"github.com/jhalter/mobius/hotline"
+)
+
+// long is text far wider than any window, to catch screens that let
+// content push their frame past the edge.
+var long = strings.Repeat("A very long name that keeps on going ", 8)
+
+// screenCase opens one screen, with content, on a model that is already
+// showing a server.
+type screenCase struct {
+	name string
+	open func(t *testing.T, m *Model, s *ServerSession)
+}
+
+func fitCases() []screenCase {
+	push := func(m *Model, screen Screen) { m.PushScreen(screen) }
+	return []screenCase{
+		{"home", func(t *testing.T, m *Model, s *ServerSession) {
+			m.sessions, m.activeSessionIndex = nil, -1
+			m.homeScreen = NewHomeScreen(m)
+			m.NavigateTo(ScreenHome)
+		}},
+		{"join server", func(t *testing.T, m *Model, s *ServerSession) {
+			m.joinServerScreen, _ = NewJoinServerScreen(m)
+			push(m, ScreenJoinServer)
+		}},
+		{"bookmarks", func(t *testing.T, m *Model, s *ServerSession) {
+			var bookmarks []Bookmark
+			for i := range 30 {
+				bookmarks = append(bookmarks, Bookmark{Name: fmt.Sprint(i, long), Addr: long + ":5500", Login: long})
+			}
+			m.bookmarkScreen = NewBookmarkScreen(bookmarks, m)
+			push(m, ScreenBookmarks)
+		}},
+		{"tracker", func(t *testing.T, m *Model, s *ServerSession) {
+			var servers []hotline.ServerRecord
+			for range 30 {
+				servers = append(servers, hotline.ServerRecord{Name: []byte(long), Description: []byte(long)})
+			}
+			m.trackerScreen = NewTrackerScreen(servers, m)
+			push(m, ScreenTracker)
+		}},
+		{"settings", func(t *testing.T, m *Model, s *ServerSession) {
+			m.prefs.DownloadDir = "/" + long
+			m.settingsScreen, _ = NewSettingsScreen(m.prefs, m)
+			push(m, ScreenSettings)
+		}},
+		{"logs", func(t *testing.T, m *Model, s *ServerSession) {
+			for range 80 {
+				_, _ = m.debugBuffer.Write([]byte(long + "\n"))
+			}
+			m.logsScreen = NewLogsScreen(m.debugBuffer, m)
+			push(m, ScreenLogs)
+		}},
+		{"tasks", func(t *testing.T, m *Model, s *ServerSession) {
+			for i := range 20 {
+				id := fmt.Sprint("task", i)
+				m.taskManager.Add(&Task{ID: id, FileName: long, Status: TaskActive, TotalBytes: 100, TransferredBytes: 30, Speed: 1 << 20})
+				m.taskProgress[id] = newTaskProgress(20)
+			}
+			m.tasksScreen = NewTasksScreen(m)
+			push(m, ScreenTasks)
+		}},
+		{"file picker", func(t *testing.T, m *Model, s *ServerSession) {
+			m.filePickerScreen = NewFilePickerScreen(t.TempDir(), m)
+			push(m, ScreenFilePicker)
+		}},
+		{"error dialog", func(t *testing.T, m *Model, s *ServerSession) {
+			m.modalScreen = NewModalScreen(ModalTypeError, "Connection Error", strings.Repeat(long, 4), []string{"OK"}, m)
+			push(m, ScreenModal)
+		}},
+		{"connecting", func(t *testing.T, m *Model, s *ServerSession) {
+			m.loadingScreen, _ = NewConnectingScreen(long, long, true, m)
+			push(m, ScreenLoading)
+		}},
+		{"quick menu", func(t *testing.T, m *Model, s *ServerSession) {
+			m.quickMenuScreen = NewQuickMenuScreen(m)
+			push(m, ScreenQuickMenu)
+		}},
+		{"server", func(t *testing.T, m *Model, s *ServerSession) {
+			for range 40 {
+				m.addChatMessage(s, "alice: "+long)
+			}
+		}},
+		{"news categories", func(t *testing.T, m *Model, s *ServerSession) {
+			s.newsScreen = NewNewsScreen(m)
+			var items []newsItem
+			for range 30 {
+				items = append(items, newsItem{name: long, isBundle: true})
+			}
+			s.newsScreen.SetPath([]string{long, long})
+			s.newsScreen.SetCategories(items)
+			push(m, ScreenNews)
+		}},
+		{"news articles", func(t *testing.T, m *Model, s *ServerSession) {
+			s.newsScreen = NewNewsScreen(m)
+			var items []newsArticleItem
+			for i := range 30 {
+				items = append(items, newsArticleItem{id: uint32(i + 1), title: long, poster: long, depth: i % 4})
+			}
+			s.newsScreen.SetPath([]string{long})
+			s.newsScreen.SetArticles(items)
+			push(m, ScreenNews)
+		}},
+		{"news article", func(t *testing.T, m *Model, s *ServerSession) {
+			s.newsArticleViewScreen = NewNewsArticleViewScreen(1, long, long, [8]byte{}, strings.Repeat(long+"\n", 40), []string{long}, m)
+			push(m, ScreenNewsArticleView)
+		}},
+		{"news post", func(t *testing.T, m *Model, s *ServerSession) {
+			s.newsArticlePostScreen, _ = NewNewsArticlePostScreen([]string{long}, 0, long, m)
+			push(m, ScreenNewsArticlePost)
+		}},
+		{"news bundle form", func(t *testing.T, m *Model, s *ServerSession) {
+			s.newsBundleFormScreen, _ = NewNewsBundleFormScreen([]string{long}, m)
+			push(m, ScreenNewsBundleForm)
+		}},
+		{"news category form", func(t *testing.T, m *Model, s *ServerSession) {
+			s.newsCategoryFormScreen, _ = NewNewsCategoryFormScreen([]string{long}, m)
+			push(m, ScreenNewsCategoryForm)
+		}},
+		{"legacy news post", func(t *testing.T, m *Model, s *ServerSession) {
+			s.legacyNewsPostScreen, _ = NewLegacyNewsPostScreen(m)
+			push(m, ScreenLegacyNewsPost)
+		}},
+		{"message board", func(t *testing.T, m *Model, s *ServerSession) {
+			s.messageBoardScreen = NewMessageBoardScreen(strings.Repeat(long+"\r", 60), m)
+			push(m, ScreenMessageBoard)
+		}},
+		{"files", func(t *testing.T, m *Model, s *ServerSession) {
+			s.filesScreen = NewFilesScreen(m)
+			var files []hotline.FileNameWithInfo
+			for range 30 {
+				files = append(files, hotline.FileNameWithInfo{Name: []byte(long)})
+			}
+			s.filesScreen.SetFilePath([]string{long, long})
+			s.filesScreen.SetFiles(files)
+			push(m, ScreenFiles)
+		}},
+		{"accounts", func(t *testing.T, m *Model, s *ServerSession) {
+			var accounts []accountItem
+			for i := range 30 {
+				accounts = append(accounts, accountItem{login: fmt.Sprint(i, long), name: long, index: i})
+			}
+			s.accountsScreen = NewAccountsScreen(accounts, s.userAccess, m)
+			push(m, ScreenAccounts)
+		}},
+		{"account edit", func(t *testing.T, m *Model, s *ServerSession) {
+			s.accountEditScreen, _ = NewAccountEditScreen(&accountItem{login: long, name: long}, s.userAccess, m)
+			push(m, ScreenAccountEdit)
+		}},
+		{"compose message", func(t *testing.T, m *Model, s *ServerSession) {
+			s.composeMessageScreen, _ = NewComposeMessageScreen([2]byte{0, 1}, long, long, m)
+			push(m, ScreenComposeMessage)
+		}},
+	}
+}
+
+// overflow describes how view exceeds a width × height window, or is "".
+func overflow(view string, width, height int) string {
+	lines := strings.Split(view, "\n")
+	var problems []string
+	if len(lines) > height {
+		problems = append(problems, fmt.Sprintf("%d rows in a %d-row window", len(lines), height))
+	}
+	for i, line := range lines {
+		if w := ansi.StringWidth(line); w > width {
+			problems = append(problems, fmt.Sprintf("row %d is %d wide in a %d-column window", i, w, width))
+			break
+		}
+	}
+	return strings.Join(problems, "; ")
+}
+
+var fitSizes = [][2]int{{60, 18}, {80, 24}, {100, 30}, {160, 45}}
+
+func TestEveryScreenFitsTheWindow(t *testing.T) {
+	for _, c := range fitCases() {
+		for _, size := range fitSizes {
+			for _, resized := range []bool{false, true} {
+				name := fmt.Sprintf("%s/%dx%d", c.name, size[0], size[1])
+				if resized {
+					name += "/resized"
+				}
+				t.Run(name, func(t *testing.T) {
+					var clipped []string
+					style.OnSubscreenClip = func(title string) { clipped = append(clipped, title) }
+					t.Cleanup(func() { style.OnSubscreenClip = nil })
+					m, session := newServerUITestModel(t)
+					m.imageCellsKnown = false
+					width, height := size[0], size[1]
+					if resized {
+						// Open at another size, then resize the window, as
+						// the program does.
+						width, height = 120, 36
+					}
+					_, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+					c.open(t, m, session)
+					if resized {
+						_, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+					}
+					view := m.View().Content
+					if problem := overflow(view, size[0], size[1]); problem != "" {
+						t.Errorf("%s:\n%s", problem, ansi.Strip(view))
+					}
+					// The frame clips what does not fit, so content cut off
+					// there is a screen that did not size itself.
+					if len(clipped) > 0 {
+						t.Errorf("%q was clipped to fit:\n%s", clipped[0], ansi.Strip(view))
+					}
+				})
+			}
+		}
+	}
+}
+
+// resetThenText matches text drawn straight after an attribute reset, which
+// shows the terminal's background rather than the dialog's.
+var resetThenText = regexp.MustCompile(`\x1b\[0?m[^\x1b]`)
+
+func TestDialogsFillTheirBackground(t *testing.T) {
+	m := newTestModel(t)
+	for _, modal := range []*ModalScreen{
+		NewModalScreen(ModalTypeDisconnect, "Disconnect from the server?", "", []string{"Cancel", "Exit"}, m),
+		NewModalScreen(ModalTypeError, "Connection Error", "it broke", []string{"OK"}, m),
+	} {
+		for i, line := range strings.Split(modal.View().Content, "\n") {
+			if resetThenText.MatchString(line) {
+				t.Fatalf("%q row %d has text off the dialog background: %q", modal.title, i, line)
+			}
+		}
+	}
+}

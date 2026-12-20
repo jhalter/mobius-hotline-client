@@ -54,9 +54,9 @@ const (
 	minUserPaneWidth = 25 // user list content width in narrow windows
 	maxUserPaneWidth = 36 // user list content width in wide windows
 	chatGutterWidth  = 6  // "15:04 " timestamp gutter
-	// chatChromeLines is the rows around the chat viewport: the tab bar, the
-	// chat pane's borders, the input box, the help line and the status bar.
-	chatChromeLines = 8
+	// chatChromeLines is the rows around the chat viewport: the chat pane's
+	// borders, the input box, the help line and the status bar.
+	chatChromeLines = 7
 )
 
 // userPaneWidthFor is the user list's content width in a window width wide:
@@ -281,14 +281,14 @@ func NewServerScreen(m *Model) *ServerScreen {
 	}
 
 	s := &ServerScreen{
-		chatViewport: viewport.New(viewport.WithWidth(m.width-sideColumnWidthFor(m.width)), viewport.WithHeight(m.height-chatChromeLines)),
+		chatViewport: viewport.New(viewport.WithWidth(m.width-sideColumnWidthFor(m.width)), viewport.WithHeight(m.sessionScreenHeight()-chatChromeLines)),
 		chatInput:    chatInput,
-		userViewport: viewport.New(viewport.WithWidth(userPaneWidthFor(m.width)), viewport.WithHeight(m.height-chatChromeLines)),
+		userViewport: viewport.New(viewport.WithWidth(userPaneWidthFor(m.width)), viewport.WithHeight(m.sessionScreenHeight()-chatChromeLines)),
 		help:         style.NewHelp(),
 		keys:         keys,
 		uptime:       stopwatch.New(),
 		width:        m.width,
-		height:       m.height,
+		height:       m.sessionScreenHeight(),
 		model:        m,
 	}
 	s.chatViewport.LeftGutterFunc = s.chatGutterLine

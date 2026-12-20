@@ -49,7 +49,7 @@ type FilesScreen struct {
 func NewFilesScreen(m *Model) *FilesScreen {
 	// Create empty list initially
 	delegate := newFileDelegate()
-	listWidth, listHeight := subscreenListSize(m.width, m.height)
+	listWidth, listHeight := subscreenListSize(m.width, m.sessionScreenHeight())
 	l := list.New([]list.Item{}, delegate, listWidth, listHeight)
 	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
@@ -61,7 +61,7 @@ func NewFilesScreen(m *Model) *FilesScreen {
 	return &FilesScreen{
 		list:     l,
 		width:    m.width,
-		height:   m.height,
+		height:   m.sessionScreenHeight(),
 		filePath: []string{},
 	}
 }

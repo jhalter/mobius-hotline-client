@@ -161,7 +161,7 @@ func TestAccountScreenHelpAndFormBuilders(t *testing.T) {
 	selected := make([][]int, len(accessBitsByCategory))
 	access := hotline.AccessBitmap{}
 	access.Set(hotline.AccessUploadFile)
-	form := buildAccountForm(&login, &name, &password, selected, access, 20)
+	form := buildAccountForm(&login, &name, &password, selected, access)
 	if form == nil || form.Init() == nil || form.View() == "" {
 		t.Fatal("account form was not fully initialized")
 	}

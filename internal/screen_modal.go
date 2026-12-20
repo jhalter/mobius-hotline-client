@@ -1,9 +1,12 @@
 package internal
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/muesli/reflow/wordwrap"
 )
@@ -222,14 +225,13 @@ func (s *ModalScreen) buttonClicked(buttonClicked string) tea.Cmd {
 // View renders the modal dialog box. The root model draws it centered over
 // a dimmed copy of the screen beneath.
 func (s *ModalScreen) View() tea.View {
-	const contentWidth = 56
+	// The text is at most 56 columns, less in a narrow window: the dialog
+	// adds its border and padding, and keeps a margin from the window's edge.
+	contentWidth := max(min(56, s.width-10), 20)
 
-	var parts []string
-	if s.content != "" {
-		parts = append(parts, lipgloss.NewStyle().MaxWidth(contentWidth).Render(wordwrap.String(s.content, contentWidth)), "")
-	}
+	var tail []string
 	if s.errorText != "" {
-		parts = append(parts,
+		tail = append(tail,
 			lipgloss.NewStyle().
 				Foreground(style.CurrentTheme.Error).
 				Width(contentWidth).
@@ -240,17 +242,34 @@ func (s *ModalScreen) View() tea.View {
 
 	// Render the huh form buttons
 	if s.form != nil {
-		parts = append(parts, lipgloss.NewStyle().
+		tail = append(tail, lipgloss.NewStyle().
 			Width(contentWidth).
 			Align(lipgloss.Center).
 			Render(s.form.View()))
 	}
 
-	body := lipgloss.JoinVertical(lipgloss.Left, parts...)
-	if s.modalType == ModalTypeError {
-		return tea.NewView(style.RenderErrorDialog(s.title, body))
+	parts := tail
+	if s.content != "" {
+		// Text too long for the window is cut short, so the buttons stay
+		// on screen.
+		lines := strings.Split(lipgloss.NewStyle().MaxWidth(contentWidth).Render(wordwrap.String(s.content, contentWidth)), "\n")
+		room := s.height - 2 - lipgloss.Height(s.render(lipgloss.JoinVertical(lipgloss.Left, tail...))) - 1
+		if room = max(room, 1); len(lines) > room {
+			lines = lines[:room]
+			lines[room-1] = ansi.Truncate(lines[room-1], contentWidth-1, "") + "…"
+		}
+		parts = append([]string{strings.Join(lines, "\n"), ""}, tail...)
 	}
-	return tea.NewView(style.RenderDialog(s.title, body))
+
+	return tea.NewView(s.render(lipgloss.JoinVertical(lipgloss.Left, parts...)))
+}
+
+// render draws body in the dialog box for the modal's type.
+func (s *ModalScreen) render(body string) string {
+	if s.modalType == ModalTypeError {
+		return style.RenderErrorDialog(s.title, body)
+	}
+	return style.RenderDialog(s.title, body)
 }
 
 // SetSize updates dimensions

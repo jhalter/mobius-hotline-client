@@ -49,13 +49,14 @@ type AccountEditScreen struct {
 
 	// UI state
 	form       *huh.Form
+	fit        formFit // keeps the form inside the screen
 	userAccess hotline.AccessBitmap
 	help       help.Model
 	keys       accountEditScreenKeyMap
 }
 
 // buildAccountForm creates a huh form for Login, Name, Password fields and permissions MultiSelects
-func buildAccountForm(login, name, password *string, selectedPerms [][]int, accessBits hotline.AccessBitmap, formHeight int) *huh.Form {
+func buildAccountForm(login, name, password *string, selectedPerms [][]int, accessBits hotline.AccessBitmap) *huh.Form {
 	fields := []huh.Field{
 		huh.NewInput().
 			Key("login").
@@ -102,7 +103,6 @@ func buildAccountForm(login, name, password *string, selectedPerms [][]int, acce
 
 	return huh.NewForm(huh.NewGroup(fields...)).
 		WithWidth(60).
-		WithHeight(formHeight).
 		WithShowHelp(true).
 		WithShowErrors(true).
 		WithKeyMap(enterSubmitsKeyMap()).
@@ -135,7 +135,7 @@ func NewAccountEditScreen(account *accountItem, userAccess hotline.AccessBitmap,
 
 	screen := &AccountEditScreen{
 		width:      m.width,
-		height:     m.height,
+		height:     m.sessionScreenHeight(),
 		userAccess: userAccess,
 		help:       style.NewHelp(),
 		keys:       keys,
@@ -170,13 +170,14 @@ func NewAccountEditScreen(account *accountItem, userAccess hotline.AccessBitmap,
 		}
 	}
 
-	// Build form with pointers to edited values
-	// Reserve space for: title (1), borders (2), padding (2), help bar (1)
-	formHeight := m.height - 10
+	// Build form with pointers to edited values. It is built at its full
+	// height; fit then sizes it to the screen.
 	screen.form = buildAccountForm(&screen.editedLogin, &screen.editedName, &screen.editedPassword,
-		screen.selectedPerms, accessBits, formHeight)
+		screen.selectedPerms, accessBits)
 
 	cmd := screen.form.Init()
+	screen.fit = newFormFit(screen.form, 60, 6)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -230,6 +231,9 @@ func (s *AccountEditScreen) View() tea.View {
 func (s *AccountEditScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+	if s.form != nil {
+		s.form = s.fit.apply(s.form, width, height)
+	}
 }
 
 // handleKeys handles keyboard input

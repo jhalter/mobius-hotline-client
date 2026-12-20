@@ -231,9 +231,10 @@ func TestScreenRegistryResizeVisitsEveryAllocatedScreen(t *testing.T) {
 		"account edit":    {session.accountEditScreen.width, session.accountEditScreen.height},
 		"compose message": {session.composeMessageScreen.width, session.composeMessageScreen.height},
 	}
+	// Server screens sit below the tab bar.
 	for name, got := range sessionSizes {
-		if got != [2]int{141, 53} {
-			t.Errorf("%s size = %v, want [141 53]", name, got)
+		if got != [2]int{141, 52} {
+			t.Errorf("%s size = %v, want [141 52]", name, got)
 		}
 	}
 }

@@ -298,6 +298,10 @@ func ListStyles() list.Styles {
 func StyleList(l *list.Model) {
 	l.Styles = ListStyles()
 	l.Help.Styles = HelpStyles
+	// list.New leaves the help unbounded until the list is first resized, so
+	// a new list's help line runs past its edge. Resizing to the same size
+	// bounds it.
+	l.SetSize(l.Width(), l.Height())
 }
 
 // NewHelp creates a help.Model with the application's HelpStyles applied.
@@ -512,7 +516,20 @@ func RenderDialog(title, content string) string {
 		parts = append(parts, GradientTitle(title), "")
 	}
 	parts = append(parts, content)
-	return RenderGradientBorder(DialogBoxStyle, lipgloss.JoinVertical(lipgloss.Left, parts...), CurrentTheme.FocusGradient...)
+	return RenderGradientBorder(DialogBoxStyle, fillBackground(lipgloss.JoinVertical(lipgloss.Left, parts...)), CurrentTheme.FocusGradient...)
+}
+
+// fillBackground paints dialog text on the panel background, all the way to
+// its widest line. Styled text resets every attribute after itself, so the
+// box's own background would otherwise stop there and leave the rest of the
+// line in the terminal's color.
+func fillBackground(body string) string {
+	width := lipgloss.Width(body)
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		lines[i] = Tint(line, CurrentTheme.BackgroundPanel, width)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // RenderErrorDialog wraps content in the dialog box with the title and
@@ -527,7 +544,7 @@ func RenderErrorDialog(title, content string) string {
 	deep := mix(t.Error, t.BackgroundPanel, 0.35)
 	heading := Gradient(lipgloss.NewStyle().Bold(true), title, t.Error, glow)
 	body := lipgloss.JoinVertical(lipgloss.Left, heading, "", content)
-	return RenderGradientBorder(DialogBoxStyle, body, deep, t.Error, glow, t.Error, deep)
+	return RenderGradientBorder(DialogBoxStyle, fillBackground(body), deep, t.Error, glow, t.Error, deep)
 }
 
 // sgrReset matches the SGR sequences that reset every attribute, the
@@ -546,23 +563,35 @@ func Tint(line string, bg color.Color, width int) string {
 // RenderCompactSubscreen renders a centered subscreen like RenderSubscreen,
 // but with its title on the first row inside the border.
 func RenderCompactSubscreen(w, h int, title, content string) string {
-	return lipgloss.Place(
-		w,
-		h,
-		lipgloss.Center,
-		lipgloss.Center,
-		RenderGradientBorder(SubScreenStyle.PaddingTop(0), lipgloss.JoinVertical(lipgloss.Left, GradientTitle(title), content), CurrentTheme.FocusGradient...),
-		BackdropWhitespace()...,
-	)
+	return renderSubscreen(SubScreenStyle.PaddingTop(0), w, h, title, content)
 }
 
 func RenderSubscreen(w, h int, title, content string) string {
+	return renderSubscreen(SubScreenStyle, w, h, title, content)
+}
+
+// OnSubscreenClip, when set, is called with a subscreen's title whenever its
+// content is too big for the window and is clipped. Tests set it to find
+// screens that do not size their content to the window.
+var OnSubscreenClip func(title string)
+
+// renderSubscreen frames title and content in frame, centered in a w × h
+// window. A title too long for the window is cut short, and content that
+// would not fit is clipped, so the frame never runs past the window's edge.
+func renderSubscreen(frame lipgloss.Style, w, h int, title, content string) string {
+	innerWidth := max(w-frame.GetHorizontalFrameSize(), 1)
+	innerHeight := max(h-frame.GetVerticalFrameSize(), 1)
+	body := lipgloss.JoinVertical(lipgloss.Left, GradientTitle(ansi.Truncate(title, innerWidth, "…")), content)
+	if OnSubscreenClip != nil && (lipgloss.Width(body) > innerWidth || lipgloss.Height(body) > innerHeight) {
+		OnSubscreenClip(title)
+	}
+	body = lipgloss.NewStyle().MaxWidth(innerWidth).MaxHeight(innerHeight).Render(body)
 	return lipgloss.Place(
 		w,
 		h,
 		lipgloss.Center,
 		lipgloss.Center,
-		RenderGradientBorder(SubScreenStyle, lipgloss.JoinVertical(lipgloss.Left, GradientTitle(title), content), CurrentTheme.FocusGradient...),
+		RenderGradientBorder(frame, body, CurrentTheme.FocusGradient...),
 		BackdropWhitespace()...,
 	)
 }

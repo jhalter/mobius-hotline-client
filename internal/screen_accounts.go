@@ -181,7 +181,7 @@ func NewAccountsScreen(accounts []accountItem, userAccess hotline.AccessBitmap, 
 		items[i] = acct
 	}
 
-	l := list.New(items, newAccountDelegate(), m.width-8, m.height-11)
+	l := list.New(items, newAccountDelegate(), m.width-8, m.sessionScreenHeight()-11)
 	style.StyleList(&l)
 	l.SetShowTitle(false)
 	l.SetFilteringEnabled(true)
@@ -210,7 +210,7 @@ func NewAccountsScreen(accounts []accountItem, userAccess hotline.AccessBitmap, 
 	return &AccountsScreen{
 		list:        l,
 		width:       m.width,
-		height:      m.height,
+		height:      m.sessionScreenHeight(),
 		allAccounts: accounts,
 		userAccess:  userAccess,
 		help:        style.NewHelp(),

@@ -95,6 +95,7 @@ type SettingsCancelledMsg struct{}
 // SettingsScreen is a self-contained BubbleTea model for editing settings
 type SettingsScreen struct {
 	form          *huh.Form
+	fit           formFit // keeps the form inside the screen
 	width, height int
 	help          help.Model
 	keys          settingsKeyMap
@@ -203,6 +204,8 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse)
 
 	cmd := screen.form.Init()
+	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -297,6 +300,9 @@ func (s *SettingsScreen) View() tea.View {
 func (s *SettingsScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+	if s.form != nil {
+		s.form = s.fit.apply(s.form, width, height)
+	}
 }
 
 // restyle takes on the current theme after it changes.

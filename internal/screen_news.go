@@ -149,7 +149,7 @@ type NewsScreen struct {
 
 // NewNewsScreen creates a new news screen
 func NewNewsScreen(m *Model) *NewsScreen {
-	listWidth, listHeight := subscreenListSize(m.width, m.height)
+	listWidth, listHeight := subscreenListSize(m.width, m.sessionScreenHeight())
 	l := list.New([]list.Item{}, newNewsBundleDelegate(), listWidth, listHeight)
 	style.StyleList(&l)
 	l.SetShowTitle(false)
@@ -161,7 +161,7 @@ func NewNewsScreen(m *Model) *NewsScreen {
 	return &NewsScreen{
 		list:             l,
 		width:            m.width,
-		height:           m.height,
+		height:           m.sessionScreenHeight(),
 		newsPath:         []string{},
 		expandedArticles: make(map[uint32]bool),
 		allArticles:      []newsArticleItem{},

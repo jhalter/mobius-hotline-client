@@ -174,7 +174,7 @@ func TestTasksScreenLifecycleAndNavigation(t *testing.T) {
 		t.Fatalf("tasks key help = short %#v, full %#v", screen.keys.ShortHelp(), screen.keys.FullHelp())
 	}
 	view := screen.View()
-	if !strings.Contains(ansi.Strip(view.Content), "Tasks") || !strings.Contains(ansi.Strip(view.Content), "No active downloads") || strings.Contains(ansi.Strip(view.Content), "Recent Completed") {
+	if !strings.Contains(ansi.Strip(view.Content), "Transfers") || !strings.Contains(ansi.Strip(view.Content), "No active transfers") || strings.Contains(ansi.Strip(view.Content), "Recently Completed") {
 		t.Fatalf("empty tasks view = %q", ansi.Strip(view.Content))
 	}
 
@@ -274,17 +274,17 @@ func TestTasksScreenRendersProgressBoundariesAndResults(t *testing.T) {
 	screen := NewTasksScreen(m)
 
 	view := ansi.Strip(screen.View().Content)
-	for _, want := range []string{"Active Downloads", "queued.bin", "over.bin", "Recent Completed", "done.bin", "failed.bin", "disk full", "generic.bin", "Failed"} {
+	for _, want := range []string{"Active Transfers", "queued.bin", "over.bin", "Recently Completed", "done.bin", "failed.bin", "disk full", "generic.bin", "Failed"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("tasks view omitted %q: %q", want, view)
 		}
 	}
 
-	zero := screen.renderTask(&Task{FileName: "zero.bin", Status: TaskActive})
+	zero := screen.renderTask(&Task{FileName: "zero.bin", Status: TaskActive}, 80)
 	if !strings.Contains(zero, "0%") || !strings.Contains(zero, "0 B / 0 B") || !strings.Contains(zero, "ETA: --:--") || lipgloss.Width(strings.Split(zero, "\n")[1]) != 40 {
 		t.Fatalf("zero-size task = %q", zero)
 	}
-	over := screen.renderTask(m.taskManager.Get("over"))
+	over := screen.renderTask(m.taskManager.Get("over"), 80)
 	if !strings.Contains(over, "100%") || lipgloss.Width(strings.Split(over, "\n")[1]) != 40 || strings.Contains(over, "ETA: -") || !strings.Contains(over, "ETA: 0:00") {
 		t.Fatalf("over-complete task = %q", over)
 	}

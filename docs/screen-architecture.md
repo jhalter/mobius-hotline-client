@@ -170,6 +170,15 @@ transfer progress-bar frames and each server's connection stopwatch, are
 registered at the root and forwarded to every owner, so they keep updating
 while another screen is in front.
 
+Every screen must fit the window it is given, at any size; the
+`TestEveryScreenFitsTheWindow` test opens each one, with long content, in
+several window sizes. Server screens are given the window less the tab bar
+(`Model.sessionScreenHeight`). `style.RenderSubscreen` cuts a long title
+short and clips content that would push its frame past the window, but that
+is a safety net, and the test fails when it clips: lists size themselves with
+`subscreenListSize`, and huh forms with `formFit`, which scrolls a form to its
+focused field when the window is too short for all of them.
+
 A screen may set `tea.View.Cursor` to use the terminal's own cursor, as the
 chat input does. `renderScreen` shifts it below the tab bar; dialogs drop the
 cursor of the screen beneath them.

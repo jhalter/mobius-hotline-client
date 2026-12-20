@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
@@ -145,6 +146,43 @@ func formatDuration(d time.Duration) string {
 		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
 	}
 	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+// Rows a subscreen's frame takes around its content: the border, the padding
+// and the title.
+const subscreenChromeRows = 5
+
+// subscreenSideMargin is the columns a subscreen keeps clear of the window's
+// edges: its border and padding, and a margin outside them.
+const subscreenSideMargin = 8
+
+// formFit keeps a huh form inside the screen that shows it: no wider than the
+// screen allows, and, when the screen is too short for its fields, only as
+// tall as the screen allows, scrolling to the focused field.
+type formFit struct {
+	maxWidth   int // the form's width when the screen has room
+	height     int // the form's own height, measured when it was built
+	chromeRows int // rows the screen draws around the form
+}
+
+// newFormFit measures form, built maxWidth wide, for a screen that draws
+// chromeRows rows around it.
+func newFormFit(form *huh.Form, maxWidth, chromeRows int) formFit {
+	return formFit{maxWidth: maxWidth, height: lipgloss.Height(form.View()), chromeRows: chromeRows}
+}
+
+// apply sizes form for a width × height screen.
+func (f formFit) apply(form *huh.Form, width, height int) *huh.Form {
+	target := max(min(f.height, height-f.chromeRows), 3)
+	form = form.
+		WithWidth(max(min(f.maxWidth, width-subscreenSideMargin), 20)).
+		WithHeight(target)
+	// A form draws a little more than the height it is given, such as the
+	// line for errors; take that from the fields too.
+	if extra := lipgloss.Height(form.View()) - target; extra > 0 {
+		form = form.WithHeight(max(target-extra, 1))
+	}
+	return form
 }
 
 // subscreenListSize is the size of a list drawn inside RenderSubscreen on a

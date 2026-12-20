@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
@@ -29,6 +30,7 @@ type ComposeMessageCancelledMsg struct{}
 // ComposeMessageScreen is a self-contained BubbleTea model for composing private messages
 type ComposeMessageScreen struct {
 	form          *huh.Form
+	fit           formFit // keeps the form inside the screen
 	help          help.Model
 	keys          composeKeyMap
 	width, height int
@@ -59,6 +61,9 @@ func (k composeKeyMap) FullHelp() [][]key.Binding {
 // composeWidth is the width of the message box.
 const composeWidth = 60
 
+// quoteRows is the most lines of a quoted message the compose screen shows.
+const quoteRows = 3
+
 // Private messages are limited to messageCharLimit characters; a counter
 // appears once a message reaches messageCountFrom of them.
 const (
@@ -83,7 +88,7 @@ func NewComposeMessageScreen(targetID [2]byte, targetName string, quoteText stri
 	screen := &ComposeMessageScreen{
 		keys:       keys,
 		width:      m.width,
-		height:     m.height,
+		height:     m.sessionScreenHeight(),
 		targetID:   targetID,
 		targetName: targetName,
 		quoteText:  quoteText,
@@ -111,9 +116,16 @@ func NewComposeMessageScreen(targetID [2]byte, targetName string, quoteText stri
 		WithTheme(style.FormTheme)
 
 	screen.help = style.NewHelp()
-	screen.help.SetWidth(composeWidth)
-
-	return screen, screen.form.Init()
+	cmd := screen.form.Init()
+	// Around the form: the frame, title, counter and help, and any quote
+	// with the blank line under it.
+	chrome := 6
+	if quoteText != "" {
+		chrome += quoteRows + 1
+	}
+	screen.fit = newFormFit(screen.form, composeWidth, chrome)
+	screen.SetSize(screen.width, screen.height)
+	return screen, cmd
 }
 
 // Init implements tea.Model
@@ -167,10 +179,7 @@ func (s *ComposeMessageScreen) View() tea.View {
 
 	// Show quoted message if this is a reply
 	if s.quoteText != "" {
-		quotedStyle := lipgloss.NewStyle().
-			Foreground(style.CurrentTheme.TextMuted).
-			Italic(true)
-		content.WriteString(quotedStyle.Render("> " + s.quoteText))
+		content.WriteString(s.quoteView())
 		content.WriteString("\n\n")
 	}
 
@@ -181,6 +190,26 @@ func (s *ComposeMessageScreen) View() tea.View {
 	content.WriteString(s.help.View(s.keys))
 
 	return tea.NewView(style.RenderCompactSubscreen(s.width, s.height, s.title(), content.String()))
+}
+
+// contentWidth is the width of the message box and the lines around it.
+func (s *ComposeMessageScreen) contentWidth() int {
+	return max(min(composeWidth, s.width-subscreenSideMargin), 20)
+}
+
+// quoteView is the message being replied to, wrapped to the message box and
+// cut short after a few lines.
+func (s *ComposeMessageScreen) quoteView() string {
+	width := s.contentWidth()
+	lines := strings.Split(ansi.Wrap("> "+s.quoteText, width, ""), "\n")
+	if len(lines) > quoteRows {
+		lines = lines[:quoteRows]
+		lines[quoteRows-1] = ansi.Truncate(lines[quoteRows-1], width-1, "") + "…"
+	}
+	return lipgloss.NewStyle().
+		Foreground(style.CurrentTheme.TextMuted).
+		Italic(true).
+		Render(strings.Join(lines, "\n"))
 }
 
 // title names who the message is for.
@@ -202,7 +231,7 @@ func (s *ComposeMessageScreen) charCounter() string {
 	if count >= messageCharLimit {
 		color = style.CurrentTheme.Error
 	}
-	return lipgloss.PlaceHorizontal(composeWidth, lipgloss.Right,
+	return lipgloss.PlaceHorizontal(s.contentWidth(), lipgloss.Right,
 		lipgloss.NewStyle().Foreground(color).Render(fmt.Sprintf("%d/%d", count, messageCharLimit)))
 }
 
@@ -210,6 +239,10 @@ func (s *ComposeMessageScreen) charCounter() string {
 func (s *ComposeMessageScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+	s.help.SetWidth(s.contentWidth())
+	if s.form != nil {
+		s.form = s.fit.apply(s.form, width, height)
+	}
 }
 
 // restyle takes on the current theme after it changes.

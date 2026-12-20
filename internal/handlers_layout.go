@@ -15,6 +15,6 @@ func (m *Model) resizeAllScreens(w, h int) {
 
 	// Resize all session-specific screens
 	for _, session := range m.sessions {
-		session.resizeAllScreens(w, h)
+		session.resizeAllScreens(w, max(h-tabBarRows, 0))
 	}
 }

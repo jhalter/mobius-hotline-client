@@ -123,10 +123,19 @@ func (m *Model) tabAt(x int) (int, bool) {
 	return 0, false
 }
 
+// tabBarRows is the height of the tab bar drawn above server screens.
+const tabBarRows = 1
+
 // TabBarHeight returns the height of the tab bar (1 line when visible, 0 otherwise)
 func (m *Model) TabBarHeight() int {
 	if len(m.sessions) > 0 {
-		return 1
+		return tabBarRows
 	}
 	return 0
+}
+
+// sessionScreenHeight is the height a server screen gets: the window, less
+// the tab bar drawn above it.
+func (m *Model) sessionScreenHeight() int {
+	return max(m.height-tabBarRows, 0)
 }

@@ -293,15 +293,15 @@ func TestTasksScreenRendersTaskStatesAndHandlesEscape(t *testing.T) {
 		t.Fatal("tasks initialization/help is incorrect")
 	}
 	content := ansi.Strip(screen.View().Content)
-	for _, want := range []string{"Active Downloads", "active.bin", "Recent Completed", "done.bin", "failed.bin"} {
+	for _, want := range []string{"Active Transfers", "active.bin", "Recently Completed", "done.bin", "failed.bin"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("tasks view omitted %q: %q", want, content)
 		}
 	}
-	if got := screen.renderTask(&Task{FileName: "zero", Status: TaskActive}); !strings.Contains(got, "0%") || !strings.Contains(got, "--:--") {
+	if got := screen.renderTask(&Task{FileName: "zero", Status: TaskActive}, 80); !strings.Contains(got, "0%") || !strings.Contains(got, "--:--") {
 		t.Fatalf("zero-size task = %q", got)
 	}
-	if got := screen.renderCompletedTask(&Task{FileName: "failed", Status: TaskFailed}); !strings.Contains(got, "Failed") {
+	if got := screen.renderCompletedTask(&Task{FileName: "failed", Status: TaskFailed}, 80); !strings.Contains(got, "Failed") {
 		t.Fatalf("failed task = %q", got)
 	}
 

@@ -76,6 +76,7 @@ type JoinServerCancelledMsg struct {
 // JoinServerScreen is a self-contained BubbleTea model for the join server form
 type JoinServerScreen struct {
 	form                 *huh.Form
+	fit                  formFit // keeps the form inside the screen
 	mode                 JoinServerMode
 	editingBookmarkIndex int
 	backPage             Screen
@@ -205,6 +206,8 @@ func NewJoinServerScreen(m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen.form = buildJoinServerForm(JoinServerModeConnect, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
 
 	cmd := screen.form.Init()
+	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -228,6 +231,8 @@ func NewJoinServerScreenForConnect(displayName, serverAddr, login, password stri
 	screen.form = buildJoinServerForm(JoinServerModeConnect, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
 
 	cmd := screen.form.Init()
+	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -251,6 +256,8 @@ func NewJoinServerScreenForEdit(bm Bookmark, index int, m *Model) (*JoinServerSc
 	screen.form = buildJoinServerForm(JoinServerModeEditBookmark, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
 
 	cmd := screen.form.Init()
+	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -269,6 +276,8 @@ func NewJoinServerScreenForCreate(m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen.form = buildJoinServerForm(JoinServerModeCreateBookmark, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
 
 	cmd := screen.form.Init()
+	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -398,6 +407,9 @@ func (s *JoinServerScreen) View() tea.View {
 func (s *JoinServerScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+	if s.form != nil {
+		s.form = s.fit.apply(s.form, width, height)
+	}
 }
 
 // restyle takes on the current theme after it changes.

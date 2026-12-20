@@ -16,6 +16,7 @@ type LegacyNewsPostCancelledMsg struct{}
 // LegacyNewsPostScreen is a self-contained BubbleTea model for legacy messageboard-style news posts
 type LegacyNewsPostScreen struct {
 	form          *huh.Form
+	fit           formFit // keeps the form inside the screen
 	width, height int
 }
 
@@ -42,10 +43,12 @@ func NewLegacyNewsPostScreen(m *Model) (*LegacyNewsPostScreen, tea.Cmd) {
 	screen := &LegacyNewsPostScreen{
 		form:   form,
 		width:  m.width,
-		height: m.height,
+		height: m.sessionScreenHeight(),
 	}
 
 	cmd := form.Init()
+	screen.fit = newFormFit(screen.form, 45, 5)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -108,6 +111,9 @@ func (s *LegacyNewsPostScreen) View() tea.View {
 func (s *LegacyNewsPostScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+	if s.form != nil {
+		s.form = s.fit.apply(s.form, width, height)
+	}
 }
 
 // restyle takes on the current theme after it changes.

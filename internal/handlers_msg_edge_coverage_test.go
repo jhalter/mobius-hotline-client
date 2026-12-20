@@ -83,9 +83,10 @@ func TestResizeAllScreensIncludesEveryGlobalAndSessionScreen(t *testing.T) {
 		{"message board", session.messageBoardScreen.width, session.messageBoardScreen.height},
 		{"compose", session.composeMessageScreen.width, session.composeMessageScreen.height},
 	}
+	// Server screens sit below the tab bar.
 	for _, got := range sessionSizes {
-		if got.width != 133 || got.height != 49 {
-			t.Errorf("%s size = %dx%d, want 133x49", got.name, got.width, got.height)
+		if got.width != 133 || got.height != 48 {
+			t.Errorf("%s size = %dx%d, want 133x48", got.name, got.width, got.height)
 		}
 	}
 }

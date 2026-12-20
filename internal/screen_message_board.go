@@ -80,13 +80,13 @@ func NewMessageBoardScreen(content string, m *Model) *MessageBoardScreen {
 		),
 	}
 
-	vp := viewport.New(viewport.WithWidth(m.width-10), viewport.WithHeight(m.height-10))
+	vp := viewport.New(viewport.WithWidth(m.width-10), viewport.WithHeight(m.sessionScreenHeight()-10))
 	vp.SetContent(content)
 
 	return &MessageBoardScreen{
 		viewport: vp,
 		width:    m.width,
-		height:   m.height,
+		height:   m.sessionScreenHeight(),
 		help:     style.NewHelp(),
 		keys:     keys,
 		content:  content,

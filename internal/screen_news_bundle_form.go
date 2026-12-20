@@ -20,6 +20,7 @@ type NewsBundleFormCancelledMsg struct{}
 // NewsBundleFormScreen is a self-contained BubbleTea model for creating news bundles
 type NewsBundleFormScreen struct {
 	form          *huh.Form
+	fit           formFit // keeps the form inside the screen
 	path          []string
 	width, height int
 }
@@ -63,10 +64,12 @@ func NewNewsBundleFormScreen(path []string, m *Model) (*NewsBundleFormScreen, te
 		form:   form,
 		path:   pathCopy,
 		width:  m.width,
-		height: m.height,
+		height: m.sessionScreenHeight(),
 	}
 
 	cmd := form.Init()
+	screen.fit = newFormFit(screen.form, 60, 5)
+	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
 
@@ -133,6 +136,9 @@ func (s *NewsBundleFormScreen) View() tea.View {
 func (s *NewsBundleFormScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+	if s.form != nil {
+		s.form = s.fit.apply(s.form, width, height)
+	}
 }
 
 // restyle takes on the current theme after it changes.
