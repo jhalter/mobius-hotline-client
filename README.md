@@ -69,6 +69,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 |-----|--------|
 | `enter` | Send chat message, or message the selected user |
 | `tab` | Switch focus between chat and the user list |
+| `i` | Get info for the selected user while the user list has focus (requires Get User Info permission) |
 | `ctrl+f` | Files |
 | `ctrl+n` | News |
 | `ctrl+b` | Message board |

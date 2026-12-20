@@ -45,6 +45,11 @@ type ServerComposeMessageMsg struct {
 	TargetUserID [2]byte
 }
 
+// ServerGetUserInfoMsg requests the server's report for the selected user.
+type ServerGetUserInfoMsg struct {
+	TargetUserID [2]byte
+}
+
 // ServerOpenTasksMsg signals user wants to open tasks screen
 type ServerOpenTasksMsg struct{}
 
@@ -92,6 +97,7 @@ type serverScreenKeyMap struct {
 	Page         key.Binding
 	TopBottom    key.Binding
 	Message      key.Binding
+	GetInfo      key.Binding
 	Help         key.Binding
 	CloseHelp    key.Binding
 	SwitchTab    key.Binding
@@ -105,6 +111,9 @@ func (k serverScreenKeyMap) ShortHelp() []key.Binding {
 		bindings = append(bindings, k.FocusUsers)
 	} else if k.FocusChat.Enabled() {
 		bindings = append(bindings, k.FocusChat)
+		if k.GetInfo.Enabled() {
+			bindings = append(bindings, k.GetInfo)
+		}
 	}
 	bindings = append(bindings, k.MessageBoard)
 	if k.News.Enabled() {
@@ -128,7 +137,7 @@ func (k serverScreenKeyMap) FullHelp() [][]key.Binding {
 		focus = k.FocusChat
 	}
 	return [][]key.Binding{
-		{k.Send, focus, k.Message, k.Scroll, k.Page, k.TopBottom},
+		{k.Send, focus, k.Message, k.GetInfo, k.Scroll, k.Page, k.TopBottom},
 		{k.MessageBoard, k.News, k.Files, k.Tasks, k.Accounts, k.Logs},
 		{k.SwitchTab, k.QuickMenu, k.Disconnect, k.JumpToLatest, k.CloseHelp, k.Quit},
 	}
@@ -254,6 +263,11 @@ func NewServerScreen(m *Model) *ServerScreen {
 		Message: key.NewBinding(
 			key.WithKeys("enter"),
 			key.WithHelp("enter", "message user (users)"),
+		),
+		GetInfo: key.NewBinding(
+			key.WithKeys("i"),
+			key.WithHelp("i", "get info"),
+			key.WithDisabled(),
 		),
 		Help: key.NewBinding(
 			key.WithKeys("?"),
@@ -728,6 +742,12 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		s.setFocusOnUserList(!s.focusOnUserList)
 		return s, nil
 
+	case "i":
+		if s.focusOnUserList && s.keys.GetInfo.Enabled() && s.selectedUserIdx >= 0 && s.selectedUserIdx < len(s.userList) {
+			targetID := s.userList[s.selectedUserIdx].ID
+			return s, func() tea.Msg { return ServerGetUserInfoMsg{TargetUserID: targetID} }
+		}
+
 	case "?":
 		// Typing "?" in the chat input is just text; the help toggle only
 		// applies while the user list has focus.
@@ -1063,4 +1083,8 @@ func (s *ServerScreen) rebuildChatContent() {
 func (s *ServerScreen) SetUserAccess(access hotline.AccessBitmap) {
 	s.keys.News.SetEnabled(access.IsSet(hotline.AccessNewsReadArt))
 	s.keys.Accounts.SetEnabled(access.IsSet(hotline.AccessOpenUser))
+	s.keys.GetInfo.SetEnabled(access.IsSet(hotline.AccessGetClientInfo))
+	if s.help.ShowAll {
+		s.layout()
+	}
 }

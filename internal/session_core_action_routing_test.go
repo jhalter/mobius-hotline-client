@@ -23,6 +23,7 @@ func sessionCoreActionCases() []sessionCoreActionCase {
 		{owner: ScreenServerUI, action: ServerOpenAccountsMsg{}},
 		{owner: ScreenServerUI, action: ServerOpenTasksMsg{}},
 		{owner: ScreenServerUI, action: ServerComposeMessageMsg{}},
+		{owner: ScreenServerUI, action: ServerGetUserInfoMsg{}},
 		{owner: ScreenFiles, action: FilesCancelledMsg{}},
 		{owner: ScreenFiles, action: FilesDownloadMsg{}},
 		{owner: ScreenFiles, action: FilesGetInfoMsg{}},

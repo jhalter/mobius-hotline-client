@@ -51,6 +51,14 @@ type userListMsg struct {
 	users []hotline.User
 }
 
+type userInfoMsg struct {
+	name string
+	text string
+}
+
+// Keep account details and network addresses out of the debug log.
+func (userInfoMsg) String() string { return "user info" }
+
 type messageBoardMsg struct {
 	text string
 }

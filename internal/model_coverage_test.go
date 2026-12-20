@@ -315,6 +315,7 @@ func TestSessionHandlerRegistrationAndContext(t *testing.T) {
 		hotline.TranAgreed,
 		hotline.TranChatMsg,
 		hotline.TranDownloadFile,
+		hotline.TranGetClientInfoText,
 		hotline.TranGetFileInfo,
 		hotline.TranGetFileNameList,
 		hotline.TranGetMsgs,

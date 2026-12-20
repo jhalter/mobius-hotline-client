@@ -137,6 +137,17 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case userListMsg:
 		m.reduceUserList(session, sessionUpdate)
 
+	case userInfoMsg:
+		title := "User Info"
+		if name := strings.TrimSpace(sessionUpdate.name); name != "" {
+			title += " · " + name
+		}
+		content := sessionUpdate.text
+		if strings.TrimSpace(content) == "" {
+			content = "The server returned no user information."
+		}
+		return m, m.showOrDeferSessionModal(session, ModalTypeUserInfo, title, content, []string{"Close"})
+
 	case errorMsg:
 		return m, m.reduceSessionError(session, sessionUpdate)
 

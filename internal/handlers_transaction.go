@@ -157,6 +157,21 @@ func (m *Model) HandleNotifyDeleteUser(ctx context.Context, c *hotline.Client, t
 	return res, err
 }
 
+func (m *Model) HandleGetClientInfoText(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
+	if m.checkTransactionError(ctx, t) {
+		return nil, nil
+	}
+
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg: userInfoMsg{
+			name: singleLineText(printableText(t.GetField(hotline.FieldUserName).Data)),
+			text: printableText(t.GetField(hotline.FieldData).Data),
+		},
+	})
+	return nil, nil
+}
+
 func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	if m.checkTransactionError(ctx, t) {
 		return nil, nil

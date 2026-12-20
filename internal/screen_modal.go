@@ -3,6 +3,7 @@ package internal
 import (
 	"strings"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -20,6 +21,7 @@ const (
 	ModalTypeAgreement
 	ModalTypeDisconnect
 	ModalTypeError
+	ModalTypeUserInfo
 )
 
 // Messages sent from ModalScreen to parent
@@ -41,6 +43,7 @@ type ModalButtonClickedMsg struct {
 type ModalScreen struct {
 	// Bubble Tea components
 	form *huh.Form
+	info *viewport.Model
 
 	// Screen dimensions
 	width, height int
@@ -74,6 +77,11 @@ func NewModalScreen(modalType ModalType, title, content string, buttons []string
 	}
 
 	s.initForm()
+	if modalType == ModalTypeUserInfo {
+		info := viewport.New()
+		s.info = &info
+		s.SetSize(m.width, m.height)
+	}
 	return s
 }
 
@@ -139,6 +147,12 @@ func (s *ModalScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return s.handleKeys(msg)
 
+	case tea.MouseWheelMsg:
+		if s.info != nil {
+			*s.info, _ = s.info.Update(msg)
+		}
+		return s, nil
+
 	case tea.MouseClickMsg:
 		// The root model sends clicks in the dialog's own coordinates.
 		if i, ok := labelAt(s.View().Content, msg.X, msg.Y, 2, s.buttons...); ok {
@@ -172,6 +186,18 @@ func (s *ModalScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		sessionID := s.sessionID
 		modalToken := s.modalToken
 		return s, func() tea.Msg { return ModalCancelledMsg{SessionID: sessionID, ModalToken: modalToken} }
+	}
+
+	if s.info != nil && msg.String() != "enter" {
+		switch msg.String() {
+		case "home":
+			s.info.GotoTop()
+		case "end":
+			s.info.GotoBottom()
+		default:
+			*s.info, _ = s.info.Update(msg)
+		}
+		return s, nil
 	}
 
 	// Pass to form component
@@ -222,13 +248,14 @@ func (s *ModalScreen) buttonClicked(buttonClicked string) tea.Cmd {
 	return func() tea.Msg { return msg }
 }
 
-// View renders the modal dialog box. The root model draws it centered over
-// a dimmed copy of the screen beneath.
-func (s *ModalScreen) View() tea.View {
+func (s *ModalScreen) contentWidth() int {
 	// The text is at most 56 columns, less in a narrow window: the dialog
 	// adds its border and padding, and keeps a margin from the window's edge.
-	contentWidth := max(min(56, s.width-10), 20)
+	return max(min(56, s.width-10), 20)
+}
 
+func (s *ModalScreen) footer() []string {
+	contentWidth := s.contentWidth()
 	var tail []string
 	if s.errorText != "" {
 		tail = append(tail,
@@ -248,13 +275,32 @@ func (s *ModalScreen) View() tea.View {
 			Render(s.form.View()))
 	}
 
+	return tail
+}
+
+func (s *ModalScreen) contentRoom(tail []string) int {
+	// Leave a row above and below the dialog and one before the buttons.
+	frame := s.render(lipgloss.JoinVertical(lipgloss.Left, tail...))
+	return max(1, s.height-lipgloss.Height(frame)-3)
+}
+
+// View renders the modal dialog box. The root model draws it centered over
+// a dimmed copy of the screen beneath.
+func (s *ModalScreen) View() tea.View {
+	tail := s.footer()
 	parts := tail
-	if s.content != "" {
+	if s.info != nil {
+		hint := ""
+		if s.info.TotalLineCount() > s.info.Height() {
+			hint = lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("↑/↓ scroll")
+		}
+		parts = append([]string{s.info.View(), hint}, tail...)
+	} else if s.content != "" {
 		// Text too long for the window is cut short, so the buttons stay
 		// on screen.
+		contentWidth := s.contentWidth()
 		lines := strings.Split(lipgloss.NewStyle().MaxWidth(contentWidth).Render(wordwrap.String(s.content, contentWidth)), "\n")
-		room := s.height - 2 - lipgloss.Height(s.render(lipgloss.JoinVertical(lipgloss.Left, tail...))) - 1
-		if room = max(room, 1); len(lines) > room {
+		if room := s.contentRoom(tail); len(lines) > room {
 			lines = lines[:room]
 			lines[room-1] = ansi.Truncate(lines[room-1], contentWidth-1, "") + "…"
 		}
@@ -269,6 +315,9 @@ func (s *ModalScreen) render(body string) string {
 	if s.modalType == ModalTypeError {
 		return style.RenderErrorDialog(s.title, body)
 	}
+	if s.modalType == ModalTypeUserInfo {
+		return style.RenderDialog(ansi.Truncate(s.title, s.contentWidth(), "…"), body)
+	}
 	return style.RenderDialog(s.title, body)
 }
 
@@ -276,6 +325,15 @@ func (s *ModalScreen) render(body string) string {
 func (s *ModalScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
+	if s.info != nil {
+		// Transfer lists can run to many pages. Wrap long paths as well as
+		// ordinary text so the entire report is reachable by scrolling.
+		offset := s.info.YOffset()
+		s.info.SetWidth(s.contentWidth())
+		s.info.SetContent(ansi.Wrap(s.content, s.info.Width(), ""))
+		s.info.SetHeight(min(s.contentRoom(s.footer()), s.info.TotalLineCount()))
+		s.info.SetYOffset(offset)
+	}
 }
 
 // GetTitle returns the modal title (for parent context)

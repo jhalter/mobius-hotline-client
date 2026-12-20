@@ -43,6 +43,17 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 	})
 }
 
+func (m *Model) handleServerGetUserInfoMsg(msg ServerGetUserInfoMsg) tea.Cmd {
+	session := m.activeSession()
+	if session == nil || !session.userAccess.IsSet(hotline.AccessGetClientInfo) {
+		return nil
+	}
+	t := hotline.NewTransaction(hotline.TranGetClientInfoText, [2]byte{},
+		hotline.NewField(hotline.FieldUserID, msg.TargetUserID[:]),
+	)
+	return m.sendRequest(session, "request user info", t)
+}
+
 func (m *Model) handleServerComposeMessageMsg(msg ServerComposeMessageMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {

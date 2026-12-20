@@ -39,6 +39,10 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 			_, err := m.HandleClientGetUserNameList(ctx, nil, tx)
 			return err
 		}},
+		{name: "user info", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
+			_, err := m.HandleGetClientInfoText(ctx, nil, tx)
+			return err
+		}},
 		{name: "accounts", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
 			_, err := m.HandleListUsers(ctx, nil, tx)
 			return err

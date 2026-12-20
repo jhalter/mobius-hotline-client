@@ -11,6 +11,7 @@ func (m *Model) registerSessionCoreActionHandlers() {
 	m.registerScreenActionHandler(ScreenServerUI, ServerOpenAccountsMsg{}, m.handleServerOpenAccountsAction)
 	m.registerScreenActionHandler(ScreenServerUI, ServerOpenTasksMsg{}, m.handleServerOpenTasksAction)
 	m.registerScreenActionHandler(ScreenServerUI, ServerComposeMessageMsg{}, m.handleServerComposeMessageAction)
+	m.registerScreenActionHandler(ScreenServerUI, ServerGetUserInfoMsg{}, m.handleServerGetUserInfoAction)
 
 	m.registerScreenActionHandler(ScreenFiles, FilesCancelledMsg{}, m.handleFilesCancelledAction)
 	m.registerScreenActionHandler(ScreenFiles, FilesDownloadMsg{}, m.handleFilesDownloadAction)
@@ -60,6 +61,10 @@ func (m *Model) handleServerOpenTasksAction(tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) handleServerComposeMessageAction(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, m.handleServerComposeMessageMsg(msg.(ServerComposeMessageMsg))
+}
+
+func (m *Model) handleServerGetUserInfoAction(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleServerGetUserInfoMsg(msg.(ServerGetUserInfoMsg))
 }
 
 func (m *Model) handleFilesCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
