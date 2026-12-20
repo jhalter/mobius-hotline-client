@@ -140,10 +140,14 @@ func regenerateStyles() {
 
 	// DialogBoxStyle has no border color of its own: RenderDialog adds the
 	// gradient, and error dialogs use a solid error color. (A border blend
-	// cannot be unset once applied to a style.)
+	// cannot be unset once applied to a style.) Dialogs are drawn over the
+	// backdrop, so the border's cells take its color, as subscreen panels'
+	// do: left unset, they show the terminal's background, which the app
+	// sets to the panel color, as a light ring around the dialog.
 	DialogBoxStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		Background(t.BackgroundPanel).
+		BorderBackground(t.BackgroundBackdrop).
 		Padding(1, 2)
 
 	SystemMessageStyle = lipgloss.NewStyle().

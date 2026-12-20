@@ -194,3 +194,24 @@ func TestSetBorderTitleLeavesABoxTooNarrowAlone(t *testing.T) {
 		t.Fatalf("narrow box changed to %q", got)
 	}
 }
+
+// Dialogs are drawn over the backdrop. Their border cells must take its
+// color: left unset, they show the terminal's background, which the app sets
+// to the panel color, and that draws a light ring around the dialog.
+func TestDialogBorderSitsOnTheBackdrop(t *testing.T) {
+	// The bare parameters, such as "48;2;20;17;19", since a cell's colors
+	// can share one sequence.
+	backdrop := ansi.Style{}.BackgroundColor(CurrentTheme.BackgroundBackdrop).String()
+	backdrop = strings.TrimSuffix(strings.TrimPrefix(backdrop, "\x1b["), "m")
+	for name, dialog := range map[string]string{
+		"dialog":       RenderDialog("Title", "Body"),
+		"error dialog": RenderErrorDialog("Failed", "Body"),
+	} {
+		lines := strings.Split(dialog, "\n")
+		for i, line := range []string{lines[0], lines[len(lines)-1]} {
+			if !strings.Contains(line, backdrop) {
+				t.Fatalf("%s border row %d has no backdrop background: %q", name, i, line)
+			}
+		}
+	}
+}
