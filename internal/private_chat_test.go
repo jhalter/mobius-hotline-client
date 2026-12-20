@@ -1257,3 +1257,33 @@ func TestNoToastForALineInTheRoomOnScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestNoMentionToastForAMentionOnScreen(t *testing.T) {
+	for _, focused := range []bool{true, false} {
+		m, session, _ := newPrivateChatTestModel(t)
+		m.prefs.Username = "me"
+		bell := &recordingBell{}
+		m.bell = bell.ring
+		m.prefs.EnableBell = true
+		if focused {
+			_, _ = m.Update(tea.FocusMsg{})
+		} else {
+			_, _ = m.Update(tea.BlurMsg{})
+		}
+
+		runQuick(deliverChat(m, session, chatMsg{text: "        alice:  hi me"}))
+		if len(m.toasts) != 0 {
+			t.Fatalf("focused=%v: toast %q for a mention on screen", focused, m.toasts[0].text)
+		}
+		if rang := bell.calls() > 0; rang == focused {
+			t.Fatalf("focused=%v: bell rang = %v", focused, rang)
+		}
+
+		// With a private room shown, the public mention is off screen.
+		joinTestChat(t, m, session)
+		runQuick(deliverChat(m, session, chatMsg{text: "        alice:  hi again me"}))
+		if len(m.toasts) != 1 || m.toasts[0].text != "alice mentioned you" {
+			t.Fatalf("focused=%v: toasts %v for a mention off screen", focused, m.toasts)
+		}
+	}
+}

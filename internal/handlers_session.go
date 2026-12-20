@@ -27,11 +27,14 @@ func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
 	}
 
 	mention := kind == chatMention
-	// A mention is in view when its chat is on screen in a focused window.
-	inView := session == m.activeSession() && m.visibleScreen() == ScreenServerUI && !m.inBackground() &&
+	// A mention is on screen when public chat is shown in the tab shown,
+	// whether or not the window has focus. A toast is drawn in the window, so
+	// it only helps for a mention that isn't on screen; the bell is what
+	// reaches a window in the background.
+	onScreen := session == m.activeSession() && m.visibleScreen() == ScreenServerUI &&
 		session.serverScreen != nil && session.serverScreen.ActiveChatID() == hotline.ChatID{}
 	var cmd tea.Cmd
-	if mention && !inView {
+	if mention && !onScreen {
 		speaker, _ := splitChatSpeaker(msg.text)
 		text := speaker + " mentioned you"
 		if session != m.activeSession() {
@@ -52,8 +55,8 @@ func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
 		m.soundPlayer.PlayAsync(SoundChatMsg)
 	}
 	// Ring for attention only when the window is in the background, or when
-	// the terminal doesn't report focus at all, or for a mention out of view.
-	if m.prefs.EnableBell && (!m.focusReported || m.blurred || (mention && !inView)) {
+	// the terminal doesn't report focus at all, or for a mention off screen.
+	if m.prefs.EnableBell && (!m.focusReported || m.blurred || (mention && !onScreen)) {
 		return tea.Batch(cmd, m.ringBell())
 	}
 	return cmd
