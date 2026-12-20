@@ -89,9 +89,13 @@ func (m *Model) renderCompactTask(task *Task, width int) string {
 		}
 	}
 
-	// Line 3: Speed (only for active tasks)
-	if task.Status == TaskActive && task.Speed > 0 {
-		speedStr := formatSpeed(task.Speed)
+	// Line 3: Speed (only for active tasks). The line stays while the
+	// speed is unknown, so the box keeps its height.
+	if task.Status == TaskActive {
+		speedStr := "…"
+		if task.Speed > 0 {
+			speedStr = formatSpeed(task.Speed)
+		}
 		lines = append(lines, lipgloss.NewStyle().
 			Foreground(style.CurrentTheme.TextMuted).
 			Render(speedStr))

@@ -94,25 +94,38 @@ func transferServerAddress(session *ServerSession) (string, error) {
 	return serverAddr, nil
 }
 
+const (
+	// speedSampleInterval is the shortest span a transfer's speed is
+	// measured over.
+	speedSampleInterval = 500 * time.Millisecond
+	// speedSmoothing is how much each new measurement moves the speed shown.
+	speedSmoothing = 0.3
+)
+
 func (m *Model) handleTaskProgressMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	taskProgressMessage := msg.(taskProgressMsg)
 	task := m.taskManager.Get(taskProgressMessage.taskID)
 	if task != nil {
 		now := time.Now()
 
-		// Calculate speed if we have previous data
-		if !task.LastUpdate.IsZero() {
-			duration := now.Sub(task.LastUpdate).Seconds()
-			if duration > 0 {
-				bytesSinceLast := taskProgressMessage.bytes - task.LastBytes
-				task.Speed = float64(bytesSinceLast) / duration
+		// Measure the speed over spans of at least speedSampleInterval and
+		// smooth it: a folder download reports each file it starts with no
+		// new bytes, and a reading taken across that would jump to zero.
+		switch {
+		case task.LastUpdate.IsZero():
+			task.LastBytes, task.LastUpdate = taskProgressMessage.bytes, now
+		case now.Sub(task.LastUpdate) >= speedSampleInterval:
+			sample := float64(taskProgressMessage.bytes-task.LastBytes) / now.Sub(task.LastUpdate).Seconds()
+			if task.Speed == 0 {
+				task.Speed = sample
+			} else {
+				task.Speed += speedSmoothing * (sample - task.Speed)
 			}
+			task.LastBytes, task.LastUpdate = taskProgressMessage.bytes, now
 		}
 
 		task.TransferredBytes = taskProgressMessage.bytes
 		task.CompletedItems = taskProgressMessage.items
-		task.LastBytes = taskProgressMessage.bytes
-		task.LastUpdate = now
 
 		// Update or create progress model for active tasks
 		if task.Status == TaskActive {
