@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -842,6 +843,54 @@ func TestRoundedTabsKeepClicksAndWidth(t *testing.T) {
 		end := ansi.Cut(plain, region.end-1, region.end)
 		if ansi.Cut(plain, region.start, region.start+1) != tabCapLeft || end != tabCapRight {
 			t.Fatalf("tab %d's region [%d,%d) doesn't run from end to end: %q", region.sessionIndex, region.start, region.end, plain)
+		}
+	}
+}
+
+// sgrOrText splits a rendered line into SGR sequences and runs of text.
+var sgrOrText = regexp.MustCompile(`\x1b\[([0-9;]*)m|[^\x1b]+`)
+
+func TestTabBarCellsAllHaveABackground(t *testing.T) {
+	m := newTestModel(t)
+	m.sessions = []*ServerSession{
+		{DisplayName: "First"},
+		{DisplayName: "Second", hasUnreadActivity: true},
+	}
+	m.activeSessionIndex = 0
+	m.width = 80
+
+	for _, rounded := range []bool{false, true} {
+		m.roundedTabs = rounded
+		bar := m.RenderTabBar()
+		hasBG := false
+		col := 0
+		for _, match := range sgrOrText.FindAllStringSubmatch(bar, -1) {
+			if !strings.HasPrefix(match[0], "\x1b") {
+				if !hasBG {
+					t.Fatalf("rounded=%v: %q at column %d is on the terminal's background: %q", rounded, match[0], col, bar)
+				}
+				col += ansi.StringWidth(match[0])
+				continue
+			}
+			params := strings.Split(match[1], ";")
+			for i := 0; i < len(params); i++ {
+				switch p := params[i]; {
+				case p == "" || p == "0" || p == "49":
+					hasBG = false
+				case p == "48":
+					hasBG = true
+					i = len(params) // the rest are the color's
+				case p == "38" || p == "58":
+					// Skip the color's parameters.
+					if i+1 < len(params) && params[i+1] == "2" {
+						i += 4
+					} else {
+						i += 2
+					}
+				case len(p) == 2 && p[0] == '4' || len(p) == 3 && p[:2] == "10":
+					hasBG = true
+				}
+			}
 		}
 	}
 }

@@ -89,10 +89,11 @@ func (m *Model) tabBar() (string, []tabRegion) {
 		x += width
 	}
 
-	appName := lipgloss.NewStyle().
-		Background(style.CurrentTheme.BackgroundPanel).
-		PaddingRight(1).
-		Render(" " + style.GradientTitle("Mobius"))
+	// Each gradient letter ends in a reset, so the letters carry the bar's
+	// background themselves; otherwise they'd sit on the terminal's own.
+	onBar := lipgloss.NewStyle().Background(theme.BackgroundPanel)
+	appName := onBar.PaddingRight(1).Render(" " +
+		style.Gradient(onBar.Bold(true), "Mobius", theme.GradientStart, theme.GradientEnd))
 	add(appName, false, 0)
 
 	gap := barStyle.Render(" ")
