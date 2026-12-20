@@ -425,8 +425,8 @@ func TestFilePickerScreenSelectsFileAndTracksLocation(t *testing.T) {
 	_, cmd = screen.Update(specialKey(tea.KeyEscape))
 	runCommandAs[FilePickerCancelledMsg](t, cmd)
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 101, Height: 42})
-	// The frame and title take five rows, then a blank line and the help.
-	if screen.width != 101 || screen.height != 42 || screen.filePicker.Height() != 35 {
+	// The frame, title and margin take seven rows, then a blank line and the help.
+	if screen.width != 101 || screen.height != 42 || screen.filePicker.Height() != 33 {
 		t.Fatalf("file-picker size = %dx%d, component height = %d", screen.width, screen.height, screen.filePicker.Height())
 	}
 }
@@ -502,8 +502,8 @@ func TestMessageBoardScreenContentKeysAccessAndSizing(t *testing.T) {
 		t.Fatalf("initial message-board size = %dx%d, want %dx%d", screen.width, screen.height, m.width, m.sessionScreenHeight())
 	}
 	screen.SetSize(82, 22)
-	// The frame and title take five rows, then a blank line and the help.
-	if screen.viewport.Width() != 72 || screen.viewport.Height() != 15 {
+	// The frame, title and margin take seven rows, then a blank line and the help.
+	if screen.viewport.Width() != 72 || screen.viewport.Height() != 13 {
 		t.Fatalf("message-board viewport size = %dx%d", screen.viewport.Width(), screen.viewport.Height())
 	}
 	view := ansi.Strip(screen.View().Content)

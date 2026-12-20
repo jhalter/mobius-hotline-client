@@ -158,6 +158,14 @@ dialog box; `Model.View` draws it centered over a dimmed copy of the nearest
 full-window screen beneath it in history, and hides any picture the dialog
 would cover.
 
+Every other screen but Home and the server screen is a panel
+(`isPanelScreen`). A panel's `View` returns only its frame, from
+`style.RenderSubscreen`, and `Model.drawScreen` centers it over a dimmed copy
+of the screen it was opened from (`underPanel`): the server screen for a
+server's panels, which keep the live tab bar above them, otherwise the nearest
+screen in history that is not a panel. The screen beneath is drawn as dimmed
+text only; its pictures are left out.
+
 [`internal/model_chrome.go`](../internal/model_chrome.go) holds the root-level
 chrome that `Model.View` adds around screens: toasts (`pushToast`), which
 slide in and out on a Harmonica spring driven by `toastFrameMsg` while any
@@ -174,16 +182,19 @@ Every screen must fit the window it is given, at any size; the
 `TestEveryScreenFitsTheWindow` test opens each one, with long content, in
 several window sizes. Server screens are given the window less the tab bar
 (`Model.sessionScreenHeight`). `style.RenderSubscreen` draws a screen as a
-solid panel on the background pattern, like the dialogs, so every screen
-should use it rather than framing itself. It also cuts a long title
+solid panel, like the dialogs, so every panel should use it rather than
+framing itself. The panel leaves a row clear above and below it
+(`style.SubscreenMarginRows`, counted in `subscreenChromeRows`). It also cuts
+a long title
 short and clips content that would push its frame past the window, but that
 is a safety net, and the test fails when it clips: lists size themselves with
 `subscreenListSize`, and huh forms with `formFit`, which scrolls a form to its
 focused field when the window is too short for all of them.
 
 A screen may set `tea.View.Cursor` to use the terminal's own cursor, as the
-chat input does. `renderScreen` shifts it below the tab bar; dialogs drop the
-cursor of the screen beneath them.
+chat input does. `renderScreen` shifts it below the tab bar and
+`drawScreen` to where the panel sits; dialogs drop the cursor of the screen
+beneath them.
 
 Window-size messages are registered at the root. `resizeAllScreens` walks the
 central registries to update every allocated global and session screen.

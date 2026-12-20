@@ -292,7 +292,7 @@ func (m *Model) View() tea.View {
 	if isOverlayScreen(visible) {
 		content, images = m.overlayView(screen.View().Content)
 	} else {
-		view := m.renderScreen(visible, screen)
+		view := m.drawScreen(visible, screen)
 		content, images, cursor = view.Content, view.Images, view.Cursor
 	}
 

@@ -202,8 +202,8 @@ func TestNewsArticleViewScreenReplyPermissionNavigationAndView(t *testing.T) {
 	_, cmd = screen.Update(specialKey(tea.KeyEscape))
 	runCommandAs[NewsArticleViewCancelledMsg](t, cmd)
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 120, Height: 55})
-	// The frame and title take five rows, then a blank line and the help.
-	if screen.width != 120 || screen.height != 55 || screen.viewport.Width() != 110 || screen.viewport.Height() != 48 {
+	// The frame, title and margin take seven rows, then a blank line and the help.
+	if screen.width != 120 || screen.height != 55 || screen.viewport.Width() != 110 || screen.viewport.Height() != 46 {
 		t.Fatalf("resized article = screen %dx%d viewport %dx%d", screen.width, screen.height, screen.viewport.Width(), screen.viewport.Height())
 	}
 	// Exercise viewport delegation for both direct and fallback updates.

@@ -155,8 +155,8 @@ func formatDuration(d time.Duration) string {
 }
 
 // Rows a subscreen's frame takes around its content: the border, the padding
-// and the title.
-const subscreenChromeRows = 5
+// and the title, and the margin around the panel.
+const subscreenChromeRows = 5 + style.SubscreenMarginRows
 
 // subscreenSideMargin is the columns a subscreen keeps clear of the window's
 // edges: its border and padding, and a margin outside them.
@@ -179,7 +179,7 @@ func newFormFit(form *huh.Form, maxWidth, chromeRows int) formFit {
 
 // apply sizes form for a width × height screen.
 func (f formFit) apply(form *huh.Form, width, height int) *huh.Form {
-	target := max(min(f.height, height-f.chromeRows), 3)
+	target := max(min(f.height, height-f.chromeRows-style.SubscreenMarginRows), 3)
 	form = form.
 		WithWidth(max(min(f.maxWidth, width-subscreenSideMargin), 20)).
 		WithHeight(target)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
@@ -252,11 +253,51 @@ func TestFullWindowScreensSitOnASolidPanel(t *testing.T) {
 			m.imageCellsKnown = false
 			_, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 			c.open(t, m, session)
-			for i, line := range strings.Split(m.View().Content, "\n") {
+			lines := strings.Split(m.View().Content, "\n")
+			top := 0
+			if isServerScreen(m.visibleScreen()) {
+				top = tabBarRows
+			}
+			for _, row := range []int{top, len(lines) - 1} {
+				if lines[row] != style.Backdrop(ansi.Strip(lines[row]), 100) {
+					t.Fatalf("panel reaches row %d, leaving no margin: %q", row, lines[row])
+				}
+			}
+			for i, line := range lines {
 				if loc := resetThenText.FindStringIndex(line); loc != nil {
 					t.Fatalf("row %d has text off the panel background at %d: %q", i, loc[0], line)
 				}
 			}
 		})
+	}
+}
+
+func TestPanelsSitOverTheDimmedScreenBeneath(t *testing.T) {
+	m, session := newServerUITestModel(t)
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	session.messageBoardScreen = NewMessageBoardScreen("hello", m)
+	m.PushScreen(ScreenMessageBoard)
+
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) != 30 {
+		t.Fatalf("view is %d rows, want 30", len(lines))
+	}
+	if ansi.Strip(lines[0]) != ansi.Strip(m.RenderTabBar()) || lines[0] == style.Backdrop(ansi.Strip(lines[0]), 100) {
+		t.Fatalf("tab bar was not drawn live over the panel: %q", lines[0])
+	}
+	plain := ansi.Strip(m.View().Content)
+	if strings.Contains(plain, style.CurrentTheme.BackgroundChar) {
+		t.Fatal("panel drawn on the background pattern, not the screen beneath")
+	}
+	// The server screen's help line shows, dimmed, below the panel.
+	bottom := lines[len(lines)-1]
+	if !strings.Contains(bottom, "message board") || bottom != style.Backdrop(ansi.Strip(bottom), 100) {
+		t.Fatalf("screen beneath not shown dimmed: %q", bottom)
+	}
+	panel := session.messageBoardScreen.View().Content
+	x := (100 - lipgloss.Width(panel)) / 2
+	y := tabBarRows + (m.sessionScreenHeight()-lipgloss.Height(panel))/2
+	if row := []rune(ansi.Strip(lines[y])); len(row) <= x || row[x] != '╭' {
+		t.Fatalf("panel corner not at (%d,%d): %q", x, y, string(row))
 	}
 }

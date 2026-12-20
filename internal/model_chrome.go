@@ -354,6 +354,76 @@ func isOverlayScreen(screen Screen) bool {
 	return false
 }
 
+// isPanelScreen reports whether a screen is a panel: drawn, like a dialog,
+// over a dimmed copy of the screen beneath it, but filling most of the
+// window. Home and the server screen fill the window themselves.
+func isPanelScreen(screen Screen) bool {
+	switch screen {
+	case ScreenHome, ScreenServerUI:
+		return false
+	}
+	return !isOverlayScreen(screen)
+}
+
+// underPanel returns the screen a panel is drawn over: the server screen
+// for a server's panels, otherwise the nearest screen in history that is
+// neither a panel nor a dialog.
+func (m *Model) underPanel(panel Screen) (Screen, ScreenModel) {
+	session := m.activeSession()
+	serverScreen := func() (Screen, ScreenModel) {
+		if session.serverScreen == nil {
+			return ScreenServerUI, nil
+		}
+		return ScreenServerUI, session.serverScreen
+	}
+	if session != nil && isServerScreen(panel) {
+		return serverScreen()
+	}
+	for i := len(m.screenHistory) - 1; i >= 0; i-- {
+		screen := m.screenHistory[i]
+		if isPanelScreen(screen) || isOverlayScreen(screen) {
+			continue
+		}
+		if session != nil && isServerScreen(screen) {
+			return serverScreen()
+		}
+		return screen, globalScreenModel(m, screen)
+	}
+	return ScreenHome, globalScreenModel(m, ScreenHome)
+}
+
+// drawScreen renders a full-window screen. A panel is centered over a dimmed
+// copy of the screen beneath it; a server's panels sit below the tab bar,
+// which stays live.
+func (m *Model) drawScreen(screen Screen, model ScreenModel) tea.View {
+	if model == nil || !isPanelScreen(screen) {
+		return m.renderScreen(screen, model)
+	}
+	view := model.View()
+	underID, underModel := m.underPanel(screen)
+	// The screen beneath shows as dimmed text only: its pictures would show
+	// through around the panel at full strength.
+	under := m.renderScreen(underID, underModel).Content
+	layers := []*lipgloss.Layer{lipgloss.NewLayer(style.Backdrop(padLines(under, m.height), m.width))}
+
+	top, height := 0, m.height
+	if isServerScreen(screen) && len(m.sessions) > 0 {
+		top, height = m.TabBarHeight(), m.sessionScreenHeight()
+		layers = append(layers, lipgloss.NewLayer(m.RenderTabBar()).Z(1))
+	}
+	w, h := lipgloss.Width(view.Content), lipgloss.Height(view.Content)
+	x, y := max((m.width-w)/2, 0), top+max((height-h)/2, 0)
+	layers = append(layers, lipgloss.NewLayer(view.Content).X(x).Y(y).Z(5))
+
+	view.Content = padLines(lipgloss.NewCompositor(layers...).Render(), m.height)
+	view.Images = nil
+	if view.Cursor != nil {
+		view.Cursor.X += x
+		view.Cursor.Y += y
+	}
+	return view
+}
+
 // baseScreen returns the nearest full-window screen beneath any dialogs.
 func (m *Model) baseScreen() (Screen, ScreenModel) {
 	for i := len(m.screenHistory) - 1; i >= 0; i-- {
@@ -521,7 +591,7 @@ func (m *Model) overlayView(dialog string) (string, []tea.Image) {
 	baseID, baseModel := m.baseScreen()
 	// The screen beneath keeps its pictures but not its cursor: typing goes
 	// to the dialog.
-	baseView := m.renderScreen(baseID, baseModel)
+	baseView := m.drawScreen(baseID, baseModel)
 	base, images := baseView.Content, baseView.Images
 	base = style.Backdrop(padLines(base, m.height), m.width)
 
