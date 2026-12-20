@@ -15,7 +15,8 @@ func readConfig(cfgPath string) (*Settings, error) {
 		_ = fh.Close()
 	}()
 
-	var prefs Settings
+	// A setting that's on by default stays on when the file leaves it out.
+	prefs := Settings{EnableSounds: true}
 	decoder := yaml.NewDecoder(fh)
 	if err := decoder.Decode(&prefs); err != nil {
 		return nil, err

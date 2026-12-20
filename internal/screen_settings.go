@@ -36,15 +36,17 @@ func newSettingsKeyMap() settingsKeyMap {
 }
 
 type Settings struct {
-	Username     string     `yaml:"Username"`
-	IconID       int        `yaml:"IconID"`
-	Bookmarks    []Bookmark `yaml:"Bookmarks"`
-	Tracker      string     `yaml:"Tracker"`
-	EnableBell   bool       `yaml:"EnableBell"`
-	EnableSounds bool       `yaml:"EnableSounds"`
-	DownloadDir  string     `yaml:"DownloadDir"`
-	DisableMouse bool       `yaml:"DisableMouse"`
-	Theme        string     `yaml:"Theme"`
+	Username   string     `yaml:"Username"`
+	IconID     int        `yaml:"IconID"`
+	Bookmarks  []Bookmark `yaml:"Bookmarks"`
+	Tracker    string     `yaml:"Tracker"`
+	EnableBell bool       `yaml:"EnableBell"`
+	// EnableSounds plays the classic sound effects. It is on by default,
+	// also for a config file that leaves it out; see readConfig.
+	EnableSounds bool   `yaml:"EnableSounds"`
+	DownloadDir  string `yaml:"DownloadDir"`
+	DisableMouse bool   `yaml:"DisableMouse"`
+	Theme        string `yaml:"Theme"`
 	// DisableUpdateCheck turns off the startup check for a newer release.
 	// It is a "disable" setting so that configs written before it existed
 	// get the check.
@@ -55,9 +57,10 @@ type Settings struct {
 }
 
 var DefaultSettings = Settings{
-	Username: "unnamed",
-	IconID:   414,
-	Tracker:  "hltracker.com:5498",
+	Username:     "unnamed",
+	IconID:       414,
+	Tracker:      "hltracker.com:5498",
+	EnableSounds: true,
 	Bookmarks: []Bookmark{
 		{
 			Name:     "The Mobius Strip",

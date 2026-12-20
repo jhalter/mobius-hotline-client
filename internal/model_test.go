@@ -447,6 +447,21 @@ func TestReadConfigParsesSettingsAndRejectsInvalidYAML(t *testing.T) {
 	if settings.Username != "Alice" || settings.IconID != 42 || !settings.EnableBell {
 		t.Fatalf("settings = %#v", settings)
 	}
+	if !settings.EnableSounds {
+		t.Fatal("readConfig() turned sounds off for a config that leaves them out")
+	}
+
+	soundsOff := filepath.Join(dir, "sounds-off.yaml")
+	if err := os.WriteFile(soundsOff, []byte("Username: Alice\nEnableSounds: false\n"), 0o600); err != nil {
+		t.Fatalf("write sounds-off config: %v", err)
+	}
+	settings, err = readConfig(soundsOff)
+	if err != nil {
+		t.Fatalf("readConfig() error = %v", err)
+	}
+	if settings.EnableSounds {
+		t.Fatal("readConfig() turned on sounds the config turns off")
+	}
 
 	invalid := filepath.Join(dir, "invalid.yaml")
 	if err := os.WriteFile(invalid, []byte("Username: [unterminated"), 0o600); err != nil {

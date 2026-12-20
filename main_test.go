@@ -79,6 +79,9 @@ func TestCreateDefaultConfigWritesReadableDefaults(t *testing.T) {
 	if got.Username != internal.DefaultSettings.Username || got.IconID != internal.DefaultSettings.IconID || got.Tracker != internal.DefaultSettings.Tracker {
 		t.Fatalf("written defaults = %#v, want %#v", got, internal.DefaultSettings)
 	}
+	if !got.EnableSounds {
+		t.Fatal("default config turns sounds off")
+	}
 	if !slices.Equal(got.Bookmarks, internal.DefaultSettings.Bookmarks) {
 		t.Fatalf("written bookmarks = %#v, want %#v", got.Bookmarks, internal.DefaultSettings.Bookmarks)
 	}
