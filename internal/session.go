@@ -36,6 +36,26 @@ type ServerSession struct {
 	userAccess      hotline.AccessBitmap
 	privateMessages []PrivateMessage
 
+	// The name and icon the session logged in with. Updating our user info
+	// sends both, and the server takes the name as given.
+	loginName string
+	loginIcon []byte
+
+	// Private chats we are in, in the order we entered them; see
+	// private_chat.go.
+	privateChats []*privateChat
+	// Our own user ID, once a server reply has told us.
+	selfID      [2]byte
+	selfIDKnown bool
+	// Invitations waiting for the user to join or decline, oldest first.
+	chatInvites []chatInvite
+	// Join requests waiting for the server, by transaction ID, and the chat
+	// each asked to join: the reply does not name it.
+	pendingChatJoins map[[4]byte]hotline.ChatID
+	// New-chat invitations waiting for the server, by transaction ID, and
+	// the name of the user invited.
+	pendingChatInvites map[[4]byte]string
+
 	// Agreement state is session-owned even though only one global modal can be
 	// presented at a time.
 	pendingAgreement      string
@@ -61,6 +81,8 @@ type ServerSession struct {
 	messageBoardScreen     *MessageBoardScreen
 	composeMessageScreen   *ComposeMessageScreen
 	quickviewScreen        *QuickviewScreen
+	chatInviteScreen       *ChatInviteScreen
+	chatSubjectScreen      *ChatSubjectScreen
 
 	// File transfer state (per-session)
 	pendingDownloads map[[4]byte]string // transaction ID -> task ID

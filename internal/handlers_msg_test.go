@@ -28,7 +28,7 @@ func TestIncomingMessagesBuildSessionScreens(t *testing.T) {
 		t.Fatal("user list did not reach session and server screen")
 	}
 	_, _ = m.Update(chatMsg{text: "Alice: hello"})
-	if len(session.serverScreen.chatMessages) != 1 || !strings.Contains(session.serverScreen.chatContent, "hello") {
+	if len(session.serverScreen.publicRoom().messages) != 1 || !strings.Contains(session.serverScreen.chatContent, "hello") {
 		t.Fatalf("chat content = %q", session.serverScreen.chatContent)
 	}
 

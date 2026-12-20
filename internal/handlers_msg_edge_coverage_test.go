@@ -246,8 +246,8 @@ func TestChatAndNewNewsReducersWithoutAudio(t *testing.T) {
 	m.activeSessionIndex = 0
 	_, _ = m.handleChatMsgfunc(chatMsg{text: "Alice: hello"})
 	_, _ = m.handleChatMsgfunc(chatMsg{text: " <<< system notice >>>"})
-	if len(session.serverScreen.chatMessages) != 2 {
-		t.Fatalf("chat message count = %d, want 2", len(session.serverScreen.chatMessages))
+	if len(session.serverScreen.publicRoom().messages) != 2 {
+		t.Fatalf("chat message count = %d, want 2", len(session.serverScreen.publicRoom().messages))
 	}
 	if !strings.Contains(session.serverScreen.chatContent, "Alice:") || !strings.Contains(session.serverScreen.chatContent, "system notice") {
 		t.Fatalf("chat content = %q", session.serverScreen.chatContent)

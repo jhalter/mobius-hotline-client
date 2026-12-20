@@ -65,6 +65,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerScreenActionHandler(ScreenLoading, LoadingCancelledMsg{}, m.handleLoadingCancelledMsgHandler)
 	m.registerGlobalScreenActionHandlers()
 	m.registerSessionCoreActionHandlers()
+	m.registerPrivateChatActionHandlers()
 	m.registerSessionNewsActionHandlers()
 
 	m.registerHandler(updateAvailableMsg{}, m.handleUpdateAvailable)

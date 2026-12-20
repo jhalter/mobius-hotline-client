@@ -25,7 +25,7 @@ func TestMaterialChatSendFailureRestoresOriginatingScreenInput(t *testing.T) {
 	origin.serverScreen.chatInput.SetValue("keep this draft")
 
 	beforeHistory := append([]Screen(nil), m.screenHistory...)
-	beforeMessages := append([]string(nil), origin.serverScreen.chatMessages...)
+	beforeMessages := append([]string(nil), origin.serverScreen.publicRoom().messages...)
 	_, actionCmd := m.Update(keyPress("enter"))
 	if actionCmd == nil || origin.serverScreen.chatInput.Value() != "" {
 		t.Fatalf("enter returned cmd=%v with input %q", actionCmd != nil, origin.serverScreen.chatInput.Value())
@@ -46,8 +46,8 @@ func TestMaterialChatSendFailureRestoresOriginatingScreenInput(t *testing.T) {
 	if !reflect.DeepEqual(m.screenHistory, beforeHistory) {
 		t.Fatalf("failed chat send changed history from %v to %v", beforeHistory, m.screenHistory)
 	}
-	if !reflect.DeepEqual(origin.serverScreen.chatMessages, beforeMessages) {
-		t.Fatalf("failed chat send changed local chat from %v to %v", beforeMessages, origin.serverScreen.chatMessages)
+	if !reflect.DeepEqual(origin.serverScreen.publicRoom().messages, beforeMessages) {
+		t.Fatalf("failed chat send changed local chat from %v to %v", beforeMessages, origin.serverScreen.publicRoom().messages)
 	}
 	if origin.serverScreen.chatInput.Value() != "keep this draft" || !strings.Contains(origin.serverScreen.chatError, "write failed") ||
 		!strings.Contains(ansi.Strip(origin.serverScreen.View().Content), "write failed") {
@@ -75,8 +75,8 @@ func TestMaterialChatSendSuccessPreservesTransactionAndState(t *testing.T) {
 	if len(transactions) != 1 || transactions[0].Type != hotline.TranChatSend || string(transactions[0].GetField(hotline.FieldData).Data) != "hello" {
 		t.Fatalf("chat transactions = %#v", transactions)
 	}
-	if len(session.serverScreen.chatMessages) != 0 || m.CurrentScreen() != ScreenServerUI {
-		t.Fatalf("successful chat send changed local state: messages=%v screen=%v", session.serverScreen.chatMessages, m.CurrentScreen())
+	if len(session.serverScreen.publicRoom().messages) != 0 || m.CurrentScreen() != ScreenServerUI {
+		t.Fatalf("successful chat send changed local state: messages=%v screen=%v", session.serverScreen.publicRoom().messages, m.CurrentScreen())
 	}
 }
 

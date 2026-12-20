@@ -49,6 +49,9 @@ type Settings struct {
 	// It is a "disable" setting so that configs written before it existed
 	// get the check.
 	DisableUpdateCheck bool `yaml:"DisableUpdateCheck"`
+	// RefusePrivateChat asks servers not to pass on private chat
+	// invitations, and declines any that arrive anyway.
+	RefusePrivateChat bool `yaml:"RefusePrivateChat"`
 }
 
 var DefaultSettings = Settings{
@@ -93,6 +96,7 @@ type SettingsSavedMsg struct {
 	// Theme is the chosen theme's name; empty keeps the current theme.
 	Theme              string
 	DisableUpdateCheck bool
+	RefusePrivateChat  bool
 }
 
 type SettingsCancelledMsg struct{}
@@ -116,12 +120,13 @@ type SettingsScreen struct {
 	theme        string
 
 	enableUpdateCheck bool
+	refusePrivateChat bool
 }
 
 // buildSettingsForm creates a Huh form for editing settings
 // defaultDownloadDir is shown as the download directory's placeholder, since
 // leaving the field blank selects it.
-func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, enableUpdateCheck *bool) *huh.Form {
+func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, enableUpdateCheck, refusePrivateChat *bool) *huh.Form {
 	downloadPlaceholder := "Download Directory"
 	if defaultDownloadDir != "" {
 		downloadPlaceholder = defaultDownloadDir
@@ -184,6 +189,14 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDo
 				Value(enableMouse),
 
 			newFormConfirm().
+				Key("refusePrivateChat").
+				Title("Private Chat Invitations").
+				Description("Refuse them, and servers tell whoever invites you.").
+				Affirmative("Refuse").
+				Negative("Allow").
+				Value(refusePrivateChat),
+
+			newFormConfirm().
 				Key("enableUpdateCheck").
 				Title("Check for Updates").
 				Description("Look for a newer release when the client starts.").
@@ -216,9 +229,10 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 		theme:        style.CurrentTheme.Name,
 
 		enableUpdateCheck: !prefs.DisableUpdateCheck,
+		refusePrivateChat: prefs.RefusePrivateChat,
 	}
 
-	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse, &screen.enableUpdateCheck)
+	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse, &screen.enableUpdateCheck, &screen.refusePrivateChat)
 
 	cmd := screen.form.Init()
 	screen.fit = newFormFit(screen.form, 50, 6)
@@ -282,6 +296,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 	enableSounds := s.enableSounds
 	disableMouse := !s.enableMouse
 	disableUpdateCheck := !s.enableUpdateCheck
+	refusePrivateChat := s.refusePrivateChat
 	theme := s.theme
 
 	iconID := 0
@@ -301,6 +316,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 			Theme:        theme,
 
 			DisableUpdateCheck: disableUpdateCheck,
+			RefusePrivateChat:  refusePrivateChat,
 		}
 	}
 }

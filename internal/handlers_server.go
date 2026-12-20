@@ -23,6 +23,10 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 	t := hotline.NewTransaction(hotline.TranChatSend, [2]byte{},
 		hotline.NewField(hotline.FieldData, []byte(msg.Text)),
 	)
+	chatID := msg.ChatID
+	if chatID != (hotline.ChatID{}) {
+		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldChatID, chatID[:]))
+	}
 	sessionID := session.ID
 	text := msg.Text
 	return m.queueSend(session, outboundTransaction{
@@ -35,8 +39,9 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 			return SessionMsg{
 				SessionID: sessionID,
 				Msg: chatSendResultMsg{
-					text: text,
-					err:  fmt.Errorf("failed to send chat message: %w", err),
+					text:   text,
+					chatID: chatID,
+					err:    fmt.Errorf("failed to send chat message: %w", err),
 				},
 			}
 		},

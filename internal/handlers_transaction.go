@@ -118,31 +118,27 @@ func (m *Model) TranGetMsgs(ctx context.Context, c *hotline.Client, t *hotline.T
 }
 
 func (m *Model) HandleNotifyChangeUser(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	sessionID := getSessionIDFromContext(ctx)
-	userIDField := t.GetField(hotline.FieldUserID)
-	var userID [2]byte
-	if userIDField != nil {
-		copy(userID[:], userIDField.Data)
-	}
-	nameField := t.GetField(hotline.FieldUserName)
-	iconField := t.GetField(hotline.FieldUserIconID)
-	flagsField := t.GetField(hotline.FieldUserFlags)
-	newUser := hotline.User{
-		ID: userID,
-	}
-	if nameField != nil {
-		newUser.Name = hotlineText(nameField.Data)
-	}
-	if iconField != nil {
-		newUser.Icon = append([]byte(nil), iconField.Data...)
-	}
-	if flagsField != nil {
-		newUser.Flags = append([]byte(nil), flagsField.Data...)
-	}
-
-	m.send(SessionMsg{SessionID: sessionID, Msg: userChangedMsg{user: newUser}})
-
+	m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: userChangedMsg{user: parseNotifiedUser(t)}})
 	return res, err
+}
+
+// parseNotifiedUser reads the user a change notification describes, from its
+// user ID, name, icon and flags fields.
+func parseNotifiedUser(t *hotline.Transaction) hotline.User {
+	var user hotline.User
+	if userIDField := t.GetField(hotline.FieldUserID); userIDField != nil {
+		copy(user.ID[:], userIDField.Data)
+	}
+	if nameField := t.GetField(hotline.FieldUserName); nameField != nil {
+		user.Name = hotlineText(nameField.Data)
+	}
+	if iconField := t.GetField(hotline.FieldUserIconID); iconField != nil {
+		user.Icon = append([]byte(nil), iconField.Data...)
+	}
+	if flagsField := t.GetField(hotline.FieldUserFlags); flagsField != nil {
+		user.Flags = append([]byte(nil), flagsField.Data...)
+	}
+	return user
 }
 
 func (m *Model) HandleNotifyDeleteUser(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
@@ -177,24 +173,9 @@ func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Clie
 		return nil, nil
 	}
 
-	var users []hotline.User
-	for _, field := range t.Fields {
-		if field.Type == hotline.FieldUsernameWithInfo {
-			if len(field.Data) < 8 {
-				return res, fmt.Errorf("unable to read user data: header is %d bytes, want at least 8", len(field.Data))
-			}
-			nameSize := int(binary.BigEndian.Uint16(field.Data[6:8]))
-			if nameSize > len(field.Data)-8 {
-				return res, fmt.Errorf("unable to read user data: name length %d exceeds remaining payload %d", nameSize, len(field.Data)-8)
-			}
-
-			var user hotline.User
-			if _, err := user.Write(field.Data); err != nil {
-				return res, fmt.Errorf("unable to read user data: %w", err)
-			}
-			user.Name = hotlineText([]byte(user.Name))
-			users = append(users, user)
-		}
+	users, err := parseUsersWithInfo(t.Fields)
+	if err != nil {
+		return res, err
 	}
 
 	// Send message to Bubble Tea program to update UI
@@ -203,16 +184,49 @@ func (m *Model) HandleClientGetUserNameList(ctx context.Context, c *hotline.Clie
 		Msg:       userListMsg{users: users},
 	})
 
-	return res, err
+	return res, nil
+}
+
+// parseUsersWithInfo reads the user records in a transaction's "user name
+// with info" fields. A truncated record fails the whole list.
+func parseUsersWithInfo(fields []hotline.Field) ([]hotline.User, error) {
+	var users []hotline.User
+	for _, field := range fields {
+		if field.Type != hotline.FieldUsernameWithInfo {
+			continue
+		}
+		if len(field.Data) < 8 {
+			return nil, fmt.Errorf("unable to read user data: header is %d bytes, want at least 8", len(field.Data))
+		}
+		nameSize := int(binary.BigEndian.Uint16(field.Data[6:8]))
+		if nameSize > len(field.Data)-8 {
+			return nil, fmt.Errorf("unable to read user data: name length %d exceeds remaining payload %d", nameSize, len(field.Data)-8)
+		}
+
+		var user hotline.User
+		if _, err := user.Write(field.Data); err != nil {
+			return nil, fmt.Errorf("unable to read user data: %w", err)
+		}
+		user.Icon = append([]byte(nil), user.Icon...)
+		user.Flags = append([]byte(nil), user.Flags...)
+		user.Name = hotlineText([]byte(user.Name))
+		users = append(users, user)
+	}
+	return users, nil
 }
 
 func (m *Model) HandleClientChatMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
+	chatID, ok := transactionChatID(t)
+	if !ok {
+		m.logger.Debug("Dropped chat message with a malformed chat ID")
+		return res, nil
+	}
 	chatText := hotlineText(t.GetField(hotline.FieldData).Data)
 	chatText = strings.ReplaceAll(chatText, "\r", "")
 	// Send message to Bubble Tea program to update the originating session.
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       chatMsg{text: chatText},
+		Msg:       chatMsg{text: chatText, chatID: chatID},
 	})
 
 	return res, err

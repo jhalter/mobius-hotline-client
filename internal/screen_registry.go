@@ -164,6 +164,18 @@ var sessionScreenRegistry = [...]sessionScreenDescriptor{
 		}
 		return s.quickviewScreen
 	}},
+	{ScreenChatInvite, func(s *ServerSession) ScreenModel {
+		if s.chatInviteScreen == nil {
+			return nil
+		}
+		return s.chatInviteScreen
+	}},
+	{ScreenChatSubject, func(s *ServerSession) ScreenModel {
+		if s.chatSubjectScreen == nil {
+			return nil
+		}
+		return s.chatSubjectScreen
+	}},
 }
 
 func globalScreenModel(m *Model, screen Screen) ScreenModel {

@@ -24,9 +24,9 @@ func TestScopedChatCallbackSurvivesTabSwitch(t *testing.T) {
 	scoped := onlyMessage(t, collector.all()).(SessionMsg)
 	_ = m.switchToSession(1)
 	_, _ = m.Update(scoped)
-	if len(origin.serverScreen.chatMessages) != 1 || !strings.Contains(origin.serverScreen.chatMessages[0], "background") ||
-		len(other.serverScreen.chatMessages) != 0 || !origin.hasUnreadActivity {
-		t.Fatalf("background chat routing: origin=%v other=%v unread=%v", origin.serverScreen.chatMessages, other.serverScreen.chatMessages, origin.hasUnreadActivity)
+	if len(origin.serverScreen.publicRoom().messages) != 1 || !strings.Contains(origin.serverScreen.publicRoom().messages[0], "background") ||
+		len(other.serverScreen.publicRoom().messages) != 0 || !origin.hasUnreadActivity {
+		t.Fatalf("background chat routing: origin=%v other=%v unread=%v", origin.serverScreen.publicRoom().messages, other.serverScreen.publicRoom().messages, origin.hasUnreadActivity)
 	}
 	if len(sound.eventSnapshot()) != 0 || bell.calls() != 0 {
 		t.Fatalf("background chat emitted sound=%v bell=%d", sound.eventSnapshot(), bell.calls())

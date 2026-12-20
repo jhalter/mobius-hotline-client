@@ -51,6 +51,8 @@ const (
 	ScreenLoading
 	ScreenQuickMenu
 	ScreenQuickview
+	ScreenChatInvite
+	ScreenChatSubject
 	screenCount
 )
 

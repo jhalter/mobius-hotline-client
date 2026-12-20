@@ -85,8 +85,8 @@ func TestServerScreenEscLeavesScrollbackBeforeDisconnecting(t *testing.T) {
 	if cmd != nil {
 		t.Fatalf("esc in scrollback returned %T, want no command", cmd())
 	}
-	if screen.scrolledBack() || screen.chatUnread != 0 {
-		t.Fatalf("esc left scrolledBack=%v unread=%d", screen.scrolledBack(), screen.chatUnread)
+	if screen.scrolledBack() || screen.room().unread != 0 {
+		t.Fatalf("esc left scrolledBack=%v unread=%d", screen.scrolledBack(), screen.room().unread)
 	}
 	if view := ansi.Strip(screen.View().Content); strings.Contains(view, "(esc)") && strings.Contains(view, "new message") {
 		t.Fatal("indicator still shown after esc")
@@ -107,8 +107,8 @@ func TestServerScreenScrollingToBottomClearsUnread(t *testing.T) {
 	screen.AddChatMessage("new")
 
 	_, _ = screen.handleKeys(specialKey(tea.KeyEnd))
-	if screen.scrolledBack() || screen.chatUnread != 0 || screen.keys.JumpToLatest.Enabled() {
-		t.Fatalf("end left scrolledBack=%v unread=%d", screen.scrolledBack(), screen.chatUnread)
+	if screen.scrolledBack() || screen.room().unread != 0 || screen.keys.JumpToLatest.Enabled() {
+		t.Fatalf("end left scrolledBack=%v unread=%d", screen.scrolledBack(), screen.room().unread)
 	}
 }
 

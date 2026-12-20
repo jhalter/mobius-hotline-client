@@ -39,7 +39,12 @@ func (m *Model) registerSessionHandlers(session *ServerSession) {
 	c.HandleFunc(hotline.TranNewNewsCat, m.makeSessionHandler(sid, m.HandleNewNewsCat))
 	c.HandleFunc(hotline.TranNewNewsFldr, m.makeSessionHandler(sid, m.HandleNewNewsFldr))
 	c.HandleFunc(hotline.TranNotifyChangeUser, m.makeSessionHandler(sid, m.HandleNotifyChangeUser))
-	c.HandleFunc(hotline.TranNotifyChatDeleteUser, m.makeSessionHandler(sid, m.HandleNotifyDeleteUser))
+	c.HandleFunc(hotline.TranInviteNewChat, m.makeSessionHandler(sid, m.HandleInviteNewChat))
+	c.HandleFunc(hotline.TranInviteToChat, m.makeSessionHandler(sid, m.HandleInviteToChat))
+	c.HandleFunc(hotline.TranJoinChat, m.makeSessionHandler(sid, m.HandleJoinChat))
+	c.HandleFunc(hotline.TranNotifyChatChangeUser, m.makeSessionHandler(sid, m.HandleNotifyChatChangeUser))
+	c.HandleFunc(hotline.TranNotifyChatDeleteUser, m.makeSessionHandler(sid, m.HandleNotifyChatDeleteUser))
+	c.HandleFunc(hotline.TranNotifyChatSubject, m.makeSessionHandler(sid, m.HandleNotifyChatSubject))
 	c.HandleFunc(hotline.TranNotifyDeleteUser, m.makeSessionHandler(sid, m.HandleNotifyDeleteUser))
 	c.HandleFunc(hotline.TranPostNewsArt, m.makeSessionHandler(sid, m.HandlePostNewsArt))
 	c.HandleFunc(hotline.TranServerMsg, m.makeSessionHandler(sid, m.HandleTranServerMsg))
@@ -104,6 +109,8 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 		Address:          addr,
 		hlClient:         hotline.NewClient(request.username, newTransactionLogger(m.logger)),
 		useTLS:           request.useTLS,
+		loginName:        request.username,
+		loginIcon:        append([]byte(nil), request.icon...),
 		screenHistory:    []Screen{ScreenServerUI},
 		pendingDownloads: make(map[[4]byte]string),
 		pendingUploads:   make(map[[4]byte]string),

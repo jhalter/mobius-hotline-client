@@ -18,6 +18,9 @@ func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
+	if msg.chatID != (hotline.ChatID{}) {
+		return m.reducePrivateChatMessage(session, msg)
+	}
 	kind := m.addChatMessage(session, msg.text)
 	if m.inBackground() {
 		m.unreadWhileBlurred++
@@ -25,7 +28,8 @@ func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
 
 	mention := kind == chatMention
 	// A mention is in view when its chat is on screen in a focused window.
-	inView := session == m.activeSession() && m.visibleScreen() == ScreenServerUI && !m.inBackground()
+	inView := session == m.activeSession() && m.visibleScreen() == ScreenServerUI && !m.inBackground() &&
+		session.serverScreen != nil && session.serverScreen.ActiveChatID() == hotline.ChatID{}
 	var cmd tea.Cmd
 	if mention && !inView {
 		speaker, _ := splitChatSpeaker(msg.text)
@@ -84,17 +88,22 @@ func mentions(message, user string) bool {
 	return err == nil && matched
 }
 
-// addChatMessage adds a line from the server's chat and returns how it was
-// classified.
-func (m *Model) addChatMessage(session *ServerSession, text string) chatKind {
-	kind := chatSpeech
+// classifyChat says how a line of chat from the server is drawn.
+func (m *Model) classifyChat(text string) chatKind {
 	switch speaker, message := splitChatSpeaker(text); {
 	case isBroadcast(text):
-		kind = chatBroadcast
+		return chatBroadcast
 	case speaker != "" && !strings.EqualFold(speaker, strings.TrimSpace(m.prefs.Username)) &&
 		mentions(message, m.prefs.Username):
-		kind = chatMention
+		return chatMention
 	}
+	return chatSpeech
+}
+
+// addChatMessage adds a line from the server's public chat and returns how
+// it was classified.
+func (m *Model) addChatMessage(session *ServerSession, text string) chatKind {
+	kind := m.classifyChat(text)
 	if session.serverScreen != nil {
 		session.serverScreen.AddChatEntry(text, kind)
 	}
@@ -107,7 +116,7 @@ func (m *Model) addSystemMessage(session *ServerSession, icon, text string) {
 	if session.serverScreen == nil {
 		return
 	}
-	session.serverScreen.AddChatEntry(icon+" "+text, chatSystem)
+	session.serverScreen.AddRoomEntry(hotline.ChatID{}, icon+" "+text, chatSystem)
 }
 
 // handleSessionMsg applies transaction results to their originating session on
@@ -200,6 +209,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		if session.serverScreen != nil {
 			session.serverScreen.SetUserList(newUserList)
 		}
+		if updated {
+			m.reconcileChatsUserChanged(session, newUser)
+		}
 
 	case userDeletedMsg:
 		newUserList := make([]hotline.User, 0, len(session.userList))
@@ -223,6 +235,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		if session.serverScreen != nil {
 			session.serverScreen.SetUserList(newUserList)
 		}
+		m.reconcileChatsUserLeft(session, sessionUpdate.userID)
 
 	case userAccessMsg:
 		session.userAccess = sessionUpdate.access
@@ -245,8 +258,29 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 
 	case chatSendResultMsg:
 		if sessionUpdate.err != nil && session.serverScreen != nil {
-			session.serverScreen.restoreFailedChat(sessionUpdate.text, sessionUpdate.err.Error())
+			session.serverScreen.restoreFailedChat(sessionUpdate.chatID, sessionUpdate.text, sessionUpdate.err.Error())
 		}
+
+	case chatCreatedMsg:
+		return m, m.reduceChatCreated(session, sessionUpdate)
+
+	case chatJoinedMsg:
+		return m, m.reduceChatJoined(session, sessionUpdate)
+
+	case chatRequestFailedMsg:
+		m.reduceChatRequestFailed(session, sessionUpdate)
+
+	case chatInviteMsg:
+		return m, m.reduceChatInvite(session, sessionUpdate)
+
+	case chatMemberChangedMsg:
+		m.reduceChatMemberChanged(session, sessionUpdate)
+
+	case chatMemberLeftMsg:
+		m.reduceChatMemberLeft(session, sessionUpdate)
+
+	case chatSubjectMsg:
+		m.reduceChatSubject(session, sessionUpdate)
 
 	case bannerReplyMsg:
 		return m, m.reduceBannerReply(session, sessionUpdate)
@@ -556,6 +590,11 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Add initial join message to chat viewport
 	m.addSystemMessage(session, "→", fmt.Sprintf("you joined as %s · %s", m.prefs.Username, m.now.Format("Mon Jan 2 2006")))
 
+	// A server that shows no agreement never gets TranAgreed, which carries
+	// our options, so a refusal of private chats is sent on its own.
+	if m.prefs.RefusePrivateChat {
+		return m, m.sendUserOptions(session)
+	}
 	return m, nil
 }
 

@@ -36,7 +36,7 @@ func TestServerScreenFillsTheWindowWithAlignedColumns(t *testing.T) {
 		}
 		for _, failed := range []bool{false, true} {
 			if failed {
-				session.serverScreen.restoreFailedChat("hi", "send failed")
+				session.serverScreen.restoreFailedChat(hotline.ChatID{}, "hi", "send failed")
 			}
 			lines := rows(m)
 			if len(lines) != 30 {

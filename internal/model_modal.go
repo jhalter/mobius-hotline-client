@@ -163,7 +163,11 @@ func (m *Model) showNextDeferredModal() tea.Cmd {
 	if m.CurrentScreen() == ScreenModal {
 		return cmd
 	}
-	return m.showPendingPrivateMessageForActiveSession()
+	cmd = m.showPendingPrivateMessageForActiveSession()
+	if m.CurrentScreen() == ScreenModal {
+		return cmd
+	}
+	return m.showChatInviteModal(m.activeSession())
 }
 
 // handleModalCancelledMsgHandler wraps handleModalCancelledMsg for the msgHandler signature
@@ -199,6 +203,11 @@ func (m *Model) handleModalCancelledMsgForSession(msg ModalCancelledMsg) tea.Cmd
 	}
 	if msg.SessionID != m.modalScreen.sessionID {
 		return nil
+	}
+
+	// Dismissing an invitation declines it.
+	if m.modalScreen.modalType == ModalTypeChatInvite {
+		return m.answerChatInvite(msg.SessionID, false)
 	}
 
 	// If this is a PM modal, pop from its originating session's PM stack.
@@ -283,7 +292,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 					hotline.NewField(hotline.FieldUserName, []byte(m.prefs.Username)),
 					hotline.NewField(hotline.FieldUserIconID, append([]byte(nil), m.prefs.IconBytes()...)),
 					hotline.NewField(hotline.FieldUserFlags, []byte{0x00, 0x00}),
-					hotline.NewField(hotline.FieldOptions, []byte{0x00, 0x00}),
+					hotline.NewField(hotline.FieldOptions, userOptions(m.prefs)),
 				),
 				action: "accept server agreement",
 				result: func(err error) tea.Msg {
@@ -383,6 +392,18 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 		// agreement or global notice.
 		m.PopScreen()
 		return m.showNextDeferredModal()
+
+	case ModalTypeChatInvite:
+		return m.answerChatInvite(msg.SessionID, msg.ButtonClicked == "Join")
+
+	case ModalTypeLeaveChat:
+		chatID := m.modalScreen.chatID
+		m.PopScreen()
+		var cmd tea.Cmd
+		if msg.ButtonClicked == "Leave" {
+			cmd = m.leavePrivateChat(m.getSessionByID(msg.SessionID), chatID)
+		}
+		return tea.Batch(cmd, m.showNextDeferredModal())
 
 	default:
 		// Generic modal (errors, file info, etc.) - return to previous screen

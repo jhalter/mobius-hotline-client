@@ -106,6 +106,8 @@ transfers, and a separate `screenHistory` stack.
 | Account editor | [`internal/screen_account_edit.go`](../internal/screen_account_edit.go) |
 | Private-message composer | [`internal/screen_compose_message.go`](../internal/screen_compose_message.go) |
 | Quickview (file preview) | [`internal/screen_quickview.go`](../internal/screen_quickview.go) |
+| Private chat invite picker | [`internal/screen_chat_invite.go`](../internal/screen_chat_invite.go) |
+| Private chat subject form | [`internal/screen_chat_subject.go`](../internal/screen_chat_subject.go) |
 
 The descriptor tables in
 [`internal/screen_registry.go`](../internal/screen_registry.go) are the source
@@ -308,6 +310,31 @@ state. Editing and viewing use dedicated session screens:
 These screens carry their path and parent article context in typed messages.
 Their instances live on `ServerSession`, so switching sessions preserves each
 server's news workflow independently.
+
+## Private chat rooms
+
+The server screen shows one conversation at a time from a list of rooms
+([`internal/screen_server_rooms.go`](../internal/screen_server_rooms.go)):
+the public chat first, then each private chat the session is in. Each
+`chatRoom` keeps its own log, unread count, unsent input and scroll position,
+and the user pane lists the room's members instead of everyone online. A
+one-row strip across the top of the screen names the rooms, and appears only
+while there is a private chat, so a server without one looks as it always has.
+
+The session owns the chats themselves (`privateChats` in
+[`internal/private_chat.go`](../internal/private_chat.go)); reducers in
+[`internal/handlers_private_chat.go`](../internal/handlers_private_chat.go)
+keep the screen's rooms in step, and the transaction callbacks are in
+[`internal/handlers_transaction_chat.go`](../internal/handlers_transaction_chat.go).
+A line of chat goes to the room its chat ID names; one with no ID, or the
+all-zero ID some clients use, is public chat. The reply to joining a chat
+does not name it, so joins wait in `pendingChatJoins` by transaction ID.
+Invitations queue on the session and take the shared modal slot after
+private messages, so one arriving on a background tab waits for that tab.
+
+Servers do not all tell a chat when a member leaves the server or changes
+their name; mobius does neither. The public user list's notices are applied
+to every private chat too, so members do not linger.
 
 ## Adding a screen
 

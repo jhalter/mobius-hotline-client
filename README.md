@@ -43,6 +43,7 @@ Once connected, type to chat and press `enter` to send. Press `ctrl+l` at any ti
 - Browse trackers and connect with guest or account logins, including TLS
 - Multiple simultaneous server connections in tabs
 - Public chat, private messages, and the user list
+- Private chats: start one with anyone online, invite others in, set its subject, and switch between it and public chat
 - Threaded news and the classic message board, with reading and posting
 - File browsing, file and folder downloads and uploads, file info, and file management, with a transfer queue
 - Quickview: preview text files and pictures (PNG, JPEG, animated GIF, and classic Mac PICT) without downloading them
@@ -70,6 +71,10 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `enter` | Send chat message, or message the selected user |
 | `tab` | Switch focus between chat and the user list |
 | `i` | Get info for the selected user while the user list has focus (requires Get User Info permission) |
+| `c` | Start a private chat with the selected user while the user list has focus (requires Initiate Private Chat permission) |
+| `a` / `s` | In a private chat, with the member list focused: invite someone / set the chat's subject |
+| `ctrl+o` | Switch between public chat and your private chats |
+| `ctrl+x` | Leave the private chat on screen |
 | `ctrl+f` | Files |
 | `ctrl+n` | News |
 | `ctrl+b` | Message board |
@@ -99,6 +104,7 @@ EnableBell: false        # ring the terminal bell on new chat messages
 EnableSounds: false      # play classic Hotline sound effects
 DownloadDir: ""          # defaults to ~/Downloads/Hotline
 DisableUpdateCheck: false # skip the startup check for a newer release
+RefusePrivateChat: false # decline private chat invitations; servers tell whoever invites you
 Bookmarks:
   - Name: The Mobius Strip
     Addr: mobius.trtphotl.com:5500

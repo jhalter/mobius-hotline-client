@@ -23,9 +23,11 @@ import (
 // ServerDisconnectRequestedMsg signals user wants to disconnect
 type ServerDisconnectRequestedMsg struct{}
 
-// ServerSendChatMsg signals user wants to send a chat message
+// ServerSendChatMsg signals user wants to send a chat message, to the
+// public chat when ChatID is zero and to that private chat otherwise.
 type ServerSendChatMsg struct {
-	Text string
+	Text   string
+	ChatID hotline.ChatID
 }
 
 // ServerOpenNewsMsg signals user wants to open news
@@ -98,6 +100,11 @@ type serverScreenKeyMap struct {
 	TopBottom    key.Binding
 	Message      key.Binding
 	GetInfo      key.Binding
+	StartChat    key.Binding
+	InviteToChat key.Binding
+	ChatSubject  key.Binding
+	NextRoom     key.Binding
+	LeaveRoom    key.Binding
 	Help         key.Binding
 	CloseHelp    key.Binding
 	SwitchTab    key.Binding
@@ -113,6 +120,16 @@ func (k serverScreenKeyMap) ShortHelp() []key.Binding {
 		bindings = append(bindings, k.FocusChat)
 		if k.GetInfo.Enabled() {
 			bindings = append(bindings, k.GetInfo)
+		}
+		for _, b := range []key.Binding{k.StartChat, k.InviteToChat, k.ChatSubject} {
+			if b.Enabled() {
+				bindings = append(bindings, b)
+			}
+		}
+	}
+	for _, b := range []key.Binding{k.NextRoom, k.LeaveRoom} {
+		if b.Enabled() {
+			bindings = append(bindings, b)
 		}
 	}
 	bindings = append(bindings, k.MessageBoard)
@@ -138,6 +155,7 @@ func (k serverScreenKeyMap) FullHelp() [][]key.Binding {
 	}
 	return [][]key.Binding{
 		{k.Send, focus, k.Message, k.GetInfo, k.Scroll, k.Page, k.TopBottom},
+		{k.StartChat, k.InviteToChat, k.ChatSubject, k.NextRoom, k.LeaveRoom},
 		{k.MessageBoard, k.News, k.Files, k.Tasks, k.Accounts, k.Logs},
 		{k.SwitchTab, k.QuickMenu, k.Disconnect, k.JumpToLatest, k.CloseHelp, k.Quit},
 	}
@@ -170,16 +188,15 @@ type ServerScreen struct {
 	model *Model
 
 	// Screen-specific state
-	chatMessages    []string    // Text of each chat entry, styled when the chat is rebuilt
-	chatKinds       []chatKind  // How each entry in chatMessages is drawn
-	chatTimes       []time.Time // Arrival time of each entry in chatMessages
+	rooms           []*chatRoom // The public chat, then each private chat; see screen_server_rooms.go
+	activeRoom      int         // Index of the room in the chat pane
+	canOpenChat     bool        // The account may start private chats
 	chatContent     string      // Rendered chat content
 	chatGutter      []string    // Timestamp gutter for each rendered chat line
 	chatError       string      // Last local outbound chat failure
 	chatPad         int         // Blank lines above the chat that hold it to the bottom of the pane
-	chatUnread      int         // Messages received while scrolled back
 	focusOnUserList bool        // true = user list focused, false = chat input focused
-	selectedUserIdx int         // index of selected user in userList
+	selectedUserIdx int         // index of selected user in the user pane's list
 	serverName      string      // Connected server name
 	userList        []hotline.User
 	banner          serverBanner // Server banner shown at the top of the chat, if any
@@ -269,6 +286,31 @@ func NewServerScreen(m *Model) *ServerScreen {
 			key.WithHelp("i", "get info"),
 			key.WithDisabled(),
 		),
+		StartChat: key.NewBinding(
+			key.WithKeys("c"),
+			key.WithHelp("c", "private chat"),
+			key.WithDisabled(),
+		),
+		InviteToChat: key.NewBinding(
+			key.WithKeys("a"),
+			key.WithHelp("a", "invite"),
+			key.WithDisabled(),
+		),
+		ChatSubject: key.NewBinding(
+			key.WithKeys("s"),
+			key.WithHelp("s", "subject"),
+			key.WithDisabled(),
+		),
+		NextRoom: key.NewBinding(
+			key.WithKeys("ctrl+o"),
+			key.WithHelp("ctrl+o", "next chat"),
+			key.WithDisabled(),
+		),
+		LeaveRoom: key.NewBinding(
+			key.WithKeys("ctrl+x"),
+			key.WithHelp("ctrl+x", "leave chat"),
+			key.WithDisabled(),
+		),
 		Help: key.NewBinding(
 			key.WithKeys("?"),
 			key.WithHelp("?", "more"),
@@ -301,8 +343,10 @@ func NewServerScreen(m *Model) *ServerScreen {
 		width:        m.width,
 		height:       m.sessionScreenHeight(),
 		model:        m,
+		rooms:        []*chatRoom{{label: publicRoomLabel, atBottom: true}},
 	}
 	s.chatViewport.LeftGutterFunc = s.chatGutterLine
+	s.syncRoomKeys()
 	s.refreshUserList()
 	return s
 }
@@ -381,14 +425,22 @@ func (s *ServerScreen) handleMouseClick(msg tea.MouseClickMsg) (ScreenModel, tea
 	if msg.Button != tea.MouseLeft {
 		return s, nil
 	}
+	if msg.Y < s.roomStripRows() {
+		if i, ok := s.roomAt(msg.X); ok {
+			s.switchRoom(i)
+		}
+		return s, nil
+	}
+	msg.Y -= s.roomStripRows() // the panes sit below the room strip
 	if msg.X >= s.chatPaneWidth() {
+		users := s.visibleUsers()
 		row := msg.Y - userListTop + s.userViewport.YOffset()
-		if msg.Y < userListTop || row < 0 || row >= len(s.userList) || msg.Y >= userListTop+s.userViewport.Height() {
+		if msg.Y < userListTop || row < 0 || row >= len(users) || msg.Y >= userListTop+s.userViewport.Height() {
 			return s, nil
 		}
 		// A second click on the selected user opens a private message.
 		if s.focusOnUserList && row == s.selectedUserIdx {
-			targetID := s.userList[row].ID
+			targetID := users[row].ID
 			return s, func() tea.Msg { return ServerComposeMessageMsg{TargetUserID: targetID} }
 		}
 		s.selectedUserIdx = row
@@ -443,9 +495,10 @@ func userMarker(u hotline.User) (string, lipgloss.Style) {
 
 // refreshUserList renders the user list into its viewport.
 func (s *ServerScreen) refreshUserList() {
-	rows := make([]string, 0, len(s.userList))
+	users := s.visibleUsers()
+	rows := make([]string, 0, len(users))
 	width := s.userPaneWidth()
-	for i, u := range s.userList {
+	for i, u := range users {
 		label := ansi.Truncate(u.Name, width-3, "…")
 		if s.focusOnUserList && i == s.selectedUserIdx {
 			marker, _ := userMarker(u)
@@ -457,7 +510,7 @@ func (s *ServerScreen) refreshUserList() {
 		rows = append(rows, " "+marker+" "+nameStyle.Render(label))
 	}
 	s.userViewport.SetContent(strings.Join(rows, "\n"))
-	if s.focusOnUserList && s.selectedUserIdx < len(s.userList) {
+	if s.focusOnUserList && s.selectedUserIdx < len(users) {
 		s.userViewport.EnsureVisible(s.selectedUserIdx, 0, 0)
 	}
 }
@@ -511,16 +564,21 @@ func (s *ServerScreen) View() tea.View {
 	cursor := s.chatInput.Cursor()
 	if cursor != nil {
 		cursor.X += 2
-		cursor.Y += lipgloss.Height(chatView) + 1
+		cursor.Y += lipgloss.Height(chatView) + 1 + s.roomStripRows()
 	}
 	left := lipgloss.JoinVertical(lipgloss.Left, chatView, inputView)
 
 	// User list area - header, then the list, sized to share the column
 	// with the transfer widget, which shows only while there are transfers.
 	paneWidth := s.userPaneWidth()
-	header := lipgloss.NewStyle().Width(paneWidth).Render(
-		" " + style.GradientTitle("Users") + " " +
-			lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render(fmt.Sprintf("%d online", len(s.userList))),
+	users := s.visibleUsers()
+	title, count := "Users", fmt.Sprintf("%d online", len(users))
+	if s.room().isPrivate() {
+		title, count = "Members", fmt.Sprintf("%d in chat", len(users))
+	}
+	header := lipgloss.NewStyle().Width(paneWidth).MaxHeight(1).Render(
+		" " + style.GradientTitle(title) + " " +
+			lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render(count),
 	)
 	// The transfer widget's height follows the task list, so size a copy of
 	// the user viewport here rather than changing the screen's state. The
@@ -530,20 +588,24 @@ func (s *ServerScreen) View() tea.View {
 	if widget != "" {
 		widgetHeight = lipgloss.Height(widget)
 	}
-	users := s.userViewport
-	users.SetHeight(max(lipgloss.Height(left)-widgetHeight-3, 1))
-	if s.focusOnUserList && s.selectedUserIdx < len(s.userList) {
-		users.EnsureVisible(s.selectedUserIdx, 0, 0)
+	userPane := s.userViewport
+	userPane.SetHeight(max(lipgloss.Height(left)-widgetHeight-3, 1))
+	if s.focusOnUserList && s.selectedUserIdx < len(users) {
+		userPane.EnsureVisible(s.selectedUserIdx, 0, 0)
 	}
 	userView := renderPane(paneStyle(), s.focusOnUserList,
-		lipgloss.JoinVertical(lipgloss.Left, header, users.View()),
+		lipgloss.JoinVertical(lipgloss.Left, header, userPane.View()),
 	)
 	right := userView
 	if widget != "" {
 		right = lipgloss.JoinVertical(lipgloss.Left, userView, widget)
 	}
 
-	parts := []string{lipgloss.JoinHorizontal(lipgloss.Top, left, right)}
+	var parts []string
+	if strip, _ := s.roomStrip(s.width); strip != "" {
+		parts = append(parts, strip)
+	}
+	parts = append(parts, lipgloss.JoinHorizontal(lipgloss.Top, left, right))
 	if s.chatError != "" {
 		// A failed send is reported under both columns, by the input.
 		parts = append(parts, lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render(" ✗ "+s.chatError))
@@ -565,7 +627,7 @@ func (s *ServerScreen) bannerImage() (img tea.Image, ok bool) {
 	return tea.Image{
 		Image:  s.banner.frames[s.bannerFrame],
 		X:      1, // inside the border, covering the left padding
-		Y:      1,
+		Y:      1 + s.roomStripRows(),
 		Width:  s.chatViewport.Width() + 1,
 		Height: s.bannerRows,
 		Fit:    s.bannerFit,
@@ -642,10 +704,10 @@ func (s *ServerScreen) layout() {
 	s.bannerRows, s.bannerFit = 0, tea.FitContain
 	if len(s.banner.frames) > 0 && s.model.terminalDrawsImages() {
 		// The banner takes at most a third of the chat pane.
-		maxRows := (s.height - chatChromeLines) / 3
+		maxRows := (s.height - chatChromeLines - s.roomStripRows()) / 3
 		s.bannerRows, s.bannerFit = bannerBox(s.banner.frames[0], s.model.imageCells, chatWidth+1, maxRows)
 	}
-	chatHeight := s.height - chatChromeLines - s.bannerRows
+	chatHeight := s.height - chatChromeLines - s.bannerRows - s.roomStripRows()
 	if s.chatError != "" {
 		chatHeight-- // the error line under the input
 	}
@@ -687,7 +749,7 @@ func (s *ServerScreen) scrolledBack() bool {
 func (s *ServerScreen) syncScrollback() {
 	scrolledBack := s.scrolledBack()
 	if !scrolledBack {
-		s.chatUnread = 0
+		s.room().unread = 0
 	}
 	s.keys.JumpToLatest.SetEnabled(scrolledBack)
 	s.keys.Disconnect.SetEnabled(!scrolledBack)
@@ -696,11 +758,11 @@ func (s *ServerScreen) syncScrollback() {
 // scrollbackIndicator returns the label shown over the chat while scrolled back.
 func (s *ServerScreen) scrollbackIndicator() string {
 	label := "Jump to latest"
-	switch {
-	case s.chatUnread == 1:
+	switch unread := s.room().unread; {
+	case unread == 1:
 		label = "1 new message"
-	case s.chatUnread > 1:
-		label = fmt.Sprintf("%d new messages", s.chatUnread)
+	case unread > 1:
+		label = fmt.Sprintf("%d new messages", unread)
 	}
 	return fmt.Sprintf("↓ %s (%s)", label, s.keys.JumpToLatest.Help().Key)
 }
@@ -727,6 +789,10 @@ func (s *ServerScreen) overlayScrollbackIndicator(chatView string) string {
 
 // handleKeys handles keyboard input
 func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
+	if cmd, ok := s.handleRoomKeys(msg); ok {
+		return s, cmd
+	}
+	users := s.visibleUsers()
 	switch msg.String() {
 	case "esc":
 		// Esc leaves scrollback first; only an esc at the latest message disconnects.
@@ -743,8 +809,8 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		return s, nil
 
 	case "i":
-		if s.focusOnUserList && s.keys.GetInfo.Enabled() && s.selectedUserIdx >= 0 && s.selectedUserIdx < len(s.userList) {
-			targetID := s.userList[s.selectedUserIdx].ID
+		if s.focusOnUserList && s.keys.GetInfo.Enabled() && s.selectedUserIdx >= 0 && s.selectedUserIdx < len(users) {
+			targetID := users[s.selectedUserIdx].ID
 			return s, func() tea.Msg { return ServerGetUserInfoMsg{TargetUserID: targetID} }
 		}
 
@@ -791,7 +857,7 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		return s, nil
 
 	case "down":
-		if s.focusOnUserList && s.selectedUserIdx < len(s.userList)-1 {
+		if s.focusOnUserList && s.selectedUserIdx < len(users)-1 {
 			s.selectedUserIdx++
 			s.refreshUserList()
 		} else if !s.focusOnUserList {
@@ -836,8 +902,8 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	case "enter":
 		if s.focusOnUserList {
 			// Open compose message modal for selected user
-			if s.selectedUserIdx >= 0 && s.selectedUserIdx < len(s.userList) {
-				targetID := s.userList[s.selectedUserIdx].ID
+			if s.selectedUserIdx >= 0 && s.selectedUserIdx < len(users) {
+				targetID := users[s.selectedUserIdx].ID
 				return s, func() tea.Msg {
 					return ServerComposeMessageMsg{TargetUserID: targetID}
 				}
@@ -851,8 +917,9 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 					s.layout() // the error line is gone, so the chat grows
 				}
 				s.chatInput.SetValue("")
+				chatID := s.room().id
 				return s, func() tea.Msg {
-					return ServerSendChatMsg{Text: text}
+					return ServerSendChatMsg{Text: text, ChatID: chatID}
 				}
 			}
 		}
@@ -877,13 +944,7 @@ func (s *ServerScreen) SetServerName(name string) {
 // SetUserList updates the user list
 func (s *ServerScreen) SetUserList(users []hotline.User) {
 	s.userList = users
-	// Ensure selected index is still valid
-	if s.selectedUserIdx >= len(s.userList) {
-		s.selectedUserIdx = len(s.userList) - 1
-	}
-	if s.selectedUserIdx < 0 {
-		s.selectedUserIdx = 0
-	}
+	s.clampSelection()
 	s.refreshUserList()
 }
 
@@ -892,14 +953,22 @@ func (s *ServerScreen) AddChatMessage(text string) {
 	s.AddChatEntry(text, chatPlain)
 }
 
-// AddChatEntry adds a chat entry of the given kind and updates the viewport.
+// AddChatEntry adds an entry of the given kind to the public chat, wherever
+// the screen is. AddRoomEntry adds one to a given room.
 func (s *ServerScreen) AddChatEntry(text string, kind chatKind) {
+	s.AddRoomEntry(hotline.ChatID{}, text, kind)
+}
+
+// appendToActiveRoom adds an entry to the room on screen and updates the
+// viewport.
+func (s *ServerScreen) appendToActiveRoom(text string, kind chatKind) {
 	// Track if viewport was at bottom before adding
 	wasAtBottom := s.chatViewport.AtBottom()
 
-	s.chatMessages = append(s.chatMessages, text)
-	s.chatKinds = append(s.chatKinds, kind)
-	s.chatTimes = append(s.chatTimes, s.model.now)
+	room := s.room()
+	room.messages = append(room.messages, text)
+	room.kinds = append(room.kinds, kind)
+	room.times = append(room.times, s.model.now)
 	s.rebuildChatContent()
 
 	// Follow the conversation if the user was already at the bottom;
@@ -907,7 +976,7 @@ func (s *ServerScreen) AddChatEntry(text string, kind chatKind) {
 	if wasAtBottom {
 		s.chatViewport.GotoBottom()
 	} else {
-		s.chatUnread++
+		room.unread++
 	}
 	s.syncScrollback()
 }
@@ -917,7 +986,23 @@ func (s *ServerScreen) FocusChatInput() {
 	s.setFocusOnUserList(false)
 }
 
-func (s *ServerScreen) restoreFailedChat(text, errorText string) {
+// restoreFailedChat puts a message that could not be sent back in its
+// room's input, with the error under the input.
+func (s *ServerScreen) restoreFailedChat(chatID hotline.ChatID, text, errorText string) {
+	if i := s.roomIndex(chatID); i >= 0 && i != s.activeRoom {
+		// The room is off screen: its saved draft gets the text, and the
+		// room comes back into view to show what failed.
+		room := s.rooms[i]
+		if room.draft == "" {
+			room.draft = text
+		} else if room.draft != text {
+			room.draft = text + " " + room.draft
+		}
+		s.switchRoom(i)
+		s.chatError = errorText
+		s.FocusChatInput()
+		return
+	}
 	if current := s.chatInput.Value(); current == "" {
 		s.chatInput.SetValue(text)
 	} else if current != text {
@@ -1020,14 +1105,15 @@ func (s *ServerScreen) rebuildChatContent() {
 	blankStamp := strings.Repeat(" ", chatGutterWidth-1)
 	s.chatGutter = s.chatGutter[:0]
 	var day time.Time
-	for i, msg := range s.chatMessages {
+	room := s.room()
+	for i, msg := range room.messages {
 		var at time.Time
-		if i < len(s.chatTimes) {
-			at = s.chatTimes[i]
+		if i < len(room.times) {
+			at = room.times[i]
 		}
 		kind := chatPlain
-		if i < len(s.chatKinds) {
-			kind = s.chatKinds[i]
+		if i < len(room.kinds) {
+			kind = room.kinds[i]
 		}
 
 		// A rule marks where a new day's chat begins.
@@ -1084,6 +1170,8 @@ func (s *ServerScreen) SetUserAccess(access hotline.AccessBitmap) {
 	s.keys.News.SetEnabled(access.IsSet(hotline.AccessNewsReadArt))
 	s.keys.Accounts.SetEnabled(access.IsSet(hotline.AccessOpenUser))
 	s.keys.GetInfo.SetEnabled(access.IsSet(hotline.AccessGetClientInfo))
+	s.canOpenChat = access.IsSet(hotline.AccessOpenChat)
+	s.syncRoomKeys()
 	if s.help.ShowAll {
 		s.layout()
 	}

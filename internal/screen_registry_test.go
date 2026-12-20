@@ -38,6 +38,8 @@ func TestScreenRegistriesPartitionEveryScreenExactlyOnce(t *testing.T) {
 		ScreenAccountEdit:      true,
 		ScreenComposeMessage:   true,
 		ScreenQuickview:        true,
+		ScreenChatInvite:       true,
+		ScreenChatSubject:      true,
 	}
 
 	if len(seen) != int(screenCount) {

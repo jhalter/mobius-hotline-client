@@ -27,8 +27,11 @@ type disconnectSessionMsg struct {
 	sessionID string
 }
 
+// chatMsg carries a line of chat. chatID is zero for the public chat and
+// names the private chat the line belongs to otherwise.
 type chatMsg struct {
-	text string
+	text   string
+	chatID hotline.ChatID
 }
 
 // privateMessageSentMsg reports whether a private message to the user named
@@ -41,8 +44,9 @@ type privateMessageSentMsg struct {
 // chatSendResultMsg restores a failed outbound chat message to the session
 // screen that produced it. It is always carried inside SessionMsg.
 type chatSendResultMsg struct {
-	text string
-	err  error
+	text   string
+	chatID hotline.ChatID // the chat the message was for; zero for public chat
+	err    error
 }
 
 type newNewsMsg struct{}
@@ -271,4 +275,52 @@ type selectedAccountData struct {
 type accessBitInfo struct {
 	bit  int
 	name string
+}
+
+// chatCreatedMsg reports the server's reply to our invitation to a new
+// private chat: the chat's ID and our own user record as the server knows it.
+type chatCreatedMsg struct {
+	txID   [4]byte
+	chatID hotline.ChatID
+	self   hotline.User
+}
+
+// chatInviteMsg is an invitation from another user to join a private chat.
+type chatInviteMsg struct {
+	chatID   hotline.ChatID
+	fromName string
+	fromID   [2]byte
+}
+
+// chatJoinedMsg is the server's reply to joining a private chat. The reply
+// does not name the chat; txID identifies the join request it answers.
+type chatJoinedMsg struct {
+	txID    [4]byte
+	subject string
+	members []hotline.User
+}
+
+// chatRequestFailedMsg reports that the server refused a request to start
+// or join a private chat, so its pending entry can be dropped.
+type chatRequestFailedMsg struct {
+	txID [4]byte
+}
+
+// chatMemberChangedMsg reports a user who joined a private chat, or whose
+// details changed while in it.
+type chatMemberChangedMsg struct {
+	chatID hotline.ChatID
+	user   hotline.User
+}
+
+// chatMemberLeftMsg reports a user who left a private chat.
+type chatMemberLeftMsg struct {
+	chatID hotline.ChatID
+	userID [2]byte
+}
+
+// chatSubjectMsg reports a private chat's new subject.
+type chatSubjectMsg struct {
+	chatID  hotline.ChatID
+	subject string
 }

@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
+	"github.com/jhalter/mobius/hotline"
 	"github.com/muesli/reflow/wordwrap"
 )
 
@@ -22,6 +23,8 @@ const (
 	ModalTypeDisconnect
 	ModalTypeError
 	ModalTypeUserInfo
+	ModalTypeChatInvite // an invitation to a private chat: Decline or Join
+	ModalTypeLeaveChat  // confirms leaving a private chat
 )
 
 // Messages sent from ModalScreen to parent
@@ -54,6 +57,7 @@ type ModalScreen struct {
 	content        string
 	buttons        []string
 	sessionID      string
+	chatID         hotline.ChatID // the private chat a chat modal is about
 	agreementToken uint64
 	modalToken     uint64
 	errorText      string
@@ -348,6 +352,11 @@ func (s *ModalScreen) bindAgreement(sessionID string, token uint64) {
 
 func (s *ModalScreen) bindSession(sessionID string) {
 	s.sessionID = sessionID
+}
+
+// bindChat records the private chat a chat modal is about.
+func (s *ModalScreen) bindChat(id hotline.ChatID) {
+	s.chatID = id
 }
 
 func (s *ModalScreen) setAgreementError(text string) tea.Cmd {

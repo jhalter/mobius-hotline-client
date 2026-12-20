@@ -58,6 +58,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.preferencesSavePending() {
 		return m, nil
 	}
+	wasRefusingChat := m.prefs.RefusePrivateChat
 
 	return m, m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to save preferences",
@@ -70,6 +71,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			settings.EnableSounds = settingsMsg.EnableSounds
 			settings.DisableMouse = settingsMsg.DisableMouse
 			settings.DisableUpdateCheck = settingsMsg.DisableUpdateCheck
+			settings.RefusePrivateChat = settingsMsg.RefusePrivateChat
 			if settingsMsg.Theme != "" {
 				settings.Theme = settingsMsg.Theme
 			}
@@ -89,10 +91,21 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 				themeCmd = m.applyTheme(m.prefs.Theme)
 			}
 
+			// Servers we are on learn of a change to our private chat
+			// preference now; new ones at login.
+			var optionCmds []tea.Cmd
+			if m.prefs.RefusePrivateChat != wasRefusingChat {
+				for _, session := range m.sessions {
+					if session.serverScreen != nil {
+						optionCmds = append(optionCmds, m.sendUserOptions(session))
+					}
+				}
+			}
+
 			if m.CurrentScreen() == ScreenSettings {
 				m.PopScreen()
 			}
-			return tea.Batch(themeCmd, m.pushToast(toastSuccess, "Settings saved"))
+			return tea.Batch(themeCmd, tea.Batch(optionCmds...), m.pushToast(toastSuccess, "Settings saved"))
 		},
 	})
 }

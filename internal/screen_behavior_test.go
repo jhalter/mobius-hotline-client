@@ -339,7 +339,7 @@ func TestServerScreenKeysChatUsersAndView(t *testing.T) {
 		{ID: [2]byte{0, 1}, Name: "Alice", Flags: []byte{0, 0}},
 		{ID: [2]byte{0, 2}, Name: "Bob", Flags: []byte{0, 3}},
 	})
-	if len(screen.keys.ShortHelp()) == 0 || len(screen.keys.FullHelp()) != 3 {
+	if len(screen.keys.ShortHelp()) == 0 || len(screen.keys.FullHelp()) != 4 {
 		t.Fatal("server help is empty")
 	}
 
