@@ -279,21 +279,21 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 				return nil
 			}
 			session.agreementSubmitting = true
-			// User agreed - send TranAgreed asynchronously
 			sessionID := session.ID
+			// A 1.2.3 server has nothing more to hear: it took our name and
+			// icon from the login and does not know TranAgreed.
+			if session.legacyLogin {
+				return func() tea.Msg {
+					return SessionMsg{SessionID: sessionID, Msg: agreedMsg{}}
+				}
+			}
+			// User agreed - send TranAgreed asynchronously
 			agreementToken := session.pendingAgreementToken
 			if m.modalScreen != nil && m.modalScreen.modalType == ModalTypeAgreement && m.modalScreen.sessionID == sessionID {
 				m.modalScreen.errorText = ""
 			}
 			return m.queueSend(session, outboundTransaction{
-				tran: hotline.NewTransaction(
-					hotline.TranAgreed,
-					[2]byte{},
-					hotline.NewField(hotline.FieldUserName, []byte(m.prefs.Username)),
-					hotline.NewField(hotline.FieldUserIconID, append([]byte(nil), m.prefs.IconBytes()...)),
-					hotline.NewField(hotline.FieldUserFlags, []byte{0x00, 0x00}),
-					hotline.NewField(hotline.FieldOptions, userOptions(m.prefs)),
-				),
+				tran:   m.agreedTransaction(),
 				action: "accept server agreement",
 				result: func(err error) tea.Msg {
 					return SessionMsg{
@@ -410,4 +410,17 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 		m.PopScreen()
 		return m.showNextDeferredModal()
 	}
+}
+
+// agreedTransaction accepts a 1.5+ server's agreement. It also gives the
+// server our name, icon and options.
+func (m *Model) agreedTransaction() hotline.Transaction {
+	return hotline.NewTransaction(
+		hotline.TranAgreed,
+		[2]byte{},
+		hotline.NewField(hotline.FieldUserName, []byte(m.prefs.Username)),
+		hotline.NewField(hotline.FieldUserIconID, append([]byte(nil), m.prefs.IconBytes()...)),
+		hotline.NewField(hotline.FieldUserFlags, []byte{0x00, 0x00}),
+		hotline.NewField(hotline.FieldOptions, userOptions(m.prefs)),
+	)
 }

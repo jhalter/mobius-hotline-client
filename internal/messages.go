@@ -88,6 +88,9 @@ type PrivateMessage struct {
 
 type agreementMsg struct {
 	text string
+	// none is set when a 1.5+ server says this account has no agreement to
+	// show: the client accepts without asking.
+	none bool
 }
 
 // agreementSendResultMsg reports the local TranAgreed send result to the
@@ -103,6 +106,9 @@ type trackerListMsg struct {
 
 type serverConnectedMsg struct {
 	sessionID string
+	// legacyLogin reports a server that uses the 1.2.3 login flow; see
+	// usesLegacyLogin.
+	legacyLogin bool
 }
 
 // serverConnectionAttemptMsg is sent after joinServer() completes (success or failure)

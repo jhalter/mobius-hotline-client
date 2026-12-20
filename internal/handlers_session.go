@@ -330,6 +330,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		return m, m.reduceTransferRejected(session, sessionUpdate)
 
 	case agreementMsg:
+		if sessionUpdate.none {
+			return m, m.sendRequest(session, "accept server agreement", m.agreedTransaction())
+		}
 		m.enqueueAgreement(session, sessionUpdate.text)
 		return m, m.showNextPendingAgreement()
 
@@ -455,6 +458,9 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 
 func (m *Model) handleAgreementMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	agreementMessage := msg.(agreementMsg)
+	if agreementMessage.none {
+		return m, nil
+	}
 	session := m.activeSession()
 	if session != nil {
 		m.enqueueAgreement(session, agreementMessage.text)
@@ -565,6 +571,7 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, nil
 	}
+	session.legacyLogin = serverConnected.legacyLogin
 	isActive := session == m.activeSession()
 	// The server accepted the login; the connection attempt is complete.
 	m.endConnectAttemptForSession(session.ID)

@@ -255,6 +255,16 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 		return nil, nil
 	}
 
+	// A 1.5+ server sends this flag in place of an agreement for accounts
+	// that need none; the client still has to send TranAgreed.
+	if noAgreement := t.GetField(hotline.FieldNoServerAgreement).Data; len(noAgreement) > 0 && noAgreement[0] == 1 {
+		m.send(SessionMsg{
+			SessionID: getSessionIDFromContext(ctx),
+			Msg:       agreementMsg{none: true},
+		})
+		return res, err
+	}
+
 	agreement := hotlineText(t.GetField(hotline.FieldData).Data)
 	agreement = strings.ReplaceAll(agreement, "\r", "\n")
 
@@ -274,7 +284,10 @@ func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t 
 	}
 
 	// Send a scoped message; the update loop owns session initialization.
-	m.send(serverConnectedMsg{sessionID: getSessionIDFromContext(ctx)})
+	m.send(serverConnectedMsg{
+		sessionID:   getSessionIDFromContext(ctx),
+		legacyLogin: usesLegacyLogin(t),
+	})
 
 	if err := c.Send(hotline.NewTransaction(hotline.TranGetUserNameList, [2]byte{})); err != nil {
 		m.logger.Error("err", "err", err)
@@ -286,6 +299,22 @@ func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t 
 	}
 
 	return res, err
+}
+
+// usesLegacyLogin reports whether a login reply comes from a server that
+// uses the 1.2.3 login flow. Servers for 1.5 and later clients put their
+// version in the reply and wait for TranAgreed before they let the user in;
+// older servers reply without one and reject TranAgreed as unknown.
+func usesLegacyLogin(t *hotline.Transaction) bool {
+	version := t.GetField(hotline.FieldVersion).Data
+	switch len(version) {
+	case 0:
+		return true
+	case 2:
+		return binary.BigEndian.Uint16(version) < 150
+	default:
+		return false
+	}
 }
 
 // checkTransferTransactionError is checkTransactionError for transfer replies:

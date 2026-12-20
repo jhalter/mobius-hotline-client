@@ -40,6 +40,10 @@ type ServerSession struct {
 	// sends both, and the server takes the name as given.
 	loginName string
 	loginIcon []byte
+	// legacyLogin is set for servers that use the 1.2.3 login flow. They
+	// take our name and icon from the login and do not know TranAgreed, so
+	// accepting their agreement sends nothing.
+	legacyLogin bool
 
 	// Private chats we are in, in the order we entered them; see
 	// private_chat.go.

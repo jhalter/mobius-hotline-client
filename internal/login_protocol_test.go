@@ -1,0 +1,131 @@
+package internal
+
+import (
+	"context"
+	"reflect"
+	"testing"
+
+	"github.com/jhalter/mobius/hotline"
+)
+
+func TestUsesLegacyLogin(t *testing.T) {
+	tests := []struct {
+		name    string
+		version []byte
+		want    bool
+	}{
+		{name: "no version field", want: true},
+		{name: "version 123", version: []byte{0x00, 0x7b}, want: true},
+		{name: "version 151", version: []byte{0x00, 0x97}, want: false},
+		{name: "mobius version 190", version: []byte{0x00, 0xbe}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reply := &hotline.Transaction{}
+			if tt.version != nil {
+				reply.Fields = []hotline.Field{hotline.NewField(hotline.FieldVersion, tt.version)}
+			}
+			if got := usesLegacyLogin(reply); got != tt.want {
+				t.Fatalf("usesLegacyLogin() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoginReplyReportsServerLoginFlow(t *testing.T) {
+	for _, legacy := range []bool{true, false} {
+		m, collector := newProtocolTestModel(t)
+		session := newTestSession("login-flow")
+		attachRecordingClient(m, session)
+		ctx := context.WithValue(context.Background(), sessionIDKey, session.ID)
+		reply := &hotline.Transaction{}
+		if !legacy {
+			reply.Fields = []hotline.Field{hotline.NewField(hotline.FieldVersion, []byte{0x00, 0xbe})}
+		}
+
+		if _, err := m.HandleClientTranLogin(ctx, session.hlClient, reply); err != nil {
+			t.Fatalf("HandleClientTranLogin() error = %v", err)
+		}
+		got := onlyMessage(t, collector.all()).(serverConnectedMsg)
+		if got.legacyLogin != legacy {
+			t.Fatalf("legacyLogin = %v, want %v", got.legacyLogin, legacy)
+		}
+	}
+}
+
+// A 1.2.3 server rejects TranAgreed as an unknown transaction, so agreeing
+// to its agreement must finish locally.
+func TestLegacyServerAgreementCompletesWithoutTranAgreed(t *testing.T) {
+	m := newTestModel(t)
+	session := newTestSession("legacy-agreement")
+	conn := attachRecordingClient(m, session)
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+	m.NavigateTo(ScreenServerUI)
+
+	_, _ = m.Update(serverConnectedMsg{sessionID: session.ID, legacyLogin: true})
+	_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: agreementMsg{text: "Terms"}})
+	_, cmd := m.Update(agreementAction(t, m, "Agree"))
+	if cmd == nil {
+		t.Fatal("Agree returned no command")
+	}
+	_, _ = m.Update(cmd())
+
+	if len(conn.transactions(t)) != 0 {
+		t.Fatalf("sent %v, want nothing", transactionTypes(conn.transactions(t)))
+	}
+	if session.hasPendingAgreement || m.isShowingAgreementModal() || m.CurrentScreen() != ScreenServerUI {
+		t.Fatalf("agreement not completed: pending=%v screen=%v", session.hasPendingAgreement, m.CurrentScreen())
+	}
+}
+
+func TestModernServerAgreementSendsTranAgreed(t *testing.T) {
+	m := newTestModel(t)
+	session := newTestSession("modern-agreement")
+	conn := attachRecordingClient(m, session)
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+	m.NavigateTo(ScreenServerUI)
+
+	_, _ = m.Update(serverConnectedMsg{sessionID: session.ID})
+	_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: agreementMsg{text: "Terms"}})
+	_, cmd := m.Update(agreementAction(t, m, "Agree"))
+	runOutbox(t, m, session, cmd)
+
+	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{hotline.TranAgreed}) {
+		t.Fatalf("sent %v, want TranAgreed", got)
+	}
+}
+
+// A 1.5+ server tells accounts without an agreement so with a flag; the
+// client accepts without showing anything.
+func TestNoServerAgreementSendsTranAgreedWithoutModal(t *testing.T) {
+	m, collector := newProtocolTestModel(t)
+	ctx := context.WithValue(context.Background(), sessionIDKey, "no-agreement")
+	tx := &hotline.Transaction{Fields: []hotline.Field{
+		hotline.NewField(hotline.FieldNoServerAgreement, []byte{1}),
+	}}
+	if _, err := m.HandleClientTranShowAgreement(ctx, nil, tx); err != nil {
+		t.Fatalf("HandleClientTranShowAgreement() error = %v", err)
+	}
+	got := onlyMessage(t, collector.all()).(SessionMsg)
+	if !got.Msg.(agreementMsg).none {
+		t.Fatalf("agreement message = %#v, want none", got.Msg)
+	}
+
+	m = newTestModel(t)
+	session := newTestSession("no-agreement")
+	conn := attachRecordingClient(m, session)
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+	m.NavigateTo(ScreenServerUI)
+
+	_, cmd := m.Update(SessionMsg{SessionID: session.ID, Msg: agreementMsg{none: true}})
+	if m.isShowingAgreementModal() || session.hasPendingAgreement {
+		t.Fatal("showed an agreement the server said does not exist")
+	}
+	runOutbox(t, m, session, cmd)
+	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{hotline.TranAgreed}) {
+		t.Fatalf("sent %v, want TranAgreed", got)
+	}
+}
