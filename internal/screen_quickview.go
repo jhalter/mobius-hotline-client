@@ -204,6 +204,10 @@ func (s *QuickviewScreen) SetSize(width, height int) {
 
 // layout fits the text or the picture to the panel.
 func (s *QuickviewScreen) layout() {
+	// Only text scrolls; the help leaves the scrolling keys out otherwise.
+	for _, binding := range []*key.Binding{&s.keys.Up, &s.keys.Down, &s.keys.PageUp, &s.keys.PageDown} {
+		binding.SetEnabled(s.showsText())
+	}
 	layoutScrollingPanel(&s.viewport, &s.help, s.keys, s.width, s.height)
 	s.bodyWidth, s.bodyHeight = s.viewport.Width(), s.viewport.Height()
 	s.setText()
@@ -267,6 +271,7 @@ func (s *QuickviewScreen) SetError(err string) {
 	s.loading = false
 	s.cancel = nil
 	s.err = err
+	s.layout()
 }
 
 // Advance shows the next frame of an animated picture. While the preview

@@ -38,6 +38,9 @@ func TestQuickviewKindFor(t *testing.T) {
 		{"Read Me", "TEXT", quickviewText}, // classic Mac file, no extension
 		{"Read Me", "JPEG", quickviewImage},
 		{"Picture", "PNGf", quickviewImage},
+		{"Hotline Splash (pict)", "PICT", quickviewImage},
+		{"artwork.pict", "????", quickviewImage},
+		{"logo.pct", "TEXT", quickviewImage},
 		{"notes.txt", "????", quickviewText},
 		{"release.nfo", "????", quickviewText},
 		{"version 1.0", "TEXT", quickviewText}, // ".0" is not an extension
@@ -156,6 +159,26 @@ func TestDecodeQuickview(t *testing.T) {
 
 	if _, err := decodeQuickview([]byte("\x7fELF\x02\x01\x01\x00\x00\x00binary"), false); !errors.Is(err, errQuickviewBinary) {
 		t.Fatalf("binary error = %v, want errQuickviewBinary", err)
+	}
+
+	// A PICT 1 picture: a 4×2 1-bit bitmap.
+	pictHeader := []byte{0, 0, 0, 0, 0, 0, 0, 2, 0, 4, 0x11, 0x01}
+	bitmap := append(append([]byte(nil), pictHeader...),
+		0x98, 0, 1, // PackBitsRect, rowBytes
+		0, 0, 0, 0, 0, 2, 0, 4, // bounds
+		0, 0, 0, 0, 0, 2, 0, 4, // srcRect
+		0, 0, 0, 0, 0, 2, 0, 4, // dstRect
+		0, 0, // mode
+		0xA0, 0x50, // rows
+		0xFF)
+	content, err = decodeQuickview(bitmap, false)
+	if err != nil || content.kind != quickviewImage || content.format != "pict" || content.bounds != image.Pt(4, 2) {
+		t.Fatalf("PICT preview = %+v, %v", content, err)
+	}
+	// One made only of drawing commands: paintRect.
+	drawing := append(append([]byte(nil), pictHeader...), 0x31, 0, 0, 0, 0, 0, 2, 0, 4, 0xFF)
+	if _, err := decodeQuickview(drawing, false); !errors.Is(err, errQuickviewDrawing) {
+		t.Fatalf("PICT drawing error = %v, want errQuickviewDrawing", err)
 	}
 
 	// Classic Mac text: Mac Roman, with CR line endings.
@@ -319,6 +342,9 @@ func TestQuickviewShowsAPictureInItsPanel(t *testing.T) {
 		if !strings.ContainsRune(string(row[:img.X]), '│') || !strings.ContainsRune(string(row[img.X+img.Width:]), '│') {
 			t.Fatalf("row %d: the picture is outside the panel: %q", y, lines[y])
 		}
+	}
+	if footer := ansi.Strip(view.Content); strings.Contains(footer, "page down") {
+		t.Fatalf("a picture's help offers scrolling:\n%s", footer)
 	}
 	if !strings.Contains(ansi.Strip(view.Content), "64×32 PNG") {
 		t.Fatalf("preview lacks the picture's size:\n%s", ansi.Strip(view.Content))

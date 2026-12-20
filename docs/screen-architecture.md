@@ -176,7 +176,8 @@ transfer options field, so the server sends the data fork alone. The request
 waits in the session's `pendingQuickviews`, apart from the transfer tasks, and
 the reply's download writes into memory, never the downloads folder. The data
 decides what shows: a picture the client decodes, text, or a refusal for
-binary data.
+binary data. Classic Mac PICT pictures are decoded by the standalone
+[`pict`](../pict/) package, which registers itself with `image.Decode`.
 
 [`internal/model_chrome.go`](../internal/model_chrome.go) holds the root-level
 chrome that `Model.View` adds around screens: toasts (`pushToast`), which

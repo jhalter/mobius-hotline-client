@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/mobius-hotline-client/pict" // registers PICT with image.Decode
 )
 
 // Quickview previews a file without saving it. The download request carries
@@ -49,6 +50,7 @@ const (
 
 var quickviewImageExtensions = map[string]bool{
 	".png": true, ".jpg": true, ".jpeg": true, ".jpe": true, ".gif": true,
+	".pict": true, ".pct": true, ".pic": true,
 }
 
 var quickviewTextExtensions = map[string]bool{
@@ -75,7 +77,7 @@ func quickviewKindFor(name string, typeCode [4]byte) quickviewKind {
 		return quickviewText
 	}
 	switch string(typeCode[:]) {
-	case "JPEG", "GIFf", "PNGf":
+	case "JPEG", "GIFf", "PNGf", "PICT":
 		return quickviewImage
 	case "TEXT", "ttro":
 		if ext == "" || !strings.ContainsFunc(ext[1:], unicode.IsLetter) {
@@ -224,6 +226,10 @@ func skipToDataFork(conn io.Reader, header []byte, transferSize uint32) (int64, 
 // errQuickviewBinary reports data that is neither a picture nor text.
 var errQuickviewBinary = errors.New("this file can't be previewed")
 
+// errQuickviewDrawing reports a PICT picture made only of drawing commands,
+// which the PICT decoder does not draw.
+var errQuickviewDrawing = errors.New("this picture is a drawing, which can't be previewed; only bitmap PICT pictures can")
+
 // decodeQuickview decides from the data itself what a preview shows: a
 // picture in a format the client decodes, otherwise text, unless the data
 // looks binary.
@@ -237,6 +243,9 @@ func decodeQuickview(data []byte, truncated bool) (quickviewContent, error) {
 				return quickviewContent{}, fmt.Errorf("the picture is too large to preview (%d×%d)", config.Width, config.Height)
 			}
 			picture, err := decodeBanner(data)
+			if errors.Is(err, pict.ErrNoImage) {
+				return quickviewContent{}, errQuickviewDrawing
+			}
 			if err != nil || len(picture.frames) == 0 {
 				return quickviewContent{}, fmt.Errorf("the picture could not be read: %w", err)
 			}

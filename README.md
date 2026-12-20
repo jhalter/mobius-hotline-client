@@ -45,7 +45,7 @@ Once connected, type to chat and press `enter` to send. Press `ctrl+l` at any ti
 - Public chat, private messages, and the user list
 - Threaded news and the classic message board, with reading and posting
 - File browsing, file and folder downloads and uploads, file info, and file management, with a transfer queue
-- Quickview: preview text files and pictures (PNG, JPEG, animated GIF) without downloading them
+- Quickview: preview text files and pictures (PNG, JPEG, animated GIF, and classic Mac PICT) without downloading them
 - User account administration
 - Bookmarks, a custom name and icon, server agreements, and optional sounds
 
