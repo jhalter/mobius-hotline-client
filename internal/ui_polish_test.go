@@ -274,3 +274,47 @@ func TestEveryThemeRendersTheServerScreen(t *testing.T) {
 		})
 	}
 }
+
+func TestComposeTitleSitsAtTheTopAndCounterNearsTheLimit(t *testing.T) {
+	m := newTestModel(t)
+	m.width, m.height = 90, 24
+	screen, _ := NewComposeMessageScreen([2]byte{0, 1}, "Halcyon", "", m)
+	lines := strings.Split(ansi.Strip(screen.View().Content), "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "╭") {
+			if !strings.Contains(lines[i+1], "Message to Halcyon") {
+				t.Fatalf("title is not on the first row inside the border: %q", lines[i+1])
+			}
+			break
+		}
+	}
+
+	counter := func() string {
+		return ansi.Strip(screen.View().Content)
+	}
+	screen.message = strings.Repeat("a", messageCountFrom-1)
+	if strings.Contains(counter(), "/1000") {
+		t.Fatal("counter shown well before the limit")
+	}
+	screen.message = strings.Repeat("é", messageCountFrom)
+	if !strings.Contains(counter(), "900/1000") {
+		t.Fatal("counter missing near the limit")
+	}
+	screen.message = strings.Repeat("a", messageCharLimit)
+	if !strings.Contains(screen.charCounter(), ansi.Style{}.ForegroundColor(style.CurrentTheme.Error).String()) {
+		t.Fatalf("counter at the limit is not in the error color: %q", screen.charCounter())
+	}
+
+	if untitled, _ := NewComposeMessageScreen([2]byte{0, 1}, "", "", m); untitled.title() != "New Message" {
+		t.Fatalf("title without a name = %q", untitled.title())
+	}
+}
+
+func TestComposeCounterFollowsTyping(t *testing.T) {
+	m := newTestModel(t)
+	screen, _ := NewComposeMessageScreen([2]byte{0, 1}, "Halcyon", "", m)
+	_, _ = screen.Update(tea.PasteMsg{Content: strings.Repeat("x", 950)})
+	if screen.message != strings.Repeat("x", 950) || !strings.Contains(ansi.Strip(screen.charCounter()), "950/1000") {
+		t.Fatalf("message %d long, counter %q", len(screen.message), ansi.Strip(screen.charCounter()))
+	}
+}

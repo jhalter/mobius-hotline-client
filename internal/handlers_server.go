@@ -87,7 +87,15 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 	}
 
 	t := hotline.NewTransaction(hotline.TranSendInstantMsg, [2]byte{}, fields...)
-	sendCmd := m.sendRequest(session, "send private message", t)
+	sessionID := session.ID
+	to := msg.TargetName
+	sendCmd := m.queueSend(session, outboundTransaction{
+		tran:   t,
+		action: "send private message",
+		result: func(err error) tea.Msg {
+			return SessionMsg{SessionID: sessionID, Msg: privateMessageSentMsg{to: to, err: err}}
+		},
+	})
 
 	m.PopScreen()
 	return tea.Batch(sendCmd, m.showNextDeferredModal())

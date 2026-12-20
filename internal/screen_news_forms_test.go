@@ -360,13 +360,27 @@ func TestComposeMessageScreenCompletesCancelsSizesAndViewsQuote(t *testing.T) {
 	if initCmd == nil || screen.Init() == nil {
 		t.Fatal("compose form did not return initialization commands")
 	}
-	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "Send Private Message to Alice") || !strings.Contains(content, "> Earlier message") {
+	if content := ansi.Strip(screen.View().Content); !strings.Contains(content, "Message to Alice") || !strings.Contains(content, "> Earlier message") {
 		t.Fatalf("compose view omitted target or quote: %q", content)
 	}
+	if content := ansi.Strip(screen.View().Content); strings.Contains(content, "Cancel") || !strings.Contains(content, "enter send") {
+		t.Fatalf("compose view should send on enter, without buttons: %q", content)
+	}
 	newsFormEnterText(t, screen.form, "Hello Alice")
-	newsFormAdvance(t, screen.form)
-	newsFormAccept(t, screen.form)
-	_, cmd := screen.Update(struct{}{})
+	// Typing then pressing enter sends: there is nothing to tab to.
+	_, cmd := screen.Update(specialKey(tea.KeyEnter))
+	for steps := 0; screen.form.State != huh.StateCompleted; steps++ {
+		if steps > 20 {
+			t.Fatal("enter did not send the message")
+		}
+		var next []tea.Cmd
+		for _, msg := range runCommands(t, cmd) {
+			_, c := screen.Update(msg)
+			next = append(next, c)
+		}
+		cmd = tea.Batch(next...)
+	}
+	_, cmd = screen.Update(struct{}{})
 	sent := runCommandAs[ComposeMessageSentMsg](t, cmd)
 	if sent.TargetID != targetID || sent.Text != "Hello Alice" || sent.QuoteText != "Earlier message" {
 		t.Fatalf("compose message = %#v", sent)
@@ -378,11 +392,14 @@ func TestComposeMessageScreenCompletesCancelsSizesAndViewsQuote(t *testing.T) {
 	}
 
 	cancelled, _ := NewComposeMessageScreen(targetID, "Alice", "", m)
-	newsFormEnterText(t, cancelled.form, "Unused")
-	newsFormAdvance(t, cancelled.form)
-	newsFormReject(t, cancelled.form)
-	_, cmd = cancelled.Update(struct{}{})
-	runCommandAs[ComposeMessageCancelledMsg](t, cmd)
+	// Enter on an empty message explains why rather than sending.
+	_, cmd = cancelled.Update(specialKey(tea.KeyEnter))
+	for _, msg := range runCommands(t, cmd) {
+		_, _ = cancelled.Update(msg)
+	}
+	if cancelled.form.State != huh.StateNormal || !strings.Contains(ansi.Strip(cancelled.View().Content), "message cannot be empty") {
+		t.Fatalf("empty message state %v: %q", cancelled.form.State, ansi.Strip(cancelled.View().Content))
+	}
 	_, cmd = cancelled.Update(specialKey(tea.KeyEscape))
 	runCommandAs[ComposeMessageCancelledMsg](t, cmd)
 	activateTestSessionScreen(m, "compose-cancel", ScreenComposeMessage)

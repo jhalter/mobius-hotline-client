@@ -229,6 +229,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case keepaliveTickMsg:
 		return m, m.handleKeepaliveTick(session)
 
+	case privateMessageSentMsg:
+		return m, m.reducePrivateMessageSent(sessionUpdate)
+
 	case chatSendResultMsg:
 		if sessionUpdate.err != nil && session.serverScreen != nil {
 			session.serverScreen.restoreFailedChat(sessionUpdate.text, sessionUpdate.err.Error())
@@ -531,4 +534,17 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.addSystemMessage(session, "→", fmt.Sprintf("you joined as %s · %s", m.prefs.Username, m.now.Format("Mon Jan 2 2006")))
 
 	return m, session.serverScreen.StartUptime()
+}
+
+// reducePrivateMessageSent confirms a sent private message, or reports that
+// it was not sent.
+func (m *Model) reducePrivateMessageSent(msg privateMessageSentMsg) tea.Cmd {
+	to := ""
+	if msg.to != "" {
+		to = " to " + msg.to
+	}
+	if msg.err != nil {
+		return m.pushToast(toastError, "Message"+to+" not sent")
+	}
+	return m.pushToast(toastSuccess, "Message sent"+to)
 }

@@ -31,6 +31,13 @@ type chatMsg struct {
 	text string
 }
 
+// privateMessageSentMsg reports whether a private message to the user named
+// to was sent; err is nil when it was.
+type privateMessageSentMsg struct {
+	to  string
+	err error
+}
+
 // chatSendResultMsg restores a failed outbound chat message to the session
 // screen that produced it. It is always carried inside SessionMsg.
 type chatSendResultMsg struct {

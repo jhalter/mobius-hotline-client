@@ -308,9 +308,18 @@ func TestComposeMessageHandlersSendAndRestorePrivateMessageStack(t *testing.T) {
 		t.Fatalf("compose transition: cmd=%v screen=%v form=%#v", cmd, m.CurrentScreen(), session.composeMessageScreen)
 	}
 
-	cmd = m.handleComposeMessageSentMsg(ComposeMessageSentMsg{TargetID: targetID, Text: "Hello", QuoteText: "Earlier"})
-	if results := runOutbox(t, m, session, cmd); len(results) != 0 {
+	cmd = m.handleComposeMessageSentMsg(ComposeMessageSentMsg{TargetID: targetID, TargetName: "Alice", Text: "Hello", QuoteText: "Earlier"})
+	results := runOutbox(t, m, session, cmd)
+	if len(results) != 1 || results[0] != (SessionMsg{SessionID: "messages", Msg: privateMessageSentMsg{to: "Alice"}}) {
 		t.Fatalf("compose send without pending messages produced %#v", results)
+	}
+	_, _ = m.Update(results[0])
+	if len(m.toasts) != 1 || m.toasts[0].kind != toastSuccess || m.toasts[0].text != "Message sent to Alice" {
+		t.Fatalf("sent message toasts = %#v", m.toasts)
+	}
+	_ = m.reducePrivateMessageSent(privateMessageSentMsg{to: "Alice", err: errors.New("broken pipe")})
+	if len(m.toasts) != 2 || m.toasts[1].kind != toastError || m.toasts[1].text != "Message to Alice not sent" {
+		t.Fatalf("failed message toasts = %#v", m.toasts)
 	}
 	if m.CurrentScreen() != ScreenServerUI {
 		t.Fatalf("compose send returned to %v", m.CurrentScreen())
