@@ -2,7 +2,21 @@
 
 A terminal client for [Hotline](https://en.wikipedia.org/wiki/Hotline_Communications), the late-90s chat, news, and file-sharing network that still has active servers today. Runs on macOS, Linux, BSD, and Windows.
 
-![Mobius Hotline Client connected to a server, showing public chat and the user list](https://github.com/user-attachments/assets/bdc71179-08ba-40fe-a521-7fb03ba11c51)
+![The Mobius Hotline Client home screen, with the HOTLINE banner and the join, bookmarks, tracker, settings, and quit menu](docs/images/home.png)
+
+<p>
+  <img src="docs/images/quickview-markdown.png" width="49%" alt="Quickview showing a Markdown file from a server, with its tables rendered">
+  <img src="docs/images/quickview-pict.png" width="49%" alt="Quickview showing a classic Mac PICT splash image drawn inline in the terminal">
+</p>
+
+## Features
+
+- **Full Hotline support.** Chat, private messages, private chats, threaded news and the message board, files and folders, user accounts, trackers, and bookmarks: everything the classic client does.
+- **A fancy terminal UI.** Built with [Charm](https://charm.land)'s Bubble Tea, Lip Gloss, and Glamour: tabs for several servers at once, color themes, optional mouse support, a help bar on every screen, and Markdown and tables drawn in place.
+- **Sound.** The classic Hotline sound effects for chat, joins, news, and finished transfers, on macOS and Windows.
+- **Inline graphics.** Server banners, including animated ones, and pictures in Quickview are drawn right in the terminal where it supports the Kitty, iTerm2, or Sixel image protocols (Ghostty, kitty, iTerm2, WezTerm, Windows Terminal, foot, and others).
+- **TLS.** Connect to servers over TLS, file transfers included.
+- **Classic Mac files.** Downloads keep their resource forks (natively on macOS, as AppleDouble files elsewhere), and Quickview reads PICT pictures.
 
 ## Install
 
@@ -37,18 +51,6 @@ On first launch the client creates a config file at `~/.mobius-client-config.yam
 - `ctrl+r` to show a different banner
 
 Once connected, type to chat and press `enter` to send. Press `ctrl+l` at any time to see the log, which is useful if a connection fails.
-
-## Features
-
-- Browse trackers and connect with guest or account logins, including TLS
-- Multiple simultaneous server connections in tabs
-- Public chat, private messages, and the user list
-- Private chats: start one with anyone online, invite others in, set its subject, and switch between it and public chat
-- Threaded news and the classic message board, with reading and posting
-- File browsing, file and folder downloads and uploads, file info, and file management, with a transfer queue
-- Quickview: preview text files and pictures (PNG, JPEG, animated GIF, and classic Mac PICT) without downloading them
-- User account administration
-- Bookmarks, a custom name and icon, server agreements, and optional sounds
 
 ## Keyboard shortcuts
 
@@ -101,7 +103,7 @@ Username: unnamed
 IconID: 414
 Tracker: hltracker.com:5498
 EnableBell: false        # ring the terminal bell on new chat messages
-EnableSounds: false      # play classic Hotline sound effects
+EnableSounds: true       # play classic Hotline sound effects
 DownloadDir: ""          # defaults to ~/Downloads/Hotline
 DisableUpdateCheck: false # skip the startup check for a newer release
 RefusePrivateChat: false # decline private chat invitations; servers tell whoever invites you
