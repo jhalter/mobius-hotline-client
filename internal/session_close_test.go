@@ -13,7 +13,7 @@ func TestDisconnectingClosesTheConnectionFromACommand(t *testing.T) {
 	m.NavigateTo(ScreenServerUI)
 	m.handleServerDisconnectRequestedMsg()
 
-	_, cmd := m.Update(modalButtonMessage(m, ModalTypeDisconnect, "Exit", ""))
+	_, cmd := m.Update(modalButtonMessage(m, ModalTypeDisconnect, "Disconnect", ""))
 	if len(m.sessions) != 0 || !session.clientDisconnecting || session.connectionCtx != nil {
 		t.Fatalf("after Exit: sessions=%d disconnecting=%v", len(m.sessions), session.clientDisconnecting)
 	}

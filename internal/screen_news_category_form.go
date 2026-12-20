@@ -48,7 +48,7 @@ func NewNewsCategoryFormScreen(path []string, m *Model) (*NewsCategoryFormScreen
 					return nil
 				}),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("confirm").
 				Title("Create this category?").
 				Affirmative("Create").
@@ -68,7 +68,7 @@ func NewNewsCategoryFormScreen(path []string, m *Model) (*NewsCategoryFormScreen
 	}
 
 	cmd := form.Init()
-	screen.fit = newFormFit(screen.form, 60, 5)
+	screen.fit = newFormFit(screen.form, 60, 4)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }

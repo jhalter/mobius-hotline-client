@@ -158,3 +158,39 @@ func TestTintKeepsBackgroundAfterResets(t *testing.T) {
 		t.Fatalf("background not restored after the reset: %q", got)
 	}
 }
+
+func TestSubscreenTitleSitsInTheTopBorder(t *testing.T) {
+	panel := RenderSubscreen(80, 24, "Files › Music", "one\ntwo")
+	lines := strings.Split(ansi.Strip(panel), "\n")
+	if !strings.HasPrefix(lines[0], "╭─ Files › Music ─") || !strings.HasSuffix(lines[0], "─╮") {
+		t.Fatalf("top border = %q, want the title set into it", lines[0])
+	}
+	// The padding row comes next, then the content: no title row inside.
+	if strings.TrimSpace(strings.Trim(lines[1], "│")) != "" || !strings.Contains(lines[2], "one") {
+		t.Fatalf("panel rows = %q", lines[:3])
+	}
+	for i, line := range lines {
+		if ansi.StringWidth(line) != ansi.StringWidth(lines[0]) {
+			t.Fatalf("row %d is %d wide, want %d: %q", i, ansi.StringWidth(line), ansi.StringWidth(lines[0]), line)
+		}
+	}
+
+	// Content narrower than the title widens the panel to hold it.
+	narrow := strings.Split(ansi.Strip(RenderSubscreen(80, 24, "A Longer Title", "x")), "\n")
+	if !strings.Contains(narrow[0], "─ A Longer Title ─") {
+		t.Fatalf("narrow panel's top border = %q", narrow[0])
+	}
+
+	// A title too long for the window is cut short and keeps the corner.
+	long := strings.Split(ansi.Strip(RenderSubscreen(30, 24, strings.Repeat("Title ", 20), "x")), "\n")
+	if !strings.Contains(long[0], "…") || !strings.HasSuffix(long[0], "─╮") || ansi.StringWidth(long[0]) > 30 {
+		t.Fatalf("long title's top border = %q", long[0])
+	}
+}
+
+func TestSetBorderTitleLeavesABoxTooNarrowAlone(t *testing.T) {
+	box := "╭────╮\n│ x  │\n╰────╯"
+	if got := SetBorderTitle(box, "Title", CurrentTheme.BackgroundBackdrop); got != box {
+		t.Fatalf("narrow box changed to %q", got)
+	}
+}

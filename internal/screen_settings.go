@@ -161,21 +161,21 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDo
 				Inline(true).
 				Value(theme),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("enableBell").
 				Title("Terminal Bell").
 				Affirmative("On").
 				Negative("Off").
 				Value(enableBell),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("enableSounds").
 				Title("Sounds").
 				Affirmative("On").
 				Negative("Off").
 				Value(enableSounds),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("enableMouse").
 				Title("Mouse").
 				Description("Click tabs and users, scroll with the wheel. Hold shift (option in iTerm2) to select text.").
@@ -183,7 +183,7 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDo
 				Negative("Off").
 				Value(enableMouse),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("enableUpdateCheck").
 				Title("Check for Updates").
 				Description("Look for a newer release when the client starts.").
@@ -221,7 +221,7 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse, &screen.enableUpdateCheck)
 
 	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.fit = newFormFit(screen.form, 50, 6)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }

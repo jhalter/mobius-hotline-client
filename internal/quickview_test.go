@@ -236,7 +236,6 @@ func openTestQuickview(t *testing.T, m *Model, session *ServerSession, file hotl
 	session.filesScreen = NewFilesScreen(m)
 	session.filesScreen.SetFilePath([]string{"Docs"})
 	session.filesScreen.SetFiles([]hotline.FileNameWithInfo{file})
-	session.filesScreen.list.Select(1) // past "<- Back"
 	m.PushScreen(ScreenFiles)
 
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})

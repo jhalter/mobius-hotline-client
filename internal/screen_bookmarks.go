@@ -4,6 +4,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
@@ -49,7 +51,7 @@ func NewBookmarkScreen(bookmarks []Bookmark, m *Model) *BookmarkScreen {
 	}
 
 	listWidth, listHeight := subscreenListSize(m.width, m.height)
-	l := list.New(items, newBookmarkDelegate(), listWidth, listHeight)
+	l := list.New(items, newBookmarkDelegate(bookmarks, listWidth), listWidth, listHeight)
 	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
 	l.SetShowStatusBar(false)
@@ -57,11 +59,13 @@ func NewBookmarkScreen(bookmarks []Bookmark, m *Model) *BookmarkScreen {
 	l.SetShowHelp(true)
 	l.DisableQuitKeybindings()
 
-	return &BookmarkScreen{
+	screen := &BookmarkScreen{
 		list:   l,
 		width:  m.width,
 		height: m.height,
 	}
+	screen.fitList()
+	return screen
 }
 
 // Init implements tea.Model
@@ -112,6 +116,7 @@ func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 					// in the unfiltered list; Index is its position among the
 					// filtered items.
 					filterCmd := s.removeBookmark(s.list.GlobalIndex())
+					s.fitList()
 					// Emit message for parent to handle persistence
 					var statusCmd tea.Cmd
 					if len(s.list.Items()) == 0 {
@@ -130,22 +135,81 @@ func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		}
 	}
 
-	// Delegate all other messages to the list
+	// Delegate all other messages to the list. Showing all the help takes
+	// more rows, so the list is fitted again after.
 	var cmd tea.Cmd
 	s.list, cmd = s.list.Update(msg)
+	s.fitList()
 	return s, cmd
 }
 
 // View implements ScreenModel
 func (s *BookmarkScreen) View() tea.View {
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Bookmarks", s.list.View()))
+	content := lipgloss.JoinVertical(lipgloss.Left,
+		s.delegate().Header(s.list.Width()),
+		s.list.View(),
+	)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Bookmarks", content))
 }
 
 // SetSize updates the screen dimensions
 func (s *BookmarkScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(subscreenListSize(width, height))
+	s.fitList()
+}
+
+// fitList sizes the list to its bookmarks rather than the window, so a few
+// bookmarks get a small panel: as wide as the columns and the help line need
+// and tall enough for every bookmark on one page, up to what the window has
+// room for. The column header takes a row of the space a subscreen list may
+// have.
+func (s *BookmarkScreen) fitList() {
+	maxWidth, maxHeight := subscreenListSize(s.width, s.height)
+	maxHeight = max(maxHeight-1, 1)
+	delegate := s.delegateFor(maxWidth)
+	s.list.SetDelegate(delegate)
+	width := min(max(delegate.naturalWidth(), s.shortHelpWidth()), maxWidth)
+
+	// The list takes its title, help and pagination rows from its height,
+	// so try heights until a page holds every bookmark.
+	want := max(len(s.list.Items()), 1)
+	height := maxHeight
+	for h := want; h < maxHeight; h++ {
+		trial := s.list
+		trial.SetSize(width, h)
+		if trial.Paginator.PerPage >= want {
+			height = h
+			break
+		}
+	}
+	s.list.SetSize(width, height)
+}
+
+// shortHelpWidth is the width of the list's one-line help when nothing is
+// cut from it.
+func (s *BookmarkScreen) shortHelpWidth() int {
+	h := s.list.Help
+	h.SetWidth(0) // no limit
+	return lipgloss.Width(h.ShortHelpView(s.list.ShortHelp()))
+}
+
+// delegate is the delegate for the list's bookmarks as they are now, at the
+// list's width.
+func (s *BookmarkScreen) delegate() bookmarkDelegate {
+	return s.delegateFor(s.list.Width())
+}
+
+// delegateFor is the delegate for the list's bookmarks as they are now, in
+// a list maxWidth wide.
+func (s *BookmarkScreen) delegateFor(maxWidth int) bookmarkDelegate {
+	bookmarks := make([]Bookmark, 0, len(s.list.Items()))
+	for _, it := range s.list.Items() {
+		if bm, ok := it.(bookmarkItem); ok {
+			bookmarks = append(bookmarks, bm.bookmark)
+		}
+	}
+	return newBookmarkDelegate(bookmarks, maxWidth)
 }
 
 // bookmarkItem represents a bookmark in the list
@@ -158,60 +222,82 @@ func (i bookmarkItem) FilterValue() string {
 	// Include both name and address for filtering
 	return i.bookmark.Name + " " + i.bookmark.Addr
 }
-func (i bookmarkItem) Title() string       { return i.bookmark.Name }
-func (i bookmarkItem) Description() string { return i.bookmark.Addr }
 
-// newBookmarkDelegate creates a custom delegate for bookmark list items
-func newBookmarkDelegate() list.DefaultDelegate {
-	d := list.NewDefaultDelegate()
-	d.Styles = style.ListItemStyles
+// Cells renders the bookmark as a row: its name, with a lock after it when
+// it connects over TLS, its address and its login.
+func (i bookmarkItem) Cells() []string {
+	name := i.bookmark.Name
+	if i.bookmark.TLS {
+		name += " 🔒"
+	}
+	login := i.bookmark.Login
+	if login == "" {
+		login = "guest"
+	}
+	return []string{name, i.bookmark.Addr, login}
+}
 
-	// Add custom help text for bookmark-specific keys
-	d.ShortHelpFunc = func() []key.Binding {
-		return []key.Binding{
-			key.NewBinding(
-				key.WithKeys("enter"),
-				key.WithHelp("enter", "choose"),
-			),
-			key.NewBinding(
-				key.WithKeys("e"),
-				key.WithHelp("e", "edit"),
-			),
-			key.NewBinding(
-				key.WithKeys("n"),
-				key.WithHelp("n", "new"),
-			),
-			key.NewBinding(
-				key.WithKeys("x"),
-				key.WithHelp("x", "delete"),
-			),
+// Widest a bookmark column gets: longer names and addresses are cut short.
+const (
+	bookmarkNameMaxWidth = 30
+	bookmarkAddrMaxWidth = 30
+)
+
+// bookmarkLoginMinWidth is the narrowest the login column gets, which is
+// the narrowest columnDelegate makes the column that takes the rest.
+const bookmarkLoginMinWidth = 8
+
+// bookmarkDelegate draws bookmarks as a table whose columns fit them.
+type bookmarkDelegate struct {
+	columnDelegate
+	loginWidth int // the longest login, which the last column may show
+}
+
+// newBookmarkDelegate creates the delegate for a list of bookmarks, with
+// the name and address columns as wide as the bookmarks need, or narrower to
+// fit a list maxWidth wide. The login column takes the rest of the row.
+func newBookmarkDelegate(bookmarks []Bookmark, maxWidth int) bookmarkDelegate {
+	nameWidth, addrWidth, loginWidth := len("Name"), len("Address"), len("Login")
+	for _, bm := range bookmarks {
+		cells := bookmarkItem{bookmark: bm}.Cells()
+		nameWidth = max(nameWidth, ansi.StringWidth(cells[0]))
+		addrWidth = max(addrWidth, ansi.StringWidth(cells[1]))
+		loginWidth = max(loginWidth, ansi.StringWidth(cells[2]))
+	}
+	nameWidth, addrWidth = min(nameWidth, bookmarkNameMaxWidth), min(addrWidth, bookmarkAddrMaxWidth)
+	// The row's cursor gutter, a space after each column and the login
+	// column, which is never narrower than bookmarkLoginMinWidth, take the
+	// rest; a narrow list shares what is left between name and address.
+	if room := maxWidth - 2 - 3 - bookmarkLoginMinWidth; nameWidth+addrWidth > room {
+		name := max(room*nameWidth/(nameWidth+addrWidth), 4)
+		nameWidth, addrWidth = name, max(room-name, 4)
+	}
+	columns := []listColumn{
+		{Title: "Name", Width: nameWidth},
+		{Title: "Address", Width: addrWidth},
+		{Title: "Login"},
+	}
+	bindings := []key.Binding{
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose")),
+		key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
+		key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new")),
+		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "delete")),
+	}
+	return bookmarkDelegate{columnDelegate: newColumnDelegate(columns, bindings...), loginWidth: loginWidth}
+}
+
+// naturalWidth is the width of a list that shows every column in full, with
+// room in the login column for the longest login.
+func (d bookmarkDelegate) naturalWidth() int {
+	// The row's cursor gutter, and the fixed columns with the space after
+	// each, are what widths leaves for the login column, less one.
+	width := 2 + 1
+	for _, column := range d.columns {
+		if column.Width > 0 {
+			width += column.Width + 1
 		}
 	}
-
-	d.FullHelpFunc = func() [][]key.Binding {
-		return [][]key.Binding{
-			{
-				key.NewBinding(
-					key.WithKeys("enter"),
-					key.WithHelp("enter", "choose"),
-				),
-				key.NewBinding(
-					key.WithKeys("e"),
-					key.WithHelp("e", "edit"),
-				),
-				key.NewBinding(
-					key.WithKeys("n"),
-					key.WithHelp("n", "new"),
-				),
-				key.NewBinding(
-					key.WithKeys("/"),
-					key.WithHelp("/", "filter"),
-				),
-			},
-		}
-	}
-
-	return d
+	return width + d.loginWidth
 }
 
 // removeBookmark removes the item at position globalIndex of the unfiltered
@@ -239,6 +325,6 @@ func (s *BookmarkScreen) removeBookmark(globalIndex int) tea.Cmd {
 
 // restyle takes on the current theme after it changes.
 func (s *BookmarkScreen) restyle() {
-	s.list.SetDelegate(newBookmarkDelegate())
+	s.list.SetDelegate(s.delegate())
 	style.StyleList(&s.list)
 }

@@ -57,7 +57,7 @@ func NewLogsScreen(debugBuffer *DebugBuffer, m *Model) *LogsScreen {
 		),
 	}
 
-	vp := viewport.New(viewport.WithWidth(m.width-10), viewport.WithHeight(m.height-10))
+	vp := viewport.New(viewport.WithWidth(m.width-10), viewport.WithHeight(m.height-9))
 	vp.SetContent(debugBuffer.String())
 	vp.GotoBottom()
 
@@ -116,7 +116,7 @@ func (s *LogsScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
 	s.viewport.SetWidth(width - 10)
-	s.viewport.SetHeight(height - 10)
+	s.viewport.SetHeight(height - 9)
 }
 
 // handleKeys handles keyboard input

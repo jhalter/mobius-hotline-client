@@ -28,7 +28,7 @@ func NewLegacyNewsPostScreen(m *Model) (*LegacyNewsPostScreen, tea.Cmd) {
 				Key("newsPost").
 				CharLimit(1000),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("done").
 				Value(func() *bool { t := true; return &t }()).
 				Affirmative("Post").
@@ -47,7 +47,7 @@ func NewLegacyNewsPostScreen(m *Model) (*LegacyNewsPostScreen, tea.Cmd) {
 	}
 
 	cmd := form.Init()
-	screen.fit = newFormFit(screen.form, 45, 5)
+	screen.fit = newFormFit(screen.form, 45, 4)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }

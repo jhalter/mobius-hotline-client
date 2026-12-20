@@ -138,7 +138,7 @@ func buildJoinServerForm(mode JoinServerMode, name, server, login, password *str
 				EchoMode(huh.EchoModePassword).
 				Value(password),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("tls").
 				Title("Use TLS").
 				Affirmative("Yes").
@@ -167,14 +167,14 @@ func buildJoinServerForm(mode JoinServerMode, name, server, login, password *str
 				EchoMode(huh.EchoModePassword).
 				Value(password),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("tls").
 				Title("Use TLS").
 				Affirmative("Yes").
 				Negative("No").
 				Value(useTLS),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("save").
 				Title("Save as Bookmark").
 				Affirmative("Yes").
@@ -206,7 +206,7 @@ func NewJoinServerScreen(m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen.form = buildJoinServerForm(JoinServerModeConnect, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
 
 	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.fit = newFormFit(screen.form, 50, 6)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
@@ -231,7 +231,7 @@ func NewJoinServerScreenForConnect(displayName, serverAddr, login, password stri
 	screen.form = buildJoinServerForm(JoinServerModeConnect, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
 
 	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.fit = newFormFit(screen.form, 50, 6)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
@@ -256,7 +256,7 @@ func NewJoinServerScreenForEdit(bm Bookmark, index int, m *Model) (*JoinServerSc
 	screen.form = buildJoinServerForm(JoinServerModeEditBookmark, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
 
 	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.fit = newFormFit(screen.form, 50, 6)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
@@ -276,7 +276,7 @@ func NewJoinServerScreenForCreate(m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen.form = buildJoinServerForm(JoinServerModeCreateBookmark, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
 
 	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 7)
+	screen.fit = newFormFit(screen.form, 50, 6)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }

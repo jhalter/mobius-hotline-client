@@ -550,11 +550,13 @@ func Tint(line string, bg color.Color, width int) string {
 }
 
 // RenderCompactSubscreen renders a centered subscreen like RenderSubscreen,
-// but with its title on the first row inside the border.
+// but with no blank row between its top border and its content.
 func RenderCompactSubscreen(w, h int, title, content string) string {
 	return renderSubscreen(SubScreenStyle.PaddingTop(0), w, h, title, content)
 }
 
+// RenderSubscreen renders content in a centered panel for a w × h window,
+// with title set into the panel's top border.
 func RenderSubscreen(w, h int, title, content string) string {
 	return renderSubscreen(SubScreenStyle, w, h, title, content)
 }
@@ -569,18 +571,52 @@ const SubscreenMarginRows = 2
 var OnSubscreenClip func(title string)
 
 // renderSubscreen frames title and content in frame, a solid panel for a
-// w × h window. A title too long for the window is cut short, and content that
-// would not fit is clipped, so the frame never runs past the window's edge.
+// w × h window, with the title set into the top border. A title too long for
+// the window is cut short, and content that would not fit is clipped, so the
+// frame never runs past the window's edge.
 func renderSubscreen(frame lipgloss.Style, w, h int, title, content string) string {
 	innerWidth := max(w-frame.GetHorizontalFrameSize(), 1)
 	innerHeight := max(h-frame.GetVerticalFrameSize()-SubscreenMarginRows, 1)
-	body := lipgloss.JoinVertical(lipgloss.Left, GradientTitle(ansi.Truncate(title, innerWidth, "…")), content)
-	if OnSubscreenClip != nil && (lipgloss.Width(body) > innerWidth || lipgloss.Height(body) > innerHeight) {
+	if OnSubscreenClip != nil && (lipgloss.Width(content) > innerWidth || lipgloss.Height(content) > innerHeight) {
 		OnSubscreenClip(title)
 	}
-	body = lipgloss.NewStyle().MaxWidth(innerWidth).MaxHeight(innerHeight).Render(body)
+	body := lipgloss.NewStyle().MaxWidth(innerWidth).MaxHeight(innerHeight).Render(content)
+	// The title sits two cells in from the top-left corner with a space on
+	// either side, and needs a border cell and the corner after it: two
+	// columns more than the content beneath it has.
+	title = ansi.Truncate(title, max(innerWidth-borderTitleExtra, 0), "…")
+	if need := min(ansi.StringWidth(title)+borderTitleExtra, innerWidth); lipgloss.Width(body) < need {
+		body = lipgloss.NewStyle().Width(need).Render(body)
+	}
 	// A solid panel, like the dialogs'. The root view centers it over a
 	// dimmed copy of the screen beneath.
 	panel := frame.Background(CurrentTheme.BackgroundPanel).BorderBackground(CurrentTheme.BackgroundBackdrop)
-	return RenderGradientBorder(panel, fillBackground(body), CurrentTheme.FocusGradient...)
+	box := RenderGradientBorder(panel, fillBackground(body), CurrentTheme.FocusGradient...)
+	return SetBorderTitle(box, title, CurrentTheme.BackgroundBackdrop)
+}
+
+// borderTitleExtra is how much wider than its title a panel's content must
+// be for the title to fit in the top border: the panel's frame is four
+// columns wider than its content, and the title needs six around it (the
+// corner and a border cell on each side, and a space either side).
+const borderTitleExtra = 2
+
+// SetBorderTitle writes title, in the title gradient on bg, into box's top
+// border two cells in from the left corner, keeping the border's colors on
+// either side. A title the border has no room for is left out.
+func SetBorderTitle(box, title string, bg color.Color) string {
+	if title == "" {
+		return box
+	}
+	lines := strings.Split(box, "\n")
+	width := ansi.StringWidth(lines[0])
+	pad := lipgloss.NewStyle().Background(bg).Render(" ")
+	label := pad + Gradient(lipgloss.NewStyle().Bold(true).Background(bg), title, CurrentTheme.GradientStart, CurrentTheme.GradientEnd) + pad
+	const start = 2
+	end := start + lipgloss.Width(label)
+	if end > width-2 {
+		return box
+	}
+	lines[0] = ansi.Cut(lines[0], 0, start) + label + ansi.Cut(lines[0], end, width)
+	return strings.Join(lines, "\n")
 }

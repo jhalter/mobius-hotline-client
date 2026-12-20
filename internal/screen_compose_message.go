@@ -117,9 +117,9 @@ func NewComposeMessageScreen(targetID [2]byte, targetName string, quoteText stri
 
 	screen.help = style.NewHelp()
 	cmd := screen.form.Init()
-	// Around the form: the frame, title, counter and help, and any quote
-	// with the blank line under it.
-	chrome := 6
+	// Around the form: the frame, with the title in its border, the counter
+	// and help, and any quote with the blank line under it.
+	chrome := 5
 	if quoteText != "" {
 		chrome += quoteRows + 1
 	}

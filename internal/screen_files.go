@@ -3,9 +3,12 @@ package internal
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -52,18 +55,26 @@ type FilesScreen struct {
 
 	// Screen-specific state
 	filePath []string // Current folder path for navigation
+
+	// moved says the next list is of another folder than the last one, and
+	// cameFrom names the folder the user went up from, which the cursor
+	// starts on; the cursor starts at the top of any other folder.
+	moved    bool
+	cameFrom string
 }
 
 // NewFilesScreen creates a new files screen
 func NewFilesScreen(m *Model) *FilesScreen {
 	// Create empty list initially
-	delegate := newFileDelegate()
-	listWidth, listHeight := subscreenListSize(m.width, m.sessionScreenHeight())
+	delegate := newFileDelegate(false)
+	listWidth, listHeight := filesListSize(m.width, m.sessionScreenHeight())
 	l := list.New([]list.Item{}, delegate, listWidth, listHeight)
 	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
 	l.SetShowTitle(false)
-	l.SetShowStatusBar(true)
+	// The column header replaces the status bar, which would otherwise sit
+	// between the header and the rows.
+	l.SetShowStatusBar(false)
 	l.SetShowHelp(true)
 	l.DisableQuitKeybindings()
 
@@ -99,14 +110,42 @@ func (s *FilesScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *FilesScreen) View() tea.View {
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Files", s.list.View()))
+	content := lipgloss.JoinVertical(lipgloss.Left,
+		newFileDelegate(false).Header(s.list.Width()),
+		s.list.View(),
+	)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, s.title(), content))
+}
+
+// filesListSize is the size of the file list on a screen of the given size:
+// a subscreen list, less the row the column header takes.
+func filesListSize(width, height int) (int, int) {
+	w, h := subscreenListSize(width, height)
+	return w, max(h-1, 0)
+}
+
+// title is the panel's title: where the user is, as a breadcrumb from the
+// top of the files. A path too long for the window keeps its end, which
+// says where the user is, and loses its middle.
+func (s *FilesScreen) title() string {
+	title := "Files"
+	for _, folder := range s.filePath {
+		title += " › " + hotlineText([]byte(folder))
+	}
+	limit := max(s.width-12, 10)
+	width := ansi.StringWidth(title)
+	if width <= limit {
+		return title
+	}
+	const head = "Files › …"
+	return head + ansi.TruncateLeft(title, width-(limit-ansi.StringWidth(head)), "")
 }
 
 // SetSize updates dimensions
 func (s *FilesScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(subscreenListSize(width, height))
+	s.list.SetSize(filesListSize(width, height))
 }
 
 // handleKeys handles keyboard input
@@ -134,11 +173,6 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	case "tab":
 		// Get selected file for info
 		if item, ok := s.list.SelectedItem().(fileItem); ok {
-			// Don't allow file info on the "<- Back" option
-			if item.name == "<- Back" {
-				return s, nil
-			}
-
 			path := make([]string, len(s.filePath))
 			copy(path, s.filePath)
 			name := item.name
@@ -171,7 +205,7 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 	case "ctrl+d":
 		// Download the selected file or folder
-		if item, ok := s.list.SelectedItem().(fileItem); ok && item.name != "<- Back" {
+		if item, ok := s.list.SelectedItem().(fileItem); ok {
 			path := make([]string, len(s.filePath))
 			copy(path, s.filePath)
 			name := item.name
@@ -187,18 +221,19 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		}
 		return s, nil
 
+	case "backspace":
+		// Go up a folder. The screen moves to the folder when the server
+		// sends its list (SetFilePath), not before.
+		if len(s.filePath) == 0 {
+			return s, nil
+		}
+		path := append([]string(nil), s.filePath[:len(s.filePath)-1]...)
+		return s, func() tea.Msg {
+			return FilesNavigateMsg{Path: path}
+		}
+
 	case "enter":
 		if item, ok := s.list.SelectedItem().(fileItem); ok {
-			// Handle "<- Back" option. The screen moves to the folder when
-			// the server sends its list (SetFilePath), not before.
-			if item.name == "<- Back" {
-				path := s.filePath[:max(len(s.filePath)-1, 0)]
-				path = append([]string(nil), path...)
-				return s, func() tea.Msg {
-					return FilesNavigateMsg{Path: path}
-				}
-			}
-
 			// Handle folder navigation
 			if item.isFolder {
 				path := append(append([]string(nil), s.filePath...), item.name)
@@ -231,29 +266,30 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 // SetFiles updates the file list with new files
 func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
 	var items []list.Item
-
-	// Add "<- Back" option if we're in a subfolder
-	if len(s.filePath) > 0 {
-		items = append(items, fileItem{
-			name:     "<- Back",
-			isFolder: true,
-			size:     0,
-		})
+	cursor := -1 // a list of the same folder keeps the cursor where it is
+	if s.moved {
+		cursor = 0
 	}
-
-	// Add the files
 	for _, f := range files {
-		items = append(items, fileItem{
+		item := fileItem{
 			name:     string(f.Name),
 			label:    hotlineText(f.Name),
 			isFolder: bytes.Equal(f.Type[:], []byte("fldr")),
 			size:     binary.BigEndian.Uint32(f.FileSize[:]),
 			fileType: f.Type,
 			creator:  f.Creator,
-		})
+		}
+		if s.cameFrom != "" && item.isFolder && item.name == s.cameFrom {
+			cursor = len(items)
+		}
+		items = append(items, item)
 	}
 
 	s.list.SetItems(items)
+	if cursor >= 0 {
+		s.list.Select(cursor)
+	}
+	s.moved, s.cameFrom = false, ""
 }
 
 // GetFilePath returns the current file path
@@ -261,13 +297,20 @@ func (s *FilesScreen) GetFilePath() []string {
 	return s.filePath
 }
 
-// SetFilePath sets the current file path
+// SetFilePath sets the current file path, and shows the key that goes up a
+// folder while there is one to go up to.
 func (s *FilesScreen) SetFilePath(path []string) {
+	s.moved = !slices.Equal(path, s.filePath)
+	s.cameFrom = ""
+	if up := len(path); up == len(s.filePath)-1 && slices.Equal(path, s.filePath[:up]) {
+		s.cameFrom = s.filePath[up]
+	}
 	s.filePath = path
+	s.list.SetDelegate(newFileDelegate(len(path) > 0))
 }
 
 // restyle takes on the current theme after it changes.
 func (s *FilesScreen) restyle() {
-	s.list.SetDelegate(newFileDelegate())
+	s.list.SetDelegate(newFileDelegate(len(s.filePath) > 0))
 	style.StyleList(&s.list)
 }

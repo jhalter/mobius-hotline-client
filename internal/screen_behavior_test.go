@@ -39,10 +39,10 @@ func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
 	}
 	screen.SetFilePath(got.Path)
 	screen.SetFiles([]hotline.FileNameWithInfo{file})
-	if got := len(screen.list.Items()); got != 2 {
-		t.Fatalf("nested item count = %d, want back plus file", got)
+	if got := len(screen.list.Items()); got != 1 {
+		t.Fatalf("nested item count = %d, want just the file", got)
 	}
-	screen.list.Select(1)
+	screen.list.Select(0)
 	_, cmd = screen.handleKeys(keyPress("tab"))
 	info := runCommandAs[FilesGetInfoMsg](t, cmd)
 	if info.FileName != "readme.txt" || !reflect.DeepEqual(info.FilePath, []string{"Uploads"}) {
@@ -55,8 +55,7 @@ func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
 		t.Fatalf("download request = %#v", download)
 	}
 
-	screen.list.Select(0)
-	_, cmd = screen.handleKeys(keyPress("enter"))
+	_, cmd = screen.handleKeys(specialKey(tea.KeyBackspace))
 	back := runCommandAs[FilesNavigateMsg](t, cmd)
 	if len(back.Path) != 0 || !reflect.DeepEqual(screen.GetFilePath(), []string{"Uploads"}) {
 		t.Fatalf("back path = %q, screen path = %q", back.Path, screen.GetFilePath())
@@ -87,36 +86,47 @@ func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
 func TestFileItemPresentationAndDelegate(t *testing.T) {
 	tests := []struct {
 		code string
+		name string
 		want string
 	}{
-		{code: "JPEG", want: "🎨"},
-		{code: "PDF ", want: "📄"},
-		{code: "MooV", want: "🎬"},
-		{code: "ZIP ", want: "📦"},
-		{code: "TEXT", want: "📝"},
-		{code: "HTft", want: "⏳"},
-		{code: "rohd", want: "💾"},
-		{code: "????", want: "📄"},
+		{code: "JPEG", name: "photo", want: "🎨"},
+		{code: "PDF ", name: "manual", want: "📄"},
+		{code: "MooV", name: "clip", want: "🎬"},
+		{code: "ZIP ", name: "bundle", want: "📦"},
+		{code: "TEXT", name: "notes", want: "📝"},
+		{code: "HTft", name: "partial", want: "⏳"},
+		{code: "rohd", name: "disk", want: "💾"},
+		{code: "????", name: "mystery", want: "📄"},
+		// Servers call files they have no type for text; the extension
+		// says better what they are.
+		{code: "TEXT", name: "demo-track.MP3", want: "🎵"},
+		{code: "TEXT", name: "StuffIt Expander.sit", want: "📦"},
+		{code: "TEXT", name: "readme.txt", want: "📝"},
 	}
 	for _, tt := range tests {
 		var code [4]byte
 		copy(code[:], tt.code)
-		if got := fileTypeEmoji(code); got != tt.want {
-			t.Errorf("fileTypeEmoji(%q) = %q, want %q", tt.code, got, tt.want)
+		if got := fileTypeEmoji(code, tt.name); got != tt.want {
+			t.Errorf("fileTypeEmoji(%q, %q) = %q, want %q", tt.code, tt.name, got, tt.want)
 		}
 	}
 
-	folder := fileItem{name: "Folder", isFolder: true}
-	if folder.FilterValue() != "Folder" || folder.Title() != "📁 Folder" || folder.Description() != "Folder" {
-		t.Fatalf("folder presentation = %q / %q / %q", folder.FilterValue(), folder.Title(), folder.Description())
+	folder := fileItem{name: "Folder", isFolder: true, size: 3}
+	if cells := folder.Cells(); folder.FilterValue() != "Folder" || ansi.Strip(cells[0]) != "📁 Folder" || cells[1] != "3 items" {
+		t.Fatalf("folder presentation = %q / %q", folder.FilterValue(), cells)
+	}
+	if cells := (fileItem{name: "One", isFolder: true, size: 1}).Cells(); cells[1] != "1 item" {
+		t.Fatalf("folder of one item = %q", cells)
 	}
 	file := fileItem{name: "File", size: 12 * 1024, fileType: [4]byte{'T', 'E', 'X', 'T'}}
-	if file.Title() != "📝 File" || file.Description() != "12.0 KB" {
-		t.Fatalf("file presentation = %q / %q", file.Title(), file.Description())
+	if cells := file.Cells(); cells[0] != "📝 File" || cells[1] != "12.0 KB" {
+		t.Fatalf("file presentation = %q", cells)
 	}
-	delegate := newFileDelegate()
-	if len(delegate.ShortHelp()) != 5 || len(delegate.FullHelp()) != 1 {
+	if delegate := newFileDelegate(false); len(delegate.ShortHelp()) != 5 || len(delegate.FullHelp()) != 1 {
 		t.Fatal("file delegate help is incomplete")
+	}
+	if delegate := newFileDelegate(true); len(delegate.ShortHelp()) != 6 || delegate.ShortHelp()[1].Help().Desc != "up a folder" {
+		t.Fatal("file delegate in a folder does not offer going up")
 	}
 }
 

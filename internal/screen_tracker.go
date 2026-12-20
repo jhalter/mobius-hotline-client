@@ -34,7 +34,7 @@ func NewTrackerScreen(servers []hotline.ServerRecord, m *Model) *TrackerScreen {
 		items[i] = trackerItem{server: srv}
 	}
 
-	l := list.New(items, newTrackerDelegate(), max(m.width-8, 1), max(m.height-8, 1))
+	l := list.New(items, newTrackerDelegate(), max(m.width-8, 1), max(m.height-7, 1))
 	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
 	l.SetShowTitle(false)
@@ -101,7 +101,7 @@ func (s *TrackerScreen) View() tea.View {
 func (s *TrackerScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(max(width-8, 1), max(height-8, 1))
+	s.list.SetSize(max(width-8, 1), max(height-7, 1))
 }
 
 // trackerItem represents a server in the tracker list

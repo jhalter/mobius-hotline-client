@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -18,24 +19,73 @@ func TestFilesScreenDownloadsSelectedFolderWithCtrlD(t *testing.T) {
 	screen := NewFilesScreen(m)
 	screen.SetFilePath([]string{"Top"})
 	screen.list.SetItems([]list.Item{
-		fileItem{name: "<- Back", isFolder: true},
 		fileItem{name: "Album", isFolder: true},
 		fileItem{name: "song.mp3"},
 	})
 
-	if _, cmd := screen.Update(ctrlKey('d')); cmd != nil {
-		t.Fatal("ctrl+d on the back entry started a download")
-	}
-	screen.list.Select(1)
 	_, cmd := screen.Update(ctrlKey('d'))
 	got := runCommandAs[FilesDownloadMsg](t, cmd)
 	if got.FileName != "Album" || !got.IsFolder || len(got.FilePath) != 1 || got.FilePath[0] != "Top" {
 		t.Fatalf("folder download request = %#v", got)
 	}
-	screen.list.Select(2)
+	screen.list.Select(1)
 	_, cmd = screen.Update(ctrlKey('d'))
 	if got := runCommandAs[FilesDownloadMsg](t, cmd); got.FileName != "song.mp3" || got.IsFolder {
 		t.Fatalf("file download request = %#v", got)
+	}
+}
+
+func TestFilesScreenBackspaceGoesUpAFolder(t *testing.T) {
+	m := newTestModel(t)
+	screen := NewFilesScreen(m)
+	backspace := specialKey(tea.KeyBackspace)
+	if _, cmd := screen.Update(backspace); cmd != nil {
+		t.Fatal("backspace at the top of the files did something")
+	}
+
+	screen.SetFilePath([]string{"Top", "Sub"})
+	// A file may have any name, even the one the back entry used to have.
+	screen.SetFiles([]hotline.FileNameWithInfo{{Name: []byte("<- Back"), Type: [4]byte{'T', 'E', 'X', 'T'}}})
+	if len(screen.list.Items()) != 1 {
+		t.Fatalf("items = %#v, want only the folder's file", screen.list.Items())
+	}
+	_, cmd := screen.Update(backspace)
+	got := runCommandAs[FilesNavigateMsg](t, cmd)
+	if len(got.Path) != 1 || got.Path[0] != "Top" {
+		t.Fatalf("backspace navigated to %#v, want [Top]", got.Path)
+	}
+	if screen.filePath[1] != "Sub" {
+		t.Fatal("going up changed the screen's path before the server answered")
+	}
+
+	_, cmd = screen.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := runCommandAs[FilesDownloadMsg](t, cmd); got.FileName != "<- Back" {
+		t.Fatalf("enter on a file named like the old back entry = %#v", got)
+	}
+}
+
+func TestFilesScreenTitleIsABreadcrumb(t *testing.T) {
+	m := newTestModel(t)
+	m.width, m.height = 100, 30
+	screen := NewFilesScreen(m)
+	screen.SetSize(m.width, m.height)
+	if got := screen.title(); got != "Files" {
+		t.Fatalf("top-level title = %q", got)
+	}
+	screen.SetFilePath([]string{"Mac Software", "Utilities"})
+	if got := screen.title(); got != "Files › Mac Software › Utilities" {
+		t.Fatalf("folder title = %q", got)
+	}
+	view := ansi.Strip(screen.View().Content)
+	if !strings.Contains(view, "╭─ Files › Mac Software › Utilities ─") {
+		t.Fatalf("breadcrumb is not in the panel's top border:\n%s", view)
+	}
+
+	// A path too long for the window keeps where the user is.
+	screen.SetFilePath([]string{strings.Repeat("Deep ", 30), "Here"})
+	got := screen.title()
+	if !strings.HasPrefix(got, "Files › …") || !strings.HasSuffix(got, " › Here") || ansi.StringWidth(got) > m.width-12 {
+		t.Fatalf("long breadcrumb = %q", got)
 	}
 }
 
@@ -215,5 +265,37 @@ func TestTasksScreenShowsFolderItemCounts(t *testing.T) {
 	view := ansi.Strip(NewTasksScreen(m).View().Content)
 	if !strings.Contains(view, "3 / 9 items") || !strings.Contains(view, "4 items") {
 		t.Fatalf("tasks view omitted folder item counts: %q", view)
+	}
+}
+
+func TestFilesCursorStartsAtTheTopOrOnTheFolderLeft(t *testing.T) {
+	m := newTestModel(t)
+	screen := NewFilesScreen(m)
+	folder := func(name string) hotline.FileNameWithInfo {
+		return hotline.FileNameWithInfo{Name: []byte(name), Type: [4]byte{'f', 'l', 'd', 'r'}}
+	}
+	selected := func() string { return screen.list.SelectedItem().(fileItem).name }
+
+	screen.SetFiles([]hotline.FileNameWithInfo{folder("A"), folder("B"), folder("C")})
+	screen.list.Select(2)
+	// The same folder listed again keeps the cursor.
+	screen.SetFilePath(nil)
+	screen.SetFiles([]hotline.FileNameWithInfo{folder("A"), folder("B"), folder("C")})
+	if got := selected(); got != "C" {
+		t.Fatalf("relisting the folder moved the cursor to %q", got)
+	}
+
+	// Opening C starts at its top, not on the row C was on.
+	screen.SetFilePath([]string{"C"})
+	screen.SetFiles([]hotline.FileNameWithInfo{folder("x"), folder("y"), folder("z")})
+	if got := selected(); got != "x" {
+		t.Fatalf("a new folder's cursor is on %q, want the top", got)
+	}
+
+	// Going back up puts the cursor on C.
+	screen.SetFilePath(nil)
+	screen.SetFiles([]hotline.FileNameWithInfo{folder("A"), folder("B"), folder("C")})
+	if got := selected(); got != "C" {
+		t.Fatalf("after going up the cursor is on %q, want the folder left", got)
 	}
 }

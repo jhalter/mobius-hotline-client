@@ -154,7 +154,7 @@ func NewNewsScreen(m *Model) *NewsScreen {
 	style.StyleList(&l)
 	l.SetShowTitle(false)
 	l.SetFilteringEnabled(true)
-	l.SetShowStatusBar(true)
+	showStatusBarWhenFilled(&l)
 	l.SetShowHelp(true)
 	l.DisableQuitKeybindings()
 
@@ -180,7 +180,7 @@ func (s *NewsScreen) SetCategories(categories []newsItem) {
 	style.StyleList(&s.list)
 	s.list.SetShowTitle(false)
 	s.list.SetFilteringEnabled(true)
-	s.list.SetShowStatusBar(true)
+	showStatusBarWhenFilled(&s.list)
 	s.list.SetShowHelp(true)
 	s.list.DisableQuitKeybindings()
 	s.isViewingCategory = false

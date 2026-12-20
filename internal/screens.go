@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/viewport"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -154,9 +155,9 @@ func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%d:%02d", m, s)
 }
 
-// Rows a subscreen's frame takes around its content: the border, the padding
-// and the title, and the margin around the panel.
-const subscreenChromeRows = 5 + style.SubscreenMarginRows
+// Rows a subscreen's frame takes around its content: the border, with the
+// title set into it, the padding, and the margin around the panel.
+const subscreenChromeRows = 4 + style.SubscreenMarginRows
 
 // subscreenSideMargin is the columns a subscreen keeps clear of the window's
 // edges: its border and padding, and a margin outside them.
@@ -174,7 +175,35 @@ type formFit struct {
 // newFormFit measures form, built maxWidth wide, for a screen that draws
 // chromeRows rows around it.
 func newFormFit(form *huh.Form, maxWidth, chromeRows int) formFit {
-	return formFit{maxWidth: maxWidth, height: lipgloss.Height(form.View()), chromeRows: chromeRows}
+	return formFit{maxWidth: maxWidth, height: formHeight(form), chromeRows: chromeRows}
+}
+
+// formHeight is the height form needs to show all of its fields: the least
+// height at which it shows every line it shows when given plenty of room.
+// The form's own height can't be trusted for this. Huh measures a group when
+// the group is made, before the form's width wraps its fields' text, so the
+// form can come out a row or two short and cut off its last field.
+func formHeight(form *huh.Form) int {
+	natural := lipgloss.Height(form.View())
+	const slack = 20
+	all := visibleLines(form.WithHeight(natural + slack).View())
+	for h := max(natural-2, 1); h < natural+slack; h++ {
+		if visibleLines(form.WithHeight(h).View()) == all {
+			return h
+		}
+	}
+	return natural
+}
+
+// visibleLines is the text of a view's non-blank lines, without styling.
+func visibleLines(view string) string {
+	var lines []string
+	for _, line := range strings.Split(ansi.Strip(view), "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // apply sizes form for a width × height screen.
@@ -215,5 +244,20 @@ func layoutScrollingPanel(vp *viewport.Model, h *help.Model, keys help.KeyMap, w
 // subscreenListSize is the size of a list drawn inside RenderSubscreen on a
 // screen of the given size.
 func subscreenListSize(width, height int) (int, int) {
-	return max(width-10, 0), max(height-10, 0)
+	return max(width-10, 0), max(height-9, 0)
+}
+
+// newFormConfirm starts a confirm field for a form. Huh centers a confirm's
+// buttons under its title and description, so a field with a long
+// description would set its buttons apart from the others; keeping them on
+// the left lines every field up.
+func newFormConfirm() *huh.Confirm {
+	return huh.NewConfirm().WithButtonAlignment(lipgloss.Left)
+}
+
+// showStatusBarWhenFilled shows a list's status bar, which counts its items,
+// only while there are items to count. An empty list's status bar says
+// "No items" just above the list's own empty message.
+func showStatusBarWhenFilled(l *list.Model) {
+	l.SetShowStatusBar(len(l.Items()) > 0)
 }

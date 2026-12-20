@@ -181,7 +181,7 @@ func NewAccountsScreen(accounts []accountItem, userAccess hotline.AccessBitmap, 
 		items[i] = acct
 	}
 
-	l := list.New(items, newAccountDelegate(), m.width-8, m.sessionScreenHeight()-11)
+	l := list.New(items, newAccountDelegate(), m.width-8, m.sessionScreenHeight()-10)
 	style.StyleList(&l)
 	l.SetShowTitle(false)
 	l.SetFilteringEnabled(true)
@@ -269,7 +269,7 @@ func (s *AccountsScreen) View() tea.View {
 func (s *AccountsScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(width-8, height-11)
+	s.list.SetSize(width-8, height-10)
 }
 
 // UpdateAccounts refreshes the account list with new data

@@ -107,8 +107,10 @@ func (s *HomeScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 // and the cursor beside it when it is selected.
 func homeMenuItem(hotkey, label string, selected bool) string {
 	theme := style.CurrentTheme
+	// TextOnHighlight is the text color each theme picks to read on its
+	// brand color; the panel's dark background did not read on red.
 	keycap := lipgloss.NewStyle().
-		Foreground(theme.BackgroundPanel).
+		Foreground(theme.TextOnHighlight).
 		Background(theme.HotlineRed).
 		Bold(true).
 		Padding(0, 1).

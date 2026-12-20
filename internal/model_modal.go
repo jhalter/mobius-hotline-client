@@ -324,7 +324,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			m.PopScreen()
 			return nil
 		}
-		if msg.ButtonClicked == "Exit" {
+		if msg.ButtonClicked == "Disconnect" {
 			// Signal that client is initiating disconnect
 			m.clearPendingAgreement(session)
 			session.clientDisconnecting = true

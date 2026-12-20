@@ -282,8 +282,11 @@ func TestComposeTitleSitsAtTheTopAndCounterNearsTheLimit(t *testing.T) {
 	lines := strings.Split(ansi.Strip(screen.View().Content), "\n")
 	for i, line := range lines {
 		if strings.Contains(line, "╭") {
-			if !strings.Contains(lines[i+1], "Message to Halcyon") {
-				t.Fatalf("title is not on the first row inside the border: %q", lines[i+1])
+			if !strings.Contains(line, "╭─ Message to Halcyon ─") {
+				t.Fatalf("title is not set into the top border: %q", line)
+			}
+			if !strings.Contains(lines[i+1], "Write a message") {
+				t.Fatalf("the message box is not on the first row inside the border: %q", lines[i+1])
 			}
 			break
 		}
@@ -316,5 +319,42 @@ func TestComposeCounterFollowsTyping(t *testing.T) {
 	_, _ = screen.Update(tea.PasteMsg{Content: strings.Repeat("x", 950)})
 	if screen.message != strings.Repeat("x", 950) || !strings.Contains(ansi.Strip(screen.charCounter()), "950/1000") {
 		t.Fatalf("message %d long, counter %q", len(screen.message), ansi.Strip(screen.charCounter()))
+	}
+}
+
+func TestSettingsToggleButtonsLineUp(t *testing.T) {
+	m := newTestModel(t)
+	// Room for the whole form, whose last toggle used to be cut off.
+	m.width, m.height = 100, 50
+	screen, _ := NewSettingsScreen(m.prefs, m)
+	var columns []int
+	for _, line := range strings.Split(ansi.Strip(screen.form.View()), "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "On" && fields[1] == "Off" {
+			columns = append(columns, strings.Index(line, "On"))
+		}
+	}
+	if len(columns) != 4 {
+		t.Fatalf("found %d rows of On/Off buttons, want 4:\n%s", len(columns), ansi.Strip(screen.form.View()))
+	}
+	for _, column := range columns {
+		if column != columns[0] {
+			t.Fatalf("toggle buttons start at columns %v, want one column", columns)
+		}
+	}
+}
+
+func TestEmptyNewsSaysNoItemsOnce(t *testing.T) {
+	m := newTestModel(t)
+	screen := NewNewsScreen(m)
+	if n := strings.Count(ansi.Strip(screen.View().Content), "No items"); n != 1 {
+		t.Fatalf("empty news says No items %d times", n)
+	}
+	screen.SetCategories(nil)
+	if n := strings.Count(ansi.Strip(screen.View().Content), "No items"); n != 1 {
+		t.Fatalf("news with no categories says No items %d times", n)
+	}
+	screen.SetCategories([]newsItem{{name: "General"}})
+	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "1 item") {
+		t.Fatalf("news with a category does not count it:\n%s", view)
 	}
 }

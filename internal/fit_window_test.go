@@ -257,7 +257,7 @@ var resetThenText = regexp.MustCompile(`\x1b\[0?m[^\x1b]`)
 func TestDialogsFillTheirBackground(t *testing.T) {
 	m := newTestModel(t)
 	for _, modal := range []*ModalScreen{
-		NewModalScreen(ModalTypeDisconnect, "Disconnect from the server?", "", []string{"Cancel", "Exit"}, m),
+		NewModalScreen(ModalTypeDisconnect, "Disconnect from the server?", "", []string{"Cancel", "Disconnect"}, m),
 		NewModalScreen(ModalTypeError, "Connection Error", "it broke", []string{"OK"}, m),
 	} {
 		for i, line := range strings.Split(modal.View().Content, "\n") {

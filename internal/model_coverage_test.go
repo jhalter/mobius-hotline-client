@@ -234,7 +234,7 @@ func TestDisconnectAndAgreementActionsSelectRemainingSession(t *testing.T) {
 		buttonText string
 	}{
 		{"agreement declined", ModalTypeAgreement, "Disagree"},
-		{"disconnect confirmed", ModalTypeDisconnect, "Exit"},
+		{"disconnect confirmed", ModalTypeDisconnect, "Disconnect"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTestModel(t)

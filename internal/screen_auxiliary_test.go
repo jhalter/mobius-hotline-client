@@ -28,10 +28,13 @@ func TestBookmarkScreenItemsKeysAndDeletion(t *testing.T) {
 	if !ok {
 		t.Fatalf("first item has type %T, want bookmarkItem", screen.list.Items()[0])
 	}
-	if item.FilterValue() != "First first.example:5500" || item.Title() != "First" || item.Description() != "first.example:5500" || item.index != 0 {
-		t.Fatalf("bookmark presentation = %q / %q / %q / %d", item.FilterValue(), item.Title(), item.Description(), item.index)
+	if cells := item.Cells(); item.FilterValue() != "First first.example:5500" || !reflect.DeepEqual(cells, []string{"First 🔒", "first.example:5500", "alice"}) || item.index != 0 {
+		t.Fatalf("bookmark presentation = %q / %q / %d", item.FilterValue(), cells, item.index)
 	}
-	delegate := newBookmarkDelegate()
+	if cells := screen.list.Items()[1].(bookmarkItem).Cells(); cells[2] != "guest" {
+		t.Fatalf("a bookmark without a login shows %q, want guest", cells[2])
+	}
+	delegate := newBookmarkDelegate(bookmarks, 100)
 	if len(delegate.ShortHelp()) != 4 || len(delegate.FullHelp()) != 1 {
 		t.Fatalf("bookmark delegate help = %d short groups / %d full groups", len(delegate.ShortHelp()), len(delegate.FullHelp()))
 	}
@@ -180,8 +183,8 @@ func TestTrackerScreenItemsKeysFilteringAndView(t *testing.T) {
 	if !strings.Contains(view, "Tracker Servers") || !strings.Contains(view, "Secure Place") {
 		t.Fatalf("tracker view omitted content: %q", view)
 	}
-	if screen.list.Width() != 113 || screen.list.Height() != 40 {
-		t.Fatalf("tracker list size after SetSize = %dx%d, want 113x40", screen.list.Width(), screen.list.Height())
+	if screen.list.Width() != 113 || screen.list.Height() != 41 {
+		t.Fatalf("tracker list size after SetSize = %dx%d, want 113x41", screen.list.Width(), screen.list.Height())
 	}
 }
 
@@ -425,8 +428,9 @@ func TestFilePickerScreenSelectsFileAndTracksLocation(t *testing.T) {
 	_, cmd = screen.Update(specialKey(tea.KeyEscape))
 	runCommandAs[FilePickerCancelledMsg](t, cmd)
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 101, Height: 42})
-	// The frame, title and margin take seven rows, then a blank line and the help.
-	if screen.width != 101 || screen.height != 42 || screen.filePicker.Height() != 33 {
+	// The frame, with the title in its border, and the margin take six rows,
+	// then a blank line and the help.
+	if screen.width != 101 || screen.height != 42 || screen.filePicker.Height() != 34 {
 		t.Fatalf("file-picker size = %dx%d, component height = %d", screen.width, screen.height, screen.filePicker.Height())
 	}
 }
@@ -458,7 +462,7 @@ func TestLogsScreenContentScrollingSizingAndCancellation(t *testing.T) {
 		t.Fatal("logs initialization or help is incomplete")
 	}
 	screen.SetSize(80, 20)
-	if screen.viewport.Width() != 70 || screen.viewport.Height() != 10 {
+	if screen.viewport.Width() != 70 || screen.viewport.Height() != 11 {
 		t.Fatalf("logs viewport size = %dx%d", screen.viewport.Width(), screen.viewport.Height())
 	}
 	if !strings.Contains(ansi.Strip(screen.View().Content), "Logs") {
@@ -502,8 +506,9 @@ func TestMessageBoardScreenContentKeysAccessAndSizing(t *testing.T) {
 		t.Fatalf("initial message-board size = %dx%d, want %dx%d", screen.width, screen.height, m.width, m.sessionScreenHeight())
 	}
 	screen.SetSize(82, 22)
-	// The frame, title and margin take seven rows, then a blank line and the help.
-	if screen.viewport.Width() != 72 || screen.viewport.Height() != 13 {
+	// The frame, with the title in its border, and the margin take six rows,
+	// then a blank line and the help.
+	if screen.viewport.Width() != 72 || screen.viewport.Height() != 14 {
 		t.Fatalf("message-board viewport size = %dx%d", screen.viewport.Width(), screen.viewport.Height())
 	}
 	view := ansi.Strip(screen.View().Content)

@@ -176,7 +176,7 @@ func NewAccountEditScreen(account *accountItem, userAccess hotline.AccessBitmap,
 		screen.selectedPerms, accessBits)
 
 	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 60, 6)
+	screen.fit = newFormFit(screen.form, 60, 5)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }

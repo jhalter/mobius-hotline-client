@@ -10,7 +10,7 @@ import (
 // ServerScreen message handlers
 
 func (m *Model) handleServerDisconnectRequestedMsg() tea.Cmd {
-	m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect from the server?", "", []string{"Cancel", "Exit"}, m)
+	m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect from the server?", "", []string{"Cancel", "Disconnect"}, m)
 	m.PushScreen(ScreenModal)
 	return m.modalScreen.Init()
 }

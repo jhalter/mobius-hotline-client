@@ -147,15 +147,15 @@ func TestAgreementAndDisconnectModalActions(t *testing.T) {
 		session := newTestSession("one")
 		m.sessions = []*ServerSession{session}
 		m.activeSessionIndex = 0
-		m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect", "", []string{"Cancel", "Exit"}, m)
+		m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect", "", []string{"Cancel", "Disconnect"}, m)
 		m.PushScreen(ScreenModal)
 		_ = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypeDisconnect, "Cancel", ""))
 		if m.CurrentScreen() != ScreenHome || len(m.sessions) != 1 {
 			t.Fatal("cancel did not preserve session and close modal")
 		}
-		m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect", "", []string{"Cancel", "Exit"}, m)
+		m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect", "", []string{"Cancel", "Disconnect"}, m)
 		m.PushScreen(ScreenModal)
-		_ = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypeDisconnect, "Exit", ""))
+		_ = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypeDisconnect, "Disconnect", ""))
 		if len(m.sessions) != 0 || m.CurrentScreen() != ScreenHome {
 			t.Fatal("exit did not remove session")
 		}

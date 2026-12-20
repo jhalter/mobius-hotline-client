@@ -31,10 +31,11 @@ func quickviewFrameTick(sessionID string, seq uint64, delay time.Duration) tea.C
 	})
 }
 
-// The panel's content starts inside its border and padding, below the title.
+// The panel's content starts inside its border, which holds the title, and
+// its padding.
 const (
 	quickviewContentX = 2
-	quickviewContentY = 3
+	quickviewContentY = 2
 )
 
 type quickviewKeyMap struct {

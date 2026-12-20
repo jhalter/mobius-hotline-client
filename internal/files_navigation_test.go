@@ -20,9 +20,16 @@ func folderItem(name string) hotline.FileNameWithInfo {
 // the request that leads to. It returns the request.
 func pressInFiles(t *testing.T, m *Model, session *ServerSession, conn *recordingConn, row int) hotline.Transaction {
 	t.Helper()
-	before := len(conn.transactions(t))
 	session.filesScreen.list.Select(row)
-	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	return keyInFiles(t, m, session, conn, tea.KeyPressMsg{Code: tea.KeyEnter})
+}
+
+// keyInFiles presses key in the files list and sends the file list request
+// that leads to. It returns the request.
+func keyInFiles(t *testing.T, m *Model, session *ServerSession, conn *recordingConn, key tea.KeyPressMsg) hotline.Transaction {
+	t.Helper()
+	before := len(conn.transactions(t))
+	_, cmd := m.Update(key)
 	for _, msg := range runCommands(t, cmd) {
 		_, cmd = m.Update(msg)
 		runOutbox(t, m, session, cmd)
@@ -44,7 +51,7 @@ func TestFilesStayInTheirFolderWhenTheServerRefusesAListing(t *testing.T) {
 
 	// Back to the top folder asks for it without a path, as opening the
 	// files does: some servers refuse a path with an empty name.
-	back := pressInFiles(t, m, session, conn, 0)
+	back := keyInFiles(t, m, session, conn, tea.KeyPressMsg{Code: tea.KeyBackspace})
 	if field := back.GetField(hotline.FieldFilePath); field != nil && len(field.Data) != 0 {
 		t.Fatalf("top folder request carries path %v", field.Data)
 	}
@@ -69,7 +76,7 @@ func TestFilesStayInTheirFolderWhenTheServerRefusesAListing(t *testing.T) {
 	}
 
 	// A subfolder still opens under the folder on screen.
-	open := pressInFiles(t, m, session, conn, 1)
+	open := pressInFiles(t, m, session, conn, 0)
 	if !bytes.Equal(open.GetField(hotline.FieldFilePath).Data, hotline.EncodeFilePath("Hotline/Client")) {
 		t.Fatalf("subfolder request path = %v", open.GetField(hotline.FieldFilePath).Data)
 	}

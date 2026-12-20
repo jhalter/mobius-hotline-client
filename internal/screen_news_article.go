@@ -62,7 +62,7 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 					return nil
 				}),
 
-			huh.NewConfirm().
+			newFormConfirm().
 				Key("confirm").
 				Title("Post this article?").
 				Affirmative("Post").
@@ -83,7 +83,7 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 	}
 
 	cmd := form.Init()
-	screen.fit = newFormFit(screen.form, 60, 5)
+	screen.fit = newFormFit(screen.form, 60, 4)
 	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
 	return screen, cmd
 }
