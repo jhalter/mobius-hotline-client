@@ -557,8 +557,8 @@ func RenderSubscreen(w, h int, title, content string) string {
 // screens that do not size their content to the window.
 var OnSubscreenClip func(title string)
 
-// renderSubscreen frames title and content in frame, centered in a w × h
-// window. A title too long for the window is cut short, and content that
+// renderSubscreen frames title and content in frame, a solid panel centered
+// in a w × h window. A title too long for the window is cut short, and content that
 // would not fit is clipped, so the frame never runs past the window's edge.
 func renderSubscreen(frame lipgloss.Style, w, h int, title, content string) string {
 	innerWidth := max(w-frame.GetHorizontalFrameSize(), 1)
@@ -568,12 +568,14 @@ func renderSubscreen(frame lipgloss.Style, w, h int, title, content string) stri
 		OnSubscreenClip(title)
 	}
 	body = lipgloss.NewStyle().MaxWidth(innerWidth).MaxHeight(innerHeight).Render(body)
+	// A solid panel, like the dialogs', set off from the pattern around it.
+	panel := frame.Background(CurrentTheme.BackgroundPanel).BorderBackground(CurrentTheme.BackgroundBackdrop)
 	return lipgloss.Place(
 		w,
 		h,
 		lipgloss.Center,
 		lipgloss.Center,
-		RenderGradientBorder(frame, body, CurrentTheme.FocusGradient...),
+		RenderGradientBorder(panel, fillBackground(body), CurrentTheme.FocusGradient...),
 		BackdropWhitespace()...,
 	)
 }

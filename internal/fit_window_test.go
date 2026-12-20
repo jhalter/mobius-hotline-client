@@ -134,7 +134,7 @@ func fitCases() []screenCase {
 			push(m, ScreenLegacyNewsPost)
 		}},
 		{"message board", func(t *testing.T, m *Model, s *ServerSession) {
-			s.messageBoardScreen = NewMessageBoardScreen(strings.Repeat(long+"\r", 60), m)
+			s.messageBoardScreen = NewMessageBoardScreen(strings.Repeat(long+"\n", 60), m)
 			push(m, ScreenMessageBoard)
 		}},
 		{"files", func(t *testing.T, m *Model, s *ServerSession) {
@@ -239,5 +239,24 @@ func TestDialogsFillTheirBackground(t *testing.T) {
 				t.Fatalf("%q row %d has text off the dialog background: %q", modal.title, i, line)
 			}
 		}
+	}
+}
+
+func TestFullWindowScreensSitOnASolidPanel(t *testing.T) {
+	for _, c := range fitCases() {
+		if c.name == "server" || c.name == "home" {
+			continue // not drawn in a subscreen frame
+		}
+		t.Run(c.name, func(t *testing.T) {
+			m, session := newServerUITestModel(t)
+			m.imageCellsKnown = false
+			_, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+			c.open(t, m, session)
+			for i, line := range strings.Split(m.View().Content, "\n") {
+				if loc := resetThenText.FindStringIndex(line); loc != nil {
+					t.Fatalf("row %d has text off the panel background at %d: %q", i, loc[0], line)
+				}
+			}
+		})
 	}
 }

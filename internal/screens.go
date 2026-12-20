@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/viewport"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -183,6 +185,27 @@ func (f formFit) apply(form *huh.Form, width, height int) *huh.Form {
 		form = form.WithHeight(max(target-extra, 1))
 	}
 	return form
+}
+
+// scrollingPanel lays out a subscreen that scrolls: the viewport, then a
+// blank line and the help, with how far down the viewport is beside it.
+func scrollingPanel(vp viewport.Model, help string) string {
+	return lipgloss.JoinVertical(lipgloss.Left,
+		vp.View(),
+		"",
+		help+"  "+fmt.Sprintf("%3.f%%", vp.ScrollPercent()*100),
+	)
+}
+
+// layoutScrollingPanel sizes the viewport and help of a scrollingPanel for a
+// width × height screen. The help takes more rows while it shows every key.
+func layoutScrollingPanel(vp *viewport.Model, h *help.Model, keys help.KeyMap, width, height int) {
+	contentWidth := max(width-10, 20)
+	// The help shares its row with the scroll percentage.
+	h.SetWidth(contentWidth - 6)
+	helpRows := lipgloss.Height(h.View(keys))
+	vp.SetWidth(contentWidth)
+	vp.SetHeight(max(height-subscreenChromeRows-1-helpRows, 1))
 }
 
 // subscreenListSize is the size of a list drawn inside RenderSubscreen on a

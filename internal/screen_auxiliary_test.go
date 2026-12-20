@@ -502,7 +502,8 @@ func TestMessageBoardScreenContentKeysAccessAndSizing(t *testing.T) {
 		t.Fatalf("initial message-board size = %dx%d, want %dx%d", screen.width, screen.height, m.width, m.sessionScreenHeight())
 	}
 	screen.SetSize(82, 22)
-	if screen.viewport.Width() != 72 || screen.viewport.Height() != 12 {
+	// The frame and title take five rows, then a blank line and the help.
+	if screen.viewport.Width() != 72 || screen.viewport.Height() != 15 {
 		t.Fatalf("message-board viewport size = %dx%d", screen.viewport.Width(), screen.viewport.Height())
 	}
 	view := ansi.Strip(screen.View().Content)

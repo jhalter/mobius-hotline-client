@@ -173,7 +173,9 @@ while another screen is in front.
 Every screen must fit the window it is given, at any size; the
 `TestEveryScreenFitsTheWindow` test opens each one, with long content, in
 several window sizes. Server screens are given the window less the tab bar
-(`Model.sessionScreenHeight`). `style.RenderSubscreen` cuts a long title
+(`Model.sessionScreenHeight`). `style.RenderSubscreen` draws a screen as a
+solid panel on the background pattern, like the dialogs, so every screen
+should use it rather than framing itself. It also cuts a long title
 short and clips content that would push its frame past the window, but that
 is a safety net, and the test fails when it clips: lists size themselves with
 `subscreenListSize`, and huh forms with `formFit`, which scrolls a form to its

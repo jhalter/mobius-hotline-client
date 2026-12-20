@@ -1,16 +1,13 @@
 package internal
 
 import (
-	"fmt"
-
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
-	"github.com/muesli/reflow/wordwrap"
 )
 
 // Messages sent from MessageBoardScreen to parent
@@ -80,17 +77,16 @@ func NewMessageBoardScreen(content string, m *Model) *MessageBoardScreen {
 		),
 	}
 
-	vp := viewport.New(viewport.WithWidth(m.width-10), viewport.WithHeight(m.sessionScreenHeight()-10))
-	vp.SetContent(content)
-
-	return &MessageBoardScreen{
-		viewport: vp,
+	screen := &MessageBoardScreen{
+		viewport: viewport.New(),
 		width:    m.width,
 		height:   m.sessionScreenHeight(),
 		help:     style.NewHelp(),
 		keys:     keys,
 		content:  content,
 	}
+	screen.layout()
+	return screen
 }
 
 // Init implements tea.Model
@@ -117,37 +113,20 @@ func (s *MessageBoardScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *MessageBoardScreen) View() tea.View {
-	content := lipgloss.Place(
-		s.width,
-		s.height-10,
-		lipgloss.Center,
-		lipgloss.Center,
-		style.RenderGradientBorder(style.SubScreenStyle,
-			lipgloss.JoinVertical(
-				lipgloss.Left,
-				style.SubTitleStyle.Render(style.GradientTitle("Message Board")),
-				wordwrap.String(s.viewport.View(), 58),
-				" ",
-				lipgloss.JoinHorizontal(
-					lipgloss.Left,
-					s.help.View(s.keys),
-					"  ", // Spacer
-					fmt.Sprintf("%3.f%%", s.viewport.ScrollPercent()*100),
-				),
-			),
-			style.CurrentTheme.FocusGradient...,
-		),
-		style.BackdropWhitespace()...,
-	)
-	return tea.NewView(content)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Message Board", scrollingPanel(s.viewport, s.help.View(s.keys))))
 }
 
 // SetSize updates dimensions
 func (s *MessageBoardScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.viewport.SetWidth(width - 10)
-	s.viewport.SetHeight(height - 10)
+	s.layout()
+}
+
+// layout fits the viewport to the screen and wraps the board to it.
+func (s *MessageBoardScreen) layout() {
+	layoutScrollingPanel(&s.viewport, &s.help, s.keys, s.width, s.height)
+	s.viewport.SetContent(ansi.Wrap(linkify(s.content), s.viewport.Width(), ""))
 }
 
 // handleKeys handles keyboard input
@@ -155,6 +134,7 @@ func (s *MessageBoardScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.C
 	switch msg.String() {
 	case "?":
 		s.help.ShowAll = !s.help.ShowAll
+		s.layout()
 		return s, nil
 	case "esc":
 		return s, func() tea.Msg { return MessageBoardCancelledMsg{} }

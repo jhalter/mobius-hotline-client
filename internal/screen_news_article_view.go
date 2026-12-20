@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"fmt"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -100,10 +99,8 @@ func NewNewsArticleViewScreen(
 		),
 	}
 
-	vp := viewport.New(viewport.WithWidth(m.width-10), viewport.WithHeight(m.sessionScreenHeight()-10))
-
 	screen := &NewsArticleViewScreen{
-		viewport:  vp,
+		viewport:  viewport.New(),
 		width:     m.width,
 		height:    m.sessionScreenHeight(),
 		help:      style.NewHelp(),
@@ -116,7 +113,7 @@ func NewNewsArticleViewScreen(
 		path:      path,
 	}
 
-	screen.updateViewportContent()
+	screen.layout()
 	return screen
 }
 
@@ -174,37 +171,19 @@ func (s *NewsArticleViewScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *NewsArticleViewScreen) View() tea.View {
-	content := lipgloss.Place(
-		s.width,
-		s.height-10,
-		lipgloss.Left,
-		lipgloss.Center,
-		style.RenderGradientBorder(style.SubScreenStyle,
-			lipgloss.JoinVertical(
-				lipgloss.Left,
-				style.SubTitleStyle.Render(style.GradientTitle("News Article")),
-				s.viewport.View(),
-				" ",
-				lipgloss.JoinHorizontal(
-					lipgloss.Left,
-					s.help.View(s.keys),
-					"  ",
-					fmt.Sprintf("%3.f%%", s.viewport.ScrollPercent()*100),
-				),
-			),
-			style.CurrentTheme.FocusGradient...,
-		),
-		style.BackdropWhitespace()...,
-	)
-	return tea.NewView(content)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, "News Article", scrollingPanel(s.viewport, s.help.View(s.keys))))
 }
 
 // SetSize updates dimensions
 func (s *NewsArticleViewScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.viewport.SetWidth(width - 10)
-	s.viewport.SetHeight(height - 16) // Account for title, help bar, padding
+	s.layout()
+}
+
+// layout fits the viewport to the screen and wraps the article to it.
+func (s *NewsArticleViewScreen) layout() {
+	layoutScrollingPanel(&s.viewport, &s.help, s.keys, s.width, s.height)
 	s.updateViewportContent()
 }
 
@@ -213,6 +192,7 @@ func (s *NewsArticleViewScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, te
 	switch msg.String() {
 	case "?":
 		s.help.ShowAll = !s.help.ShowAll
+		s.layout()
 		return s, nil
 	case "esc":
 		return s, func() tea.Msg { return NewsArticleViewCancelledMsg{} }
