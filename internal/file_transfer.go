@@ -275,7 +275,7 @@ func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, 
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid server address: %w", err))
 	}
 
-	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", refNum)
+	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", uint32Value(refNum))
 
 	conn, err := dialFileTransfer(ftAddr, dialContext)
 	if err != nil {
@@ -293,7 +293,7 @@ func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, 
 	binary.BigEndian.PutUint32(handshake[8:12], transferSize) // Data size
 	// handshake[12:16] is RSVD (zeros)
 
-	m.logger.Info("Sending HTXF handshake", "refNum", refNum, "transferSize", transferSize)
+	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "transferSize", transferSize)
 	if err := writeFull(conn, handshake); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, "", fmt.Errorf("handshake failed: %w", err))
@@ -758,7 +758,7 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid server address: %w", err))
 	}
 
-	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", refNum)
+	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", uint32Value(refNum))
 
 	conn, err := dialFileTransfer(ftAddr, dialContext)
 	if err != nil {
@@ -776,7 +776,7 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 	binary.BigEndian.PutUint32(handshake[8:12], totalSize)
 	// handshake[12:16] remains zeros (reserved)
 
-	m.logger.Info("Sending HTXF handshake", "refNum", refNum, "totalSize", totalSize, "fileSize", fileInfo.Size())
+	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "totalSize", totalSize, "fileSize", fileInfo.Size())
 	if err := writeFull(conn, handshake); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("handshake failed: %w", err))

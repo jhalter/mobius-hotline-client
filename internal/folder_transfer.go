@@ -140,7 +140,7 @@ func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID
 		return failedTaskStatus(taskID, rootPath, fmt.Errorf("invalid server address: %w", err))
 	}
 
-	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", refNum)
+	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", uint32Value(refNum))
 	conn, err := dialFileTransfer(ftAddr, dialContext)
 	if err != nil {
 		m.logger.Error("File transfer connection failed", "err", err)
@@ -315,7 +315,7 @@ func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string
 		return failedTaskStatus(taskID, localRoot, fmt.Errorf("invalid server address: %w", err))
 	}
 
-	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", refNum)
+	m.logger.Info("Connecting to file transfer server", "addr", ftAddr, "refNum", uint32Value(refNum))
 	conn, err := dialFileTransfer(ftAddr, dialContext)
 	if err != nil {
 		m.logger.Error("File transfer connection failed", "err", err)

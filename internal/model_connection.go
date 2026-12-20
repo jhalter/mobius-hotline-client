@@ -101,7 +101,7 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 		ID:               uuid.New().String(),
 		DisplayName:      request.displayName,
 		Address:          addr,
-		hlClient:         hotline.NewClient(request.username, m.logger),
+		hlClient:         hotline.NewClient(request.username, newTransactionLogger(m.logger)),
 		useTLS:           request.useTLS,
 		screenHistory:    []Screen{ScreenServerUI},
 		pendingDownloads: make(map[[4]byte]string),

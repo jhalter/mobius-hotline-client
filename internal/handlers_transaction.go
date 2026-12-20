@@ -366,7 +366,7 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 			refNum: refNumBytes,
 		},
 	})
-	m.logger.Info("Upload transaction ID", "id", t.ID)
+	m.logger.Info("Upload transaction ID", "id", uint32Value(t.ID))
 
 	return nil, nil
 }
@@ -433,7 +433,7 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 
 	// Parse category list data from transaction fields
 	for _, f := range t.Fields {
-		m.logger.Debug("type", "f.Type", f.Type, "catlist", f.Type == hotline.FieldNewsCatListData15)
+		m.logger.Debug("News category list field", "fieldType", binary.BigEndian.Uint16(f.Type[:]), "catlist", f.Type == hotline.FieldNewsCatListData15)
 		if f.Type == hotline.FieldNewsCatListData15 {
 			if validateErr := validateNewsCategoryListData15(f.Data); validateErr != nil {
 				m.logger.Error("Error parsing category data", "err", validateErr)
