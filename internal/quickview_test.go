@@ -42,6 +42,8 @@ func TestQuickviewKindFor(t *testing.T) {
 		{"artwork.pict", "????", quickviewImage},
 		{"logo.pct", "TEXT", quickviewImage},
 		{"notes.txt", "????", quickviewText},
+		{"README.md", "TEXT", quickviewText},
+		{"guide.mkd", "????", quickviewText},
 		{"release.nfo", "????", quickviewText},
 		{"version 1.0", "TEXT", quickviewText}, // ".0" is not an extension
 		{"setup.exe", "TEXT", quickviewNone},   // Mobius's default type for an unknown extension

@@ -54,7 +54,8 @@ var quickviewImageExtensions = map[string]bool{
 }
 
 var quickviewTextExtensions = map[string]bool{
-	".txt": true, ".text": true, ".md": true, ".markdown": true, ".nfo": true,
+	".txt": true, ".text": true, ".md": true, ".markdown": true, ".mdown": true,
+	".mkd": true, ".mkdn": true, ".nfo": true,
 	".diz": true, ".log": true, ".csv": true, ".tsv": true, ".json": true,
 	".xml": true, ".htm": true, ".html": true, ".css": true, ".ini": true,
 	".cfg": true, ".conf": true, ".yml": true, ".yaml": true, ".toml": true,

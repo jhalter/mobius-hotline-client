@@ -43,11 +43,12 @@ type quickviewKeyMap struct {
 	Down     key.Binding
 	PageUp   key.Binding
 	PageDown key.Binding
+	Source   key.Binding // switches Markdown between formatted and source
 	Close    key.Binding
 }
 
 func (k quickviewKeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.PageUp, k.PageDown, k.Close}
+	return []key.Binding{k.Up, k.Down, k.PageUp, k.PageDown, k.Source, k.Close}
 }
 
 func (k quickviewKeyMap) FullHelp() [][]key.Binding {
@@ -77,6 +78,13 @@ type QuickviewScreen struct {
 
 	bodyWidth, bodyHeight int // the area the text or picture fills
 	imageCols, imageRows  int // the picture's box, in cells
+
+	// source shows a Markdown file as its plain text rather than formatted.
+	source bool
+	// markdown is the formatted Markdown, kept until the width it was
+	// wrapped to changes; markdownWidth 0 means there is none.
+	markdown      string
+	markdownWidth int
 }
 
 // NewQuickviewScreen opens a preview that waits for its download.
@@ -92,6 +100,7 @@ func NewQuickviewScreen(m *Model, seq uint64, fileName string, fileSize uint32) 
 			Down:     key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 			PageUp:   key.NewBinding(key.WithKeys("pgup", "b"), key.WithHelp("pgup", "page up")),
 			PageDown: key.NewBinding(key.WithKeys("pgdown", "f"), key.WithHelp("pgdn", "page down")),
+			Source:   key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "show source")),
 			Close:    key.NewBinding(key.WithKeys("space", "esc", "q"), key.WithHelp("space/esc", "close")),
 		},
 		seq:      seq,
@@ -115,6 +124,10 @@ func (s *QuickviewScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 			return s, func() tea.Msg { return QuickviewClosedMsg{} }
 		}
 		if !s.showsText() {
+			return s, nil
+		}
+		if key.Matches(msg, s.keys.Source) {
+			s.toggleSource()
 			return s, nil
 		}
 	case tea.MouseWheelMsg:
@@ -196,6 +209,20 @@ func (s *QuickviewScreen) showsText() bool {
 	return !s.loading && s.err == "" && s.content.kind == quickviewText
 }
 
+// showsMarkdown reports whether the preview is of a Markdown file, which it
+// can show formatted or as its source.
+func (s *QuickviewScreen) showsMarkdown() bool {
+	return s.showsText() && isMarkdownName(s.fileName) && strings.TrimSpace(s.content.text) != ""
+}
+
+// toggleSource switches a Markdown preview between formatted text and its
+// source, starting again from the top: the two don't line up.
+func (s *QuickviewScreen) toggleSource() {
+	s.source = !s.source
+	s.layout()
+	s.viewport.GotoTop()
+}
+
 // SetSize implements ScreenModel.
 func (s *QuickviewScreen) SetSize(width, height int) {
 	s.width = width
@@ -208,6 +235,12 @@ func (s *QuickviewScreen) layout() {
 	// Only text scrolls; the help leaves the scrolling keys out otherwise.
 	for _, binding := range []*key.Binding{&s.keys.Up, &s.keys.Down, &s.keys.PageUp, &s.keys.PageDown} {
 		binding.SetEnabled(s.showsText())
+	}
+	s.keys.Source.SetEnabled(s.showsMarkdown())
+	if s.source {
+		s.keys.Source.SetHelp("r", "show formatted")
+	} else {
+		s.keys.Source.SetHelp("r", "show source")
 	}
 	layoutScrollingPanel(&s.viewport, &s.help, s.keys, s.width, s.height)
 	s.bodyWidth, s.bodyHeight = s.viewport.Width(), s.viewport.Height()
@@ -245,11 +278,30 @@ func (s *QuickviewScreen) setText() {
 		return
 	}
 	text := ansi.Wrap(s.content.text, width, "")
+	if s.showsMarkdown() && !s.source {
+		if formatted, ok := s.formattedMarkdown(width); ok {
+			text = formatted
+		}
+	}
 	if s.content.truncated {
 		notice := fmt.Sprintf("— The preview shows the first %s of this file —", formatBytes(maxQuickviewTextBytes))
 		text += "\n\n" + muted.Render(ansi.Wrap(notice, width, ""))
 	}
 	s.viewport.SetContent(text)
+}
+
+// formattedMarkdown is the Markdown file formatted for width columns. A file
+// Glamour can't format is shown as plain text instead (ok is false).
+func (s *QuickviewScreen) formattedMarkdown(width int) (string, bool) {
+	if s.markdownWidth != width {
+		formatted, err := renderMarkdown(s.content.text, width)
+		if err != nil {
+			s.markdown, s.markdownWidth = "", 0
+			return "", false
+		}
+		s.markdown, s.markdownWidth = formatted, width
+	}
+	return s.markdown, true
 }
 
 // SetContent shows a finished preview and, for an animated picture, starts
@@ -258,6 +310,7 @@ func (s *QuickviewScreen) SetContent(sessionID string, content quickviewContent)
 	s.loading = false
 	s.cancel = nil
 	s.content = content
+	s.markdownWidth = 0
 	s.frame = 0
 	s.layout()
 	s.viewport.GotoTop()
@@ -308,5 +361,6 @@ func (s *QuickviewScreen) Close() {
 // restyle takes on the current theme after it changes.
 func (s *QuickviewScreen) restyle() {
 	s.help.Styles = style.HelpStyles
+	s.markdownWidth = 0 // formatted in the old theme's colors
 	s.setText()
 }
