@@ -215,3 +215,12 @@ func TestDialogBorderSitsOnTheBackdrop(t *testing.T) {
 		}
 	}
 }
+
+// Powerline shapes, such as rounded tab ends, take the color of what they
+// end; a backdrop has no colors, so it leaves them out.
+func TestBackdropBlanksPowerlineShapes(t *testing.T) {
+	got := ansi.Strip(Backdrop("\ue0b6 F1 Server \ue0b4|", 14))
+	if got != "  F1 Server  |" {
+		t.Fatalf("Backdrop = %q", got)
+	}
+}

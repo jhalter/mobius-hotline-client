@@ -57,3 +57,22 @@ func versionAtLeast(version string, major, minor int) bool {
 	}
 	return gotMajor > major || gotMajor == major && gotMinor >= minor
 }
+
+// drawsPowerlineGlyphs reports whether the terminal is sure to draw the
+// rounded Powerline glyphs (U+E0B4 and U+E0B6), reading the environment
+// through getenv. They're in no standard font, so elsewhere they would show
+// as empty boxes unless the user's font happens to be a Nerd Font. Ghostty
+// draws them itself; kitty and WezTerm fall back to a Nerd Font they bundle.
+// TERM also gets through SSH; inside tmux, which sets its own TERM and
+// TERM_PROGRAM, the terminal outside can't be told.
+func drawsPowerlineGlyphs(getenv func(string) string) bool {
+	switch getenv("TERM_PROGRAM") {
+	case "ghostty", "WezTerm":
+		return true
+	}
+	switch getenv("TERM") {
+	case "xterm-ghostty", "xterm-kitty":
+		return true
+	}
+	return false
+}

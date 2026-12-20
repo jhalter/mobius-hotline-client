@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"image/color"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -16,6 +17,23 @@ const tabNewConnection = -1
 type tabRegion struct {
 	start, end   int // [start, end) columns
 	sessionIndex int // session index, or tabNewConnection
+}
+
+// Rounded tab ends: the Powerline half circles, drawn in the tab's color on
+// the bar.
+const (
+	tabCapLeft  = "\ue0b6"
+	tabCapRight = "\ue0b4"
+)
+
+// capTab draws body, already rendered on bg, between rounded ends when the
+// terminal can draw them, and leaves it square otherwise.
+func (m *Model) capTab(body string, bg color.Color) string {
+	if !m.roundedTabs {
+		return body
+	}
+	edge := lipgloss.NewStyle().Foreground(bg).Background(style.CurrentTheme.BackgroundPanel)
+	return edge.Render(tabCapLeft) + body + edge.Render(tabCapRight)
 }
 
 func tabStyles() (active, inactive, activity, bar lipgloss.Style) {
@@ -55,6 +73,7 @@ func (m *Model) tabBar() (string, []tabRegion) {
 		return "", nil
 	}
 	activeStyle, inactiveStyle, activityStyle, barStyle := tabStyles()
+	theme := style.CurrentTheme
 
 	var tabs []string
 	var regions []tabRegion
@@ -84,23 +103,24 @@ func (m *Model) tabBar() (string, []tabRegion) {
 
 		var tab string
 		if isActive {
-			tab = activeStyle.Render(shortcut + " " + label)
+			tab = m.capTab(activeStyle.Render(shortcut+" "+label), theme.Highlight)
 		} else {
 			content := shortcut + " " + label
 			if session.hasUnreadActivity {
 				// "F2 name ●", with the dot in the accent color.
-				tab = inactiveStyle.PaddingRight(0).Render(content+" ") +
+				content = inactiveStyle.PaddingRight(0).Render(content+" ") +
 					activityStyle.Render("●") +
 					inactiveStyle.PaddingLeft(0).Render("")
 			} else {
-				tab = inactiveStyle.Render(content)
+				content = inactiveStyle.Render(content)
 			}
+			tab = m.capTab(content, theme.BackgroundRaised)
 		}
 		add(tab, true, i)
 		add(gap, false, 0)
 	}
 
-	add(inactiveStyle.Render("+ ctrl+k"), true, tabNewConnection)
+	add(m.capTab(inactiveStyle.Render("+ ctrl+k"), theme.BackgroundRaised), true, tabNewConnection)
 
 	tabLine := lipgloss.JoinHorizontal(lipgloss.Top, tabs...)
 	return barStyle.Width(m.width).Render(tabLine), regions

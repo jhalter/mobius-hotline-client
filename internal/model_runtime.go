@@ -330,6 +330,7 @@ func (m *Model) Start() error {
 	if protocol, ok := preferredImageProtocol(os.Getenv); ok {
 		opts = append(opts, tea.WithImageProtocol(protocol))
 	}
+	m.roundedTabs = drawsPowerlineGlyphs(os.Getenv)
 	m.program = tea.NewProgram(m, opts...)
 
 	// Transaction handlers are now registered per-session in registerSessionHandlers()

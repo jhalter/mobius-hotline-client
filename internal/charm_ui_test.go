@@ -782,3 +782,66 @@ func TestBellIsReturnedAsARawCommand(t *testing.T) {
 		t.Fatalf("bell command returned %#v, want tea.RawMsg with BEL", raw)
 	}
 }
+
+func TestDrawsPowerlineGlyphs(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"Ghostty", map[string]string{"TERM_PROGRAM": "ghostty", "TERM": "xterm-ghostty"}, true},
+		{"Ghostty over SSH", map[string]string{"TERM": "xterm-ghostty"}, true},
+		{"kitty", map[string]string{"TERM": "xterm-kitty"}, true},
+		{"WezTerm", map[string]string{"TERM_PROGRAM": "WezTerm", "TERM": "xterm-256color"}, true},
+		{"iTerm2", map[string]string{"TERM_PROGRAM": "iTerm.app", "TERM": "xterm-256color"}, false},
+		{"Terminal.app", map[string]string{"TERM_PROGRAM": "Apple_Terminal", "TERM": "xterm-256color"}, false},
+		{"tmux", map[string]string{"TERM_PROGRAM": "tmux", "TERM": "tmux-256color"}, false},
+		{"nothing", map[string]string{}, false},
+	}
+	for _, tt := range tests {
+		if got := drawsPowerlineGlyphs(func(k string) string { return tt.env[k] }); got != tt.want {
+			t.Errorf("%s: drawsPowerlineGlyphs = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// Rounded tabs are wider by their ends, which must stay inside the window
+// and count as part of the tab they end, for clicks.
+func TestRoundedTabsKeepClicksAndWidth(t *testing.T) {
+	m := newTestModel(t)
+	m.sessions = []*ServerSession{
+		{DisplayName: "First"},
+		{DisplayName: "Second", hasUnreadActivity: true},
+	}
+	m.activeSessionIndex = 0
+	m.width = 80
+
+	square := ansi.Strip(m.RenderTabBar())
+	if strings.Contains(square, tabCapLeft) || strings.Contains(square, tabCapRight) {
+		t.Fatalf("tabs are rounded in a terminal that can't draw it: %q", square)
+	}
+
+	m.roundedTabs = true
+	bar, regions := m.tabBar()
+	plain := ansi.Strip(bar)
+	if n := strings.Count(plain, tabCapLeft); n != 3 {
+		t.Fatalf("found %d rounded left ends, want 3 (two tabs and +): %q", n, plain)
+	}
+	if strings.Count(plain, tabCapRight) != 3 {
+		t.Fatalf("rounded right ends don't match the left: %q", plain)
+	}
+	if w := lipgloss.Width(bar); w != m.width {
+		t.Fatalf("tab bar is %d wide, want %d", w, m.width)
+	}
+	for _, region := range regions {
+		for _, x := range []int{region.start, region.end - 1} {
+			if got, ok := m.tabAt(x); !ok || got != region.sessionIndex {
+				t.Fatalf("click at %d chose %d, %v; want %d", x, got, ok, region.sessionIndex)
+			}
+		}
+		end := ansi.Cut(plain, region.end-1, region.end)
+		if ansi.Cut(plain, region.start, region.start+1) != tabCapLeft || end != tabCapRight {
+			t.Fatalf("tab %d's region [%d,%d) doesn't run from end to end: %q", region.sessionIndex, region.start, region.end, plain)
+		}
+	}
+}

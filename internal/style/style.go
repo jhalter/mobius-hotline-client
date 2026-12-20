@@ -483,13 +483,24 @@ func NickColor(name string) color.Color {
 }
 
 // Backdrop flattens a rendered view into dim, unstyled text, for use behind a
-// dialog that is drawn on top of it.
+// dialog that is drawn on top of it. Powerline glyphs, such as the rounded
+// ends of the tabs, are blanked: they're shapes in the color of what they
+// end, and flattened they'd be dim blobs around text that lost its color.
 func Backdrop(view string, width int) string {
-	lines := strings.Split(ansi.Strip(view), "\n")
+	lines := strings.Split(strings.Map(blankPowerline, ansi.Strip(view)), "\n")
 	for i, line := range lines {
 		lines[i] = BackdropStyle.Width(max(width, ansi.StringWidth(line))).Render(line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// blankPowerline turns the Powerline separators (U+E0B0 to U+E0BF), each
+// one cell wide, into spaces.
+func blankPowerline(r rune) rune {
+	if r >= 0xE0B0 && r <= 0xE0BF {
+		return ' '
+	}
+	return r
 }
 
 // BackdropWhitespace fills the space lipgloss.Place leaves around a panel

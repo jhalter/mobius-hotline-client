@@ -145,6 +145,7 @@ type Model struct {
 	bannerAnimating    bool                // a home banner frame tick is scheduled
 	imageCells         tea.ImageSupportMsg // how the terminal draws images
 	imageCellsKnown    bool                // imageCells came from the terminal
+	roundedTabs        bool                // the terminal draws Powerline glyphs, so tabs get rounded ends
 }
 
 func NewModel(cfgPath string, logger *slog.Logger, db *DebugBuffer) (*Model, error) {
