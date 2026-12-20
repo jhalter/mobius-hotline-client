@@ -111,7 +111,7 @@ func TestFileItemPresentationAndDelegate(t *testing.T) {
 		t.Fatalf("file presentation = %q / %q", file.Title(), file.Description())
 	}
 	delegate := newFileDelegate()
-	if len(delegate.ShortHelp()) != 4 || len(delegate.FullHelp()) != 1 {
+	if len(delegate.ShortHelp()) != 5 || len(delegate.FullHelp()) != 1 {
 		t.Fatal("file delegate help is incomplete")
 	}
 }

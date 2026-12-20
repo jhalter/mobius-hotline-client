@@ -285,6 +285,9 @@ func (m *Model) handleImageSupport(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if session.serverScreen != nil {
 			session.serverScreen.layout()
 		}
+		if session.quickviewScreen != nil {
+			session.quickviewScreen.layout()
+		}
 	}
 	return m, nil
 }
@@ -406,22 +409,34 @@ func (m *Model) drawScreen(screen Screen, model ScreenModel) tea.View {
 	under := m.renderScreen(underID, underModel).Content
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(style.Backdrop(padLines(under, m.height), m.width))}
 
-	top, height := 0, m.height
 	if isServerScreen(screen) && len(m.sessions) > 0 {
-		top, height = m.TabBarHeight(), m.sessionScreenHeight()
 		layers = append(layers, lipgloss.NewLayer(m.RenderTabBar()).Z(1))
 	}
-	w, h := lipgloss.Width(view.Content), lipgloss.Height(view.Content)
-	x, y := max((m.width-w)/2, 0), top+max((height-h)/2, 0)
+	x, y := m.panelOrigin(screen, view.Content)
 	layers = append(layers, lipgloss.NewLayer(view.Content).X(x).Y(y).Z(5))
 
 	view.Content = padLines(lipgloss.NewCompositor(layers...).Render(), m.height)
-	view.Images = nil
+	// The panel's own pictures, such as a preview's, move with it.
+	for i := range view.Images {
+		view.Images[i].X += x
+		view.Images[i].Y += y
+	}
 	if view.Cursor != nil {
 		view.Cursor.X += x
 		view.Cursor.Y += y
 	}
 	return view
+}
+
+// panelOrigin is where drawScreen puts a panel: centered in the window, or
+// below the tab bar for a server's panels.
+func (m *Model) panelOrigin(screen Screen, panel string) (x, y int) {
+	top, height := 0, m.height
+	if isServerScreen(screen) && len(m.sessions) > 0 {
+		top, height = m.TabBarHeight(), m.sessionScreenHeight()
+	}
+	w, h := lipgloss.Width(panel), lipgloss.Height(panel)
+	return max((m.width-w)/2, 0), top + max((height-h)/2, 0)
 }
 
 // baseScreen returns the nearest full-window screen beneath any dialogs.
@@ -552,16 +567,17 @@ func (m *Model) bannerOnScreen(session *ServerSession) bool {
 	return m.activeSession() == session && m.visibleScreen() == ScreenServerUI && !m.inBackground()
 }
 
-// imageScene describes the pictures on screen: where the banner is and the
-// part of it a dialog covers. Bubble Tea's renderer can leave stale cells
-// behind when the pictures change, so Update repaints the screen when the
-// scene changes; a full repaint flashes, so the scene leaves out anything
-// that doesn't change the pictures, such as a dialog clear of the banner.
+// imageScene describes the pictures on screen: where the banner, or a
+// preview's picture, is and the part of it a dialog covers. Bubble Tea's
+// renderer can leave stale cells behind when the pictures change, so Update
+// repaints the screen when the scene changes; a full repaint flashes, so the
+// scene leaves out anything that doesn't change the pictures, such as a
+// dialog clear of the banner.
 // The banner's frame is left out too: swapping pictures in the same box
 // doesn't leave stale cells.
 type imageScene struct {
 	session int             // which session's banner
-	banner  image.Rectangle // where the banner is; empty when none shows
+	banner  image.Rectangle // where the banner or preview is; empty when none shows
 	covered image.Rectangle // the part of the banner a dialog covers
 }
 
@@ -569,15 +585,27 @@ func (m *Model) imageScene() imageScene {
 	scene := imageScene{session: m.activeSessionIndex}
 	base, _ := m.baseScreen()
 	session := m.activeSession()
-	if base != ScreenServerUI || session == nil || session.serverScreen == nil {
+	if session == nil {
 		return scene
 	}
-	img, ok := session.serverScreen.bannerImage()
-	if !ok {
+	switch {
+	case base == ScreenServerUI && session.serverScreen != nil:
+		img, ok := session.serverScreen.bannerImage()
+		if !ok {
+			return scene
+		}
+		top := m.TabBarHeight() // renderScreen draws server screens below the tab bar
+		scene.banner = image.Rect(img.X, img.Y+top, img.X+img.Width, img.Y+top+img.Height)
+	case base == ScreenQuickview && session.quickviewScreen != nil:
+		img, ok := session.quickviewScreen.image()
+		if !ok {
+			return scene
+		}
+		x, y := m.panelOrigin(base, session.quickviewScreen.View().Content)
+		scene.banner = image.Rect(img.X+x, img.Y+y, img.X+x+img.Width, img.Y+y+img.Height)
+	default:
 		return scene
 	}
-	top := m.TabBarHeight() // renderScreen draws server screens below the tab bar
-	scene.banner = image.Rect(img.X, img.Y+top, img.X+img.Width, img.Y+top+img.Height)
 	if isOverlayScreen(m.visibleScreen()) {
 		if dialog := m.currentScreen(); dialog != nil {
 			scene.covered = m.dialogArea(dialog.View().Content).Intersect(scene.banner)

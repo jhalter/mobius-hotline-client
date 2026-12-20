@@ -31,6 +31,15 @@ type FilesGetInfoMsg struct {
 // FilesUploadMsg signals user wants to upload a file
 type FilesUploadMsg struct{}
 
+// FilesQuickviewMsg signals user wants to preview a file without saving it
+type FilesQuickviewMsg struct {
+	FileName string // the server's bytes for the name
+	Label    string // the name decoded for display
+	FilePath []string
+	FileType [4]byte
+	FileSize uint32
+}
+
 // FilesNavigateMsg signals user wants to navigate to a folder
 type FilesNavigateMsg struct {
 	Path []string
@@ -145,6 +154,20 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 	case "ctrl+u":
 		return s, func() tea.Msg { return FilesUploadMsg{} }
+
+	case "space":
+		// Preview the selected file
+		if item, ok := s.list.SelectedItem().(fileItem); ok && !item.isFolder {
+			preview := FilesQuickviewMsg{
+				FileName: item.name,
+				Label:    item.label,
+				FilePath: append([]string(nil), s.filePath...),
+				FileType: item.fileType,
+				FileSize: item.size,
+			}
+			return s, func() tea.Msg { return preview }
+		}
+		return s, nil
 
 	case "ctrl+d":
 		// Download the selected file or folder

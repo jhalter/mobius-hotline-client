@@ -158,6 +158,12 @@ var sessionScreenRegistry = [...]sessionScreenDescriptor{
 		}
 		return s.composeMessageScreen
 	}},
+	{ScreenQuickview, func(s *ServerSession) ScreenModel {
+		if s.quickviewScreen == nil {
+			return nil
+		}
+		return s.quickviewScreen
+	}},
 }
 
 func globalScreenModel(m *Model, screen Screen) ScreenModel {

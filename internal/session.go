@@ -60,10 +60,16 @@ type ServerSession struct {
 	filesScreen            *FilesScreen
 	messageBoardScreen     *MessageBoardScreen
 	composeMessageScreen   *ComposeMessageScreen
+	quickviewScreen        *QuickviewScreen
 
 	// File transfer state (per-session)
 	pendingDownloads map[[4]byte]string // transaction ID -> task ID
 	pendingUploads   map[[4]byte]string // transaction ID -> task ID
+
+	// Quickview requests waiting for the server, by transaction ID, and the
+	// number of the latest one.
+	pendingQuickviews map[[4]byte]quickviewRequest
+	quickviewSeq      uint64
 
 	// Activity indicator for tab display
 	hasUnreadActivity bool

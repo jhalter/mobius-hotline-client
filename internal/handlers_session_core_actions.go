@@ -17,6 +17,8 @@ func (m *Model) registerSessionCoreActionHandlers() {
 	m.registerScreenActionHandler(ScreenFiles, FilesGetInfoMsg{}, m.handleFilesGetInfoAction)
 	m.registerScreenActionHandler(ScreenFiles, FilesUploadMsg{}, m.handleFilesUploadAction)
 	m.registerScreenActionHandler(ScreenFiles, FilesNavigateMsg{}, m.handleFilesNavigateAction)
+	m.registerScreenActionHandler(ScreenFiles, FilesQuickviewMsg{}, m.handleFilesQuickviewAction)
+	m.registerScreenActionHandler(ScreenQuickview, QuickviewClosedMsg{}, m.handleQuickviewClosedAction)
 
 	m.registerScreenActionHandler(ScreenComposeMessage, ComposeMessageSentMsg{}, m.handleComposeMessageSentAction)
 	m.registerScreenActionHandler(ScreenComposeMessage, ComposeMessageCancelledMsg{}, m.handleComposeMessageCancelledAction)
@@ -79,6 +81,15 @@ func (m *Model) handleFilesUploadAction(tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) handleFilesNavigateAction(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, m.handleFilesNavigateMsg(msg.(FilesNavigateMsg))
+}
+
+func (m *Model) handleFilesQuickviewAction(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.handleFilesQuickviewMsg(msg.(FilesQuickviewMsg))
+}
+
+func (m *Model) handleQuickviewClosedAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.handleQuickviewClosedMsg()
+	return m, nil
 }
 
 func (m *Model) handleComposeMessageSentAction(msg tea.Msg) (tea.Model, tea.Cmd) {

@@ -50,6 +50,7 @@ const (
 	ScreenFilePicker
 	ScreenLoading
 	ScreenQuickMenu
+	ScreenQuickview
 	screenCount
 )
 

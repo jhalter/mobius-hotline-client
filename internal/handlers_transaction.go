@@ -313,7 +313,7 @@ func (m *Model) HandleUploadFolder(ctx context.Context, c *hotline.Client, t *ho
 }
 
 func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
-	if m.checkTransactionError(ctx, t) {
+	if m.checkTransferTransactionError(ctx, t) {
 		return nil, nil
 	}
 

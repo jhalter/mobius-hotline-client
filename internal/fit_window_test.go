@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"image"
 	"regexp"
 	"strings"
 	"testing"
@@ -147,6 +148,30 @@ func fitCases() []screenCase {
 			s.filesScreen.SetFilePath([]string{long, long})
 			s.filesScreen.SetFiles(files)
 			push(m, ScreenFiles)
+		}},
+		{"quickview loading", func(t *testing.T, m *Model, s *ServerSession) {
+			s.quickviewScreen = NewQuickviewScreen(m, 1, long, 1<<20)
+			push(m, ScreenQuickview)
+		}},
+		{"quickview text", func(t *testing.T, m *Model, s *ServerSession) {
+			s.quickviewScreen = NewQuickviewScreen(m, 1, long, 1<<20)
+			s.quickviewScreen.SetContent(s.ID, quickviewContent{kind: quickviewText, text: strings.Repeat(long+"\n", 40), truncated: true})
+			push(m, ScreenQuickview)
+		}},
+		{"quickview picture", func(t *testing.T, m *Model, s *ServerSession) {
+			s.quickviewScreen = NewQuickviewScreen(m, 1, long, 1<<20)
+			s.quickviewScreen.SetContent(s.ID, quickviewContent{
+				kind:    quickviewImage,
+				picture: serverBanner{frames: []image.Image{image.NewRGBA(image.Rect(0, 0, 1600, 1200))}},
+				format:  "png",
+				bounds:  image.Pt(1600, 1200),
+			})
+			push(m, ScreenQuickview)
+		}},
+		{"quickview error", func(t *testing.T, m *Model, s *ServerSession) {
+			s.quickviewScreen = NewQuickviewScreen(m, 1, long, 1<<20)
+			s.quickviewScreen.SetError(long + long)
+			push(m, ScreenQuickview)
 		}},
 		{"accounts", func(t *testing.T, m *Model, s *ServerSession) {
 			var accounts []accountItem

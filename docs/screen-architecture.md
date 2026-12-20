@@ -105,6 +105,7 @@ transfers, and a separate `screenHistory` stack.
 | Accounts | [`internal/screen_accounts.go`](../internal/screen_accounts.go) |
 | Account editor | [`internal/screen_account_edit.go`](../internal/screen_account_edit.go) |
 | Private-message composer | [`internal/screen_compose_message.go`](../internal/screen_compose_message.go) |
+| Quickview (file preview) | [`internal/screen_quickview.go`](../internal/screen_quickview.go) |
 
 The descriptor tables in
 [`internal/screen_registry.go`](../internal/screen_registry.go) are the source
@@ -164,7 +165,18 @@ Every other screen but Home and the server screen is a panel
 of the screen it was opened from (`underPanel`): the server screen for a
 server's panels, which keep the live tab bar above them, otherwise the nearest
 screen in history that is not a panel. The screen beneath is drawn as dimmed
-text only; its pictures are left out.
+text only; its pictures are left out. A panel's own pictures, such as a
+Quickview picture, move with the panel; `imageScene` tracks them, like the
+server banner, so the screen is repainted when one appears or goes.
+
+Quickview ([`internal/quickview.go`](../internal/quickview.go),
+[`internal/handlers_quickview.go`](../internal/handlers_quickview.go)) previews
+a file without saving it: its download request carries the optional file
+transfer options field, so the server sends the data fork alone. The request
+waits in the session's `pendingQuickviews`, apart from the transfer tasks, and
+the reply's download writes into memory, never the downloads folder. The data
+decides what shows: a picture the client decodes, text, or a refusal for
+binary data.
 
 [`internal/model_chrome.go`](../internal/model_chrome.go) holds the root-level
 chrome that `Model.View` adds around screens: toasts (`pushToast`), which

@@ -55,10 +55,6 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 			_, err := m.HandleClientTranLogin(ctx, nil, tx)
 			return err
 		}, wantErr: true},
-		{name: "download", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
-			_, err := m.HandleDownloadFile(ctx, nil, tx)
-			return err
-		}},
 		{name: "upload", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
 			_, err := m.HandleUploadFile(ctx, nil, tx)
 			return err

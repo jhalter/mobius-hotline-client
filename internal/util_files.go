@@ -79,6 +79,10 @@ func newFileDelegate() list.DefaultDelegate {
 			key.WithHelp("ctrl+d", "download file/folder"),
 		),
 		key.NewBinding(
+			key.WithKeys("space"),
+			key.WithHelp("space", "quickview"),
+		),
+		key.NewBinding(
 			key.WithKeys("tab"),
 			key.WithHelp("tab", "file info"),
 		),

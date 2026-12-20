@@ -260,6 +260,18 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case downloadReplyMsg:
 		return m.handleDownloadReplyForSession(session, sessionUpdate)
 
+	case quickviewLoadedMsg:
+		return m, m.reduceQuickviewLoaded(session, sessionUpdate)
+
+	case quickviewRequestFailedMsg:
+		m.reduceQuickviewRequestFailed(session, sessionUpdate)
+
+	case quickviewFrameMsg:
+		if session.quickviewScreen == nil {
+			return m, nil
+		}
+		return m, session.quickviewScreen.Advance(session.ID, sessionUpdate.seq, m.quickviewOnScreen(session))
+
 	case folderDownloadReplyMsg:
 		return m.handleFolderDownloadReplyForSession(session, sessionUpdate)
 

@@ -41,6 +41,17 @@ func (m *Model) failPendingTransfersForSession(session *ServerSession) {
 		m.failTransferTask(m.taskManager.Get(taskID), errTransferSessionDisconnected)
 		delete(session.pendingUploads, txID)
 	}
+	m.closeQuickview(session)
+	clear(session.pendingQuickviews)
+}
+
+// transferTransactionPending reports whether a transfer request with this
+// transaction ID is waiting for the server's reply.
+func transferTransactionPending(session *ServerSession, id [4]byte) bool {
+	_, download := session.pendingDownloads[id]
+	_, upload := session.pendingUploads[id]
+	_, quickview := session.pendingQuickviews[id]
+	return download || upload || quickview
 }
 
 func reserveTransferTransaction(session *ServerSession, transaction hotline.Transaction, taskID string, upload bool) (hotline.Transaction, error) {
@@ -53,17 +64,13 @@ func reserveTransferTransaction(session *ServerSession, transaction hotline.Tran
 
 	candidate := binary.BigEndian.Uint32(transaction.ID[:])
 	for range maxTransferTransactionIDProbes {
-		if transaction.ID != ([4]byte{}) {
-			_, downloadCollision := session.pendingDownloads[transaction.ID]
-			_, uploadCollision := session.pendingUploads[transaction.ID]
-			if !downloadCollision && !uploadCollision {
-				if upload {
-					session.pendingUploads[transaction.ID] = taskID
-				} else {
-					session.pendingDownloads[transaction.ID] = taskID
-				}
-				return transaction, nil
+		if transaction.ID != ([4]byte{}) && !transferTransactionPending(session, transaction.ID) {
+			if upload {
+				session.pendingUploads[transaction.ID] = taskID
+			} else {
+				session.pendingDownloads[transaction.ID] = taskID
 			}
+			return transaction, nil
 		}
 
 		candidate++
@@ -215,6 +222,9 @@ func (m *Model) handleTransferRequestResultMsg(msg tea.Msg) (tea.Model, tea.Cmd)
 // reduceTransferRejected fails the task whose request the server refused and
 // surfaces the server's explanation like any other session error.
 func (m *Model) reduceTransferRejected(session *ServerSession, rejected transferRejectedMsg) tea.Cmd {
+	if m.reduceQuickviewRejected(session, rejected) {
+		return nil
+	}
 	taskID, ok := session.pendingDownloads[rejected.txID]
 	if ok {
 		delete(session.pendingDownloads, rejected.txID)
@@ -309,6 +319,9 @@ func (m *Model) handleDownloadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleDownloadReplyForSession(session *ServerSession, downloadReply downloadReplyMsg) (tea.Model, tea.Cmd) {
+	if cmd, ok := m.reduceQuickviewReply(session, downloadReply); ok {
+		return m, cmd
+	}
 	taskID, ok := session.pendingDownloads[downloadReply.txID]
 	if !ok {
 		return m, nil
