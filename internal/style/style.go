@@ -115,8 +115,7 @@ func regenerateStyles() {
 	TaskWidgetStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(t.BorderPrimary).
-		Padding(0, 1).
-		Width(25)
+		Padding(0, 1)
 
 	TaskActiveStyle = lipgloss.NewStyle().
 		Foreground(t.Highlight).
@@ -265,11 +264,11 @@ func regenerateStyles() {
 	HelpStyles = help.Styles{
 		ShortKey:       lipgloss.NewStyle().Foreground(t.Accent),
 		ShortDesc:      lipgloss.NewStyle().Foreground(t.TextSubtle),
-		ShortSeparator: lipgloss.NewStyle().Foreground(t.BorderMuted),
-		Ellipsis:       lipgloss.NewStyle().Foreground(t.BorderMuted),
+		ShortSeparator: lipgloss.NewStyle().Foreground(t.TextDim),
+		Ellipsis:       lipgloss.NewStyle().Foreground(t.TextDim),
 		FullKey:        lipgloss.NewStyle().Foreground(t.Accent),
 		FullDesc:       lipgloss.NewStyle().Foreground(t.TextSubtle),
-		FullSeparator:  lipgloss.NewStyle().Foreground(t.BorderMuted),
+		FullSeparator:  lipgloss.NewStyle().Foreground(t.TextDim),
 	}
 }
 
@@ -542,6 +541,19 @@ func Tint(line string, bg color.Color, width int) string {
 	on := ansi.Style{}.BackgroundColor(bg).String()
 	pad := max(width-ansi.StringWidth(line), 0)
 	return on + sgrReset.ReplaceAllString(line, "${0}"+on) + strings.Repeat(" ", pad) + "\x1b[m"
+}
+
+// RenderCompactSubscreen renders a centered subscreen like RenderSubscreen,
+// but with its title on the first row inside the border.
+func RenderCompactSubscreen(w, h int, title, content string) string {
+	return lipgloss.Place(
+		w,
+		h,
+		lipgloss.Center,
+		lipgloss.Center,
+		RenderGradientBorder(SubScreenStyle.PaddingTop(0), lipgloss.JoinVertical(lipgloss.Left, GradientTitle(title), content), CurrentTheme.FocusGradient...),
+		BackdropWhitespace()...,
+	)
 }
 
 func RenderSubscreen(w, h int, title, content string) string {

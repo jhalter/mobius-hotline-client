@@ -95,9 +95,9 @@ var (
 	hotlineSalmon = lipgloss.Color("#FF8A70") // hotkeys and second accent
 	hotlinePale   = lipgloss.Color("#FFC2B3") // links and notices
 	hotlineGlint  = lipgloss.Color("#FFE3DC") // highlights in the home animation
-	hotlineGold   = lipgloss.Color("#FFC94D") // admins
+	hotlineGold   = lipgloss.Color("#FFC94D") // a nick color
 	hotlineRose   = lipgloss.Color("#FF4F7B") // errors, apart from the brand red
-	warmBorder    = lipgloss.Color("#3E2A2D") // inactive borders
+	warmBorder    = lipgloss.Color("#5A3D42") // inactive borders
 	warmPattern   = lipgloss.Color("#3F242A") // the ☃ background pattern
 	warmBackdrop  = lipgloss.Color("#141113") // behind panels and dialogs, darker than them
 )
@@ -117,7 +117,7 @@ var HotlineTheme = Theme{
 	Warning:            tone.Mustard,
 	Error:              hotlineRose,
 	Info:               hotlinePale,
-	Admin:              hotlineGold,
+	Admin:              hotlineRed,
 	BorderPrimary:      hotlineDeep,
 	BorderMuted:        warmBorder,
 	BackgroundPanel:    tone.Pepper,
@@ -135,11 +135,10 @@ var HotlineTheme = Theme{
 	HotlineShadow: hotlineShadow,
 	HotlineGlint:  hotlineGlint,
 	// Warm colors first, with a few cool ones so names stay easy to tell
-	// apart.
+	// apart. No reds: red marks admins.
 	NickColors: []color.Color{
-		tone.Coral, tone.Salmon, tone.Tang, tone.Mustard, tone.Citron,
-		tone.Cheeky, tone.Pony, tone.Hazy, hotlineSalmon, hotlineGold,
-		lipgloss.Color("#FF6B5E"), lipgloss.Color("#FFA36C"),
+		tone.Tang, tone.Mustard, tone.Citron, tone.Cheeky, tone.Hazy,
+		hotlineGold, lipgloss.Color("#FFA36C"),
 		tone.Julep, tone.Guac, tone.Bok, tone.Malibu, tone.Guppy,
 	},
 	Subtle:         warmPattern,
@@ -149,11 +148,9 @@ var HotlineTheme = Theme{
 // Catppuccin Mocha palette (https://catppuccin.com/palette).
 var (
 	mochaRosewater = lipgloss.Color("#F5E0DC")
-	mochaFlamingo  = lipgloss.Color("#F2CDCD")
 	mochaPink      = lipgloss.Color("#F5C2E7")
 	mochaMauve     = lipgloss.Color("#CBA6F7")
 	mochaRed       = lipgloss.Color("#F38BA8")
-	mochaMaroon    = lipgloss.Color("#EBA0AC")
 	mochaPeach     = lipgloss.Color("#FAB387")
 	mochaYellow    = lipgloss.Color("#F9E2AF")
 	mochaGreen     = lipgloss.Color("#A6E3A1")
@@ -187,7 +184,7 @@ var CatppuccinTheme = Theme{
 	Warning:            mochaYellow,
 	Error:              mochaRed,
 	Info:               mochaSky,
-	Admin:              mochaPeach,
+	Admin:              mochaRed,
 	BorderPrimary:      mochaLavender,
 	BorderMuted:        mochaSurface1,
 	BackgroundPanel:    mochaBase,
@@ -203,8 +200,8 @@ var CatppuccinTheme = Theme{
 	HotlineShadow:      mochaSurface1,
 	HotlineGlint:       mochaRosewater,
 	NickColors: []color.Color{
-		mochaRosewater, mochaFlamingo, mochaPink, mochaMauve, mochaRed,
-		mochaMaroon, mochaPeach, mochaYellow, mochaGreen, mochaTeal,
+		mochaRosewater, mochaPink, mochaMauve,
+		mochaPeach, mochaYellow, mochaGreen, mochaTeal,
 		mochaSky, mochaSapphire, mochaBlue, mochaLavender,
 	},
 	Subtle:         mochaSurface0,
@@ -242,7 +239,7 @@ var PlatinumTheme = Theme{
 	Warning:            lipgloss.Color("#9A6A00"),
 	Error:              lipgloss.Color("#C0283C"),
 	Info:               lipgloss.Color("#2B5FB0"),
-	Admin:              lipgloss.Color("#A0520A"),
+	Admin:              lipgloss.Color("#CC0000"),
 	BorderPrimary:      lipgloss.Color("#555577"),
 	BorderMuted:        platinumBorder,
 	BackgroundPanel:    platinumWindow,
@@ -258,7 +255,7 @@ var PlatinumTheme = Theme{
 	HotlineShadow:      lipgloss.Color("#9A9AB8"),
 	HotlineGlint:       lipgloss.Color("#FFFFFF"),
 	NickColors: []color.Color{
-		lipgloss.Color("#B0283C"), lipgloss.Color("#B85000"), lipgloss.Color("#7A6200"),
+		lipgloss.Color("#B85000"), lipgloss.Color("#7A6200"),
 		lipgloss.Color("#1F7A2E"), lipgloss.Color("#00737C"), lipgloss.Color("#2B5FB0"),
 		lipgloss.Color("#5A3FB0"), lipgloss.Color("#A0307A"), lipgloss.Color("#6A4A2A"),
 		lipgloss.Color("#4A6A00"), lipgloss.Color("#005F8A"), lipgloss.Color("#8A2A6A"),

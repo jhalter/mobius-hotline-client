@@ -487,7 +487,7 @@ func TestFileInfoAndTaskWidgetViews(t *testing.T) {
 	}
 
 	m.taskManager.Add(&Task{ID: "pending", FileName: "pending.bin", Status: TaskPending})
-	if view := m.renderTaskWidget(); !strings.Contains(view, "pending.bin") {
+	if view := m.renderTaskWidget(27); !strings.Contains(view, "pending.bin") {
 		t.Fatalf("task widget = %q", view)
 	}
 	task := m.taskManager.Get("pending")
@@ -495,7 +495,7 @@ func TestFileInfoAndTaskWidgetViews(t *testing.T) {
 	task.TotalBytes = 100
 	task.TransferredBytes = 50
 	task.Speed = 1024
-	if view := m.renderTaskWidget(); !strings.Contains(view, "50%") || !strings.Contains(view, "1.0 KB/s") {
+	if view := m.renderTaskWidget(27); !strings.Contains(view, "50%") || !strings.Contains(view, "1.0 KB/s") {
 		t.Fatalf("active task widget = %q", view)
 	}
 }

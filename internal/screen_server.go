@@ -51,11 +51,30 @@ type ServerOpenTasksMsg struct{}
 
 // Server screen layout.
 const (
-	userPaneWidth   = 25 // user list content width
-	sideColumnWidth = 30 // columns taken by everything right of the chat viewport
-	chatGutterWidth = 6  // "15:04 " timestamp gutter
-	chatChromeLines = 9  // rows used by borders, input, help and status bar
+	minUserPaneWidth = 25 // user list content width in narrow windows
+	maxUserPaneWidth = 36 // user list content width in wide windows
+	chatGutterWidth  = 6  // "15:04 " timestamp gutter
+	// chatChromeLines is the rows around the chat viewport: the tab bar, the
+	// chat pane's borders, the input box, the help line and the status bar.
+	chatChromeLines = 8
 )
+
+// userPaneWidthFor is the user list's content width in a window width wide:
+// a quarter of the window, within bounds.
+func userPaneWidthFor(width int) int {
+	return min(max(width/4, minUserPaneWidth), maxUserPaneWidth)
+}
+
+// sideColumnWidthFor is the columns taken by everything right of the chat
+// viewport: the chat pane's border and padding, and the user pane.
+func sideColumnWidthFor(width int) int {
+	return userPaneWidthFor(width) + 5
+}
+
+// userPaneWidth is the user list's content width.
+func (s *ServerScreen) userPaneWidth() int {
+	return userPaneWidthFor(s.width)
+}
 
 // serverScreenKeyMap defines key bindings for the server UI help display
 type serverScreenKeyMap struct {
@@ -150,6 +169,7 @@ type ServerScreen struct {
 	chatContent     string      // Rendered chat content
 	chatGutter      []string    // Timestamp gutter for each rendered chat line
 	chatError       string      // Last local outbound chat failure
+	chatPad         int         // Blank lines above the chat that hold it to the bottom of the pane
 	chatUnread      int         // Messages received while scrolled back
 	focusOnUserList bool        // true = user list focused, false = chat input focused
 	selectedUserIdx int         // index of selected user in userList
@@ -177,7 +197,7 @@ func NewServerScreen(m *Model) *ServerScreen {
 	keys := serverScreenKeyMap{
 		MessageBoard: key.NewBinding(
 			key.WithKeys("ctrl+b"),
-			key.WithHelp("ctrl+b", "messageboard"),
+			key.WithHelp("ctrl+b", "message board"),
 		),
 		News: key.NewBinding(
 			key.WithKeys("ctrl+n"),
@@ -261,9 +281,9 @@ func NewServerScreen(m *Model) *ServerScreen {
 	}
 
 	s := &ServerScreen{
-		chatViewport: viewport.New(viewport.WithWidth(m.width-sideColumnWidth), viewport.WithHeight(m.height-chatChromeLines)),
+		chatViewport: viewport.New(viewport.WithWidth(m.width-sideColumnWidthFor(m.width)), viewport.WithHeight(m.height-chatChromeLines)),
 		chatInput:    chatInput,
-		userViewport: viewport.New(viewport.WithWidth(userPaneWidth), viewport.WithHeight(m.height-chatChromeLines)),
+		userViewport: viewport.New(viewport.WithWidth(userPaneWidthFor(m.width)), viewport.WithHeight(m.height-chatChromeLines)),
 		help:         style.NewHelp(),
 		keys:         keys,
 		uptime:       stopwatch.New(),
@@ -425,12 +445,13 @@ func userMarker(u hotline.User) (string, lipgloss.Style) {
 // refreshUserList renders the user list into its viewport.
 func (s *ServerScreen) refreshUserList() {
 	rows := make([]string, 0, len(s.userList))
+	width := s.userPaneWidth()
 	for i, u := range s.userList {
-		label := ansi.Truncate(u.Name, userPaneWidth-3, "…")
+		label := ansi.Truncate(u.Name, width-3, "…")
 		if s.focusOnUserList && i == s.selectedUserIdx {
 			marker, _ := userMarker(u)
 			marker = ansi.Strip(marker)
-			rows = append(rows, style.SelectedRowStyle.Width(userPaneWidth).Render(" "+marker+" "+label))
+			rows = append(rows, style.SelectedRowStyle.Width(width).Render(" "+marker+" "+label))
 			continue
 		}
 		marker, nameStyle := userMarker(u)
@@ -493,43 +514,43 @@ func (s *ServerScreen) View() tea.View {
 		cursor.X += 2
 		cursor.Y += lipgloss.Height(chatView) + 1
 	}
-	if s.chatError != "" {
-		inputView = lipgloss.JoinVertical(
-			lipgloss.Left,
-			inputView,
-			lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render("✗ "+s.chatError),
-		)
-	}
 	left := lipgloss.JoinVertical(lipgloss.Left, chatView, inputView)
 
 	// User list area - header, then the list, sized to share the column
-	// with the transfer widget.
-	header := lipgloss.NewStyle().Width(userPaneWidth).Render(
+	// with the transfer widget, which shows only while there are transfers.
+	paneWidth := s.userPaneWidth()
+	header := lipgloss.NewStyle().Width(paneWidth).Render(
 		" " + style.GradientTitle("Users") + " " +
 			lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render(fmt.Sprintf("%d online", len(s.userList))),
 	)
 	// The transfer widget's height follows the task list, so size a copy of
-	// the user viewport here rather than changing the screen's state.
-	widget := s.model.renderTaskWidget()
+	// the user viewport here rather than changing the screen's state. The
+	// pane's border and header take three rows.
+	widget := s.model.renderTaskWidget(paneWidth + 2)
+	widgetHeight := 0
+	if widget != "" {
+		widgetHeight = lipgloss.Height(widget)
+	}
 	users := s.userViewport
-	users.SetHeight(max(lipgloss.Height(left)-lipgloss.Height(widget)-3, 1))
+	users.SetHeight(max(lipgloss.Height(left)-widgetHeight-3, 1))
 	if s.focusOnUserList && s.selectedUserIdx < len(s.userList) {
 		users.EnsureVisible(s.selectedUserIdx, 0, 0)
 	}
 	userView := renderPane(paneStyle(), s.focusOnUserList,
 		lipgloss.JoinVertical(lipgloss.Left, header, users.View()),
 	)
+	right := userView
+	if widget != "" {
+		right = lipgloss.JoinVertical(lipgloss.Left, userView, widget)
+	}
 
-	content := lipgloss.JoinVertical(
-		lipgloss.Left,
-		lipgloss.JoinHorizontal(
-			lipgloss.Top,
-			left,
-			lipgloss.JoinVertical(lipgloss.Left, userView, widget),
-		),
-		shortcuts,
-		s.statusBar(),
-	)
+	parts := []string{lipgloss.JoinHorizontal(lipgloss.Top, left, right)}
+	if s.chatError != "" {
+		// A failed send is reported under both columns, by the input.
+		parts = append(parts, lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render(" ✗ "+s.chatError))
+	}
+	parts = append(parts, shortcuts, s.statusBar())
+	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
 	view := tea.NewView(content)
 	view.Images = images
 	view.Cursor = cursor
@@ -662,7 +683,7 @@ func (s *ServerScreen) layout() {
 	// chat that was following the conversation stranded in scrollback.
 	wasAtBottom := s.chatViewport.AtBottom()
 
-	chatWidth := s.width - sideColumnWidth
+	chatWidth := s.width - sideColumnWidthFor(s.width)
 	s.bannerRows, s.bannerFit = 0, tea.FitContain
 	if len(s.banner.frames) > 0 && s.model.terminalDrawsImages() {
 		// The banner takes at most a third of the chat pane.
@@ -670,6 +691,9 @@ func (s *ServerScreen) layout() {
 		s.bannerRows, s.bannerFit = bannerBox(s.banner.frames[0], s.model.imageCells, chatWidth+1, maxRows)
 	}
 	chatHeight := s.height - chatChromeLines - s.bannerRows
+	if s.chatError != "" {
+		chatHeight-- // the error line under the input
+	}
 	// The short help is cut to the window's width rather than running off
 	// its edge.
 	s.help.SetWidth(s.width - 1)
@@ -685,7 +709,8 @@ func (s *ServerScreen) layout() {
 	// Subtract additional padding for the input box border
 	s.chatInput.SetWidth(chatWidth - 4)
 
-	s.userViewport.SetWidth(userPaneWidth)
+	s.userViewport.SetWidth(s.userPaneWidth())
+	s.refreshUserList()
 
 	// Rebuild chat content with new width, staying pinned to the latest
 	// message unless the user had deliberately scrolled back.
@@ -860,7 +885,10 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 			// Send chat message
 			text := s.chatInput.Value()
 			if text != "" {
-				s.chatError = ""
+				if s.chatError != "" {
+					s.chatError = ""
+					s.layout() // the error line is gone, so the chat grows
+				}
 				s.chatInput.SetValue("")
 				return s, func() tea.Msg {
 					return ServerSendChatMsg{Text: text}
@@ -940,7 +968,7 @@ func (s *ServerScreen) restoreFailedChat(text, errorText string) {
 
 // chatWrapWidth is the width chat text is wrapped to, after the gutter.
 func (s *ServerScreen) chatWrapWidth() int {
-	return max(s.width-sideColumnWidth-chatGutterWidth-1, 5)
+	return max(s.width-sideColumnWidthFor(s.width)-chatGutterWidth-1, 5)
 }
 
 // wrapChatMessage wraps a chat message to fit within the chat viewport width
@@ -952,10 +980,11 @@ func (s *ServerScreen) wrapChatMessage(formattedMsg string) string {
 
 // chatGutterLine renders the timestamp gutter beside a chat line.
 func (s *ServerScreen) chatGutterLine(ctx viewport.GutterContext) string {
-	if ctx.Soft || ctx.Index >= len(s.chatGutter) {
+	index := ctx.Index - s.chatPad
+	if ctx.Soft || index < 0 || index >= len(s.chatGutter) {
 		return strings.Repeat(" ", chatGutterWidth)
 	}
-	return s.chatGutter[ctx.Index]
+	return s.chatGutter[index]
 }
 
 // RefreshChat redraws the chat, for instance when the day turns over or the
@@ -1080,7 +1109,13 @@ func (s *ServerScreen) rebuildChatContent() {
 	}
 
 	s.chatContent = content.String()
-	s.chatViewport.SetContent(s.chatContent)
+	// Until the chat fills the pane, blank lines above it keep the latest
+	// message just over the input, where chat apps put it.
+	s.chatPad = max(s.chatViewport.Height()-strings.Count(s.chatContent, "\n")-1, 0)
+	if s.chatContent == "" {
+		s.chatPad = 0
+	}
+	s.chatViewport.SetContent(strings.Repeat("\n", s.chatPad) + s.chatContent)
 }
 
 // SetUserAccess updates keybindings based on user access permissions

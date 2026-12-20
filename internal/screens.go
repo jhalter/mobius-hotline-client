@@ -11,7 +11,9 @@ import (
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
-func (m *Model) renderTaskWidget() string {
+// renderTaskWidget renders the transfers box, width columns wide with its
+// border, or nothing when there are no transfers to show.
+func (m *Model) renderTaskWidget(width int) string {
 	// Get active tasks first, then completed to fill remaining slots
 	activeTasks := m.taskManager.GetActive()
 	completedTasks := m.taskManager.GetCompleted(3)
@@ -33,39 +35,29 @@ func (m *Model) renderTaskWidget() string {
 		displayTasks = displayTasks[:3]
 	}
 
-	// Build widget content
-	var content strings.Builder
-
-	// Title
-	title := style.GradientTitle("Transfers")
-	content.WriteString(title + "\n")
-
 	if len(displayTasks) == 0 {
-		// Empty state
-		emptyMsg := lipgloss.NewStyle().
-			Foreground(style.CurrentTheme.TextMuted).
-			Render("No transfers")
-		content.WriteString(emptyMsg)
-	} else {
-		// Render each task
-		for i, task := range displayTasks {
-			if i > 0 {
-				content.WriteString("\n") // Spacing between tasks
-			}
-			content.WriteString(m.renderCompactTask(task))
-		}
+		return ""
 	}
 
-	return style.TaskWidgetStyle.Render(content.String())
+	// The border and padding take four columns.
+	inner := max(width-4, 8)
+	var content strings.Builder
+	content.WriteString(style.GradientTitle("Transfers"))
+	for _, task := range displayTasks {
+		content.WriteString("\n")
+		content.WriteString(m.renderCompactTask(task, inner))
+	}
+
+	return style.TaskWidgetStyle.Width(width).Render(content.String())
 }
 
-func (m *Model) renderCompactTask(task *Task) string {
+// renderCompactTask renders a task for the transfers box, width columns wide.
+func (m *Model) renderCompactTask(task *Task, width int) string {
 	var lines []string
 
-	// Line 1: Filename (truncated) + status/percentage
-	// The widget has 21 columns inside its border and padding: the name, then
-	// a four-column status.
-	fileName := ansi.Truncate(task.DisplayName(), 16, "…")
+	// Line 1: Filename (truncated) + status/percentage: the name, a space,
+	// then a four-column status.
+	fileName := ansi.Truncate(task.DisplayName(), width-5, "…")
 
 	var statusStr string
 	switch task.Status {
@@ -83,12 +75,13 @@ func (m *Model) renderCompactTask(task *Task) string {
 		statusStr = lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("   …")
 	}
 
-	line1 := lipgloss.NewStyle().Width(17).Render(fileName) + statusStr
+	line1 := lipgloss.NewStyle().Width(width-4).Render(fileName) + statusStr
 	lines = append(lines, line1)
 
 	// Line 2: Progress bar (only for active tasks)
 	if task.Status == TaskActive {
 		if prog, ok := m.taskProgress[task.ID]; ok {
+			prog.SetWidth(width) // a copy, sized to this box
 			lines = append(lines, prog.View())
 		}
 	}
