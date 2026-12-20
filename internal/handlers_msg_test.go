@@ -291,9 +291,6 @@ func TestFileHandlersPrepareAndSendTransactions(t *testing.T) {
 	}
 	runOutbox(t, m, session, m.handleFilesGetInfoMsg(FilesGetInfoMsg{FileName: "file.bin", FilePath: []string{"Uploads"}}))
 	runOutbox(t, m, session, m.handleFilesNavigateMsg(FilesNavigateMsg{Path: []string{"Other"}}))
-	if !reflect.DeepEqual(session.filesScreen.GetFilePath(), []string{"Other"}) {
-		t.Fatalf("files screen path = %q", session.filesScreen.GetFilePath())
-	}
 
 	types := transactionTypes(conn.transactions(t))
 	want := []hotline.TranType{hotline.TranDownloadFile, hotline.TranGetFileInfo, hotline.TranGetFileNameList}

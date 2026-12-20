@@ -118,8 +118,13 @@ func TestSessionCoreActionsOnlyMutateActiveSession(t *testing.T) {
 	if got := inactive.filesScreen.GetFilePath(); !reflect.DeepEqual(got, []string{"inactive"}) {
 		t.Fatalf("inactive file path changed to %v", got)
 	}
-	if got := active.filesScreen.GetFilePath(); !reflect.DeepEqual(got, []string{"active", "only"}) {
-		t.Fatalf("active file path = %v", got)
+	// The active session waits for the folder's list before moving to it.
+	var pending [][]string
+	for _, path := range active.pendingFileLists {
+		pending = append(pending, path)
+	}
+	if !reflect.DeepEqual(pending, [][]string{{"active", "only"}}) || len(inactive.pendingFileLists) != 0 {
+		t.Fatalf("pending file lists: active %v, inactive %v", active.pendingFileLists, inactive.pendingFileLists)
 	}
 	if got := transactionTypes(inactiveConn.transactions(t)); len(got) != 0 {
 		t.Fatalf("inactive session received transactions %v", got)

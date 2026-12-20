@@ -122,6 +122,7 @@ type userAccessMsg struct {
 type agreedMsg struct{}
 
 type filesMsg struct {
+	txID  [4]byte // the file list request this answers
 	files []hotline.FileNameWithInfo
 }
 

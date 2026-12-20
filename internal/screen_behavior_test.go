@@ -34,6 +34,10 @@ func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
 		t.Fatalf("folder path = %q, want Uploads", got.Path)
 	}
 
+	if len(screen.GetFilePath()) != 0 {
+		t.Fatalf("screen moved to %q before the folder's list arrived", screen.GetFilePath())
+	}
+	screen.SetFilePath(got.Path)
 	screen.SetFiles([]hotline.FileNameWithInfo{file})
 	if got := len(screen.list.Items()); got != 2 {
 		t.Fatalf("nested item count = %d, want back plus file", got)
@@ -54,7 +58,7 @@ func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
 	screen.list.Select(0)
 	_, cmd = screen.handleKeys(keyPress("enter"))
 	back := runCommandAs[FilesNavigateMsg](t, cmd)
-	if len(back.Path) != 0 || len(screen.GetFilePath()) != 0 {
+	if len(back.Path) != 0 || !reflect.DeepEqual(screen.GetFilePath(), []string{"Uploads"}) {
 		t.Fatalf("back path = %q, screen path = %q", back.Path, screen.GetFilePath())
 	}
 

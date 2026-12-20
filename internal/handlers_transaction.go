@@ -94,7 +94,7 @@ func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t 
 
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       filesMsg{files: files},
+		Msg:       filesMsg{txID: t.ID, files: files},
 	})
 
 	return res, err

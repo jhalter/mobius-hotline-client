@@ -189,13 +189,11 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 	case "enter":
 		if item, ok := s.list.SelectedItem().(fileItem); ok {
-			// Handle "<- Back" option
+			// Handle "<- Back" option. The screen moves to the folder when
+			// the server sends its list (SetFilePath), not before.
 			if item.name == "<- Back" {
-				if len(s.filePath) > 0 {
-					s.filePath = s.filePath[:len(s.filePath)-1]
-				}
-				path := make([]string, len(s.filePath))
-				copy(path, s.filePath)
+				path := s.filePath[:max(len(s.filePath)-1, 0)]
+				path = append([]string(nil), path...)
 				return s, func() tea.Msg {
 					return FilesNavigateMsg{Path: path}
 				}
@@ -203,9 +201,7 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 			// Handle folder navigation
 			if item.isFolder {
-				s.filePath = append(s.filePath, item.name)
-				path := make([]string, len(s.filePath))
-				copy(path, s.filePath)
+				path := append(append([]string(nil), s.filePath...), item.name)
 				return s, func() tea.Msg {
 					return FilesNavigateMsg{Path: path}
 				}

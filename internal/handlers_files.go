@@ -34,7 +34,11 @@ func (m *Model) reduceFilesMessage(session *ServerSession, filesMessage filesMsg
 		session.filesScreen = NewFilesScreen(m)
 	}
 
-	// Update files in screen
+	// The list belongs to the folder its request asked for.
+	if path, ok := session.pendingFileLists[filesMessage.txID]; ok {
+		delete(session.pendingFileLists, filesMessage.txID)
+		session.filesScreen.SetFilePath(path)
+	}
 	session.filesScreen.SetFiles(filesMessage.files)
 
 	m.routeSessionResponseScreen(session, ScreenFiles)
@@ -131,8 +135,24 @@ func (m *Model) handleServerOpenFilesMsg() tea.Cmd {
 	}
 	// Create fresh files screen
 	session.filesScreen = NewFilesScreen(m)
+	clear(session.pendingFileLists)
 	// Request file list (handler will push screen when response arrives)
-	return m.sendRequest(session, "request file list", hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{}))
+	return m.requestFileList(session, nil)
+}
+
+// requestFileList asks for the list of a folder, and records which folder,
+// so the files screen moves there when the list arrives. The top folder is
+// asked for without a path: some servers refuse a path with an empty name.
+func (m *Model) requestFileList(session *ServerSession, path []string) tea.Cmd {
+	t := hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{})
+	if len(path) > 0 {
+		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(strings.Join(path, "/"))))
+	}
+	if session.pendingFileLists == nil {
+		session.pendingFileLists = make(map[[4]byte][]string)
+	}
+	session.pendingFileLists[t.ID] = append([]string(nil), path...)
+	return m.sendRequest(session, "request file list", t)
 }
 
 // FilesScreen message handlers
@@ -226,13 +246,7 @@ func (m *Model) handleFilesNavigateMsg(msg FilesNavigateMsg) tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	// Update files screen path
-	if session.filesScreen != nil {
-		session.filesScreen.SetFilePath(msg.Path)
-	}
-	// Request new file list for this path
-	f := hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(strings.Join(msg.Path, "/")))
-	return m.sendRequest(session, "request file list", hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{}, f))
+	return m.requestFileList(session, msg.Path)
 }
 
 // FilePickerScreen message handlers

@@ -66,6 +66,11 @@ type ServerSession struct {
 	pendingDownloads map[[4]byte]string // transaction ID -> task ID
 	pendingUploads   map[[4]byte]string // transaction ID -> task ID
 
+	// File list requests waiting for the server, by transaction ID, and the
+	// folder each asked for. The files screen moves to a folder only when its
+	// list arrives, so a refused request leaves it where it was.
+	pendingFileLists map[[4]byte][]string
+
 	// Quickview requests waiting for the server, by transaction ID, and the
 	// number of the latest one.
 	pendingQuickviews map[[4]byte]quickviewRequest
