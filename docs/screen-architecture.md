@@ -161,12 +161,12 @@ would cover.
 [`internal/model_chrome.go`](../internal/model_chrome.go) holds the root-level
 chrome that `Model.View` adds around screens: toasts (`pushToast`), which
 slide in and out on a Harmonica spring driven by `toastFrameMsg` while any
-toast is moving, the one-second clock tick behind the server status bar (it
-also redraws chat day dividers at midnight), terminal focus reports, the
+toast is moving, the one-second clock tick that stamps chat lines (it also
+redraws chat day dividers at midnight), terminal focus reports, the
 window title, the terminal progress bar for transfers, and the animation tick
 for the home banner, which only runs while the home screen is visible.
 Messages that belong to components living outside the current screen, such as
-transfer progress-bar frames and each server's connection stopwatch, are
+transfer progress-bar frames, are
 registered at the root and forwarded to every owner, so they keep updating
 while another screen is in front.
 

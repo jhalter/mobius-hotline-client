@@ -9,7 +9,6 @@ import (
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
-	"charm.land/bubbles/v2/stopwatch"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -55,8 +54,8 @@ const (
 	maxUserPaneWidth = 36 // user list content width in wide windows
 	chatGutterWidth  = 6  // "15:04 " timestamp gutter
 	// chatChromeLines is the rows around the chat viewport: the chat pane's
-	// borders, the input box, the help line and the status bar.
-	chatChromeLines = 7
+	// borders, the input box and the help line.
+	chatChromeLines = 6
 )
 
 // userPaneWidthFor is the user list's content width in a window width wide:
@@ -154,7 +153,6 @@ type ServerScreen struct {
 	userViewport viewport.Model
 	help         help.Model
 	keys         serverScreenKeyMap
-	uptime       stopwatch.Model
 
 	// Screen dimensions
 	width, height int
@@ -286,7 +284,6 @@ func NewServerScreen(m *Model) *ServerScreen {
 		userViewport: viewport.New(viewport.WithWidth(userPaneWidthFor(m.width)), viewport.WithHeight(m.sessionScreenHeight()-chatChromeLines)),
 		help:         style.NewHelp(),
 		keys:         keys,
-		uptime:       stopwatch.New(),
 		width:        m.width,
 		height:       m.sessionScreenHeight(),
 		model:        m,
@@ -323,18 +320,6 @@ func (s *ServerScreen) restyle() {
 // Init returns initial commands
 func (s *ServerScreen) Init() tea.Cmd {
 	return nil
-}
-
-// StartUptime starts the connection timer shown in the status bar.
-func (s *ServerScreen) StartUptime() tea.Cmd {
-	return s.uptime.Start()
-}
-
-// UpdateStopwatch applies a stopwatch message to the connection timer.
-func (s *ServerScreen) UpdateStopwatch(msg tea.Msg) tea.Cmd {
-	var cmd tea.Cmd
-	s.uptime, cmd = s.uptime.Update(msg)
-	return cmd
 }
 
 // Update handles messages and returns updated screen + commands
@@ -549,7 +534,7 @@ func (s *ServerScreen) View() tea.View {
 		// A failed send is reported under both columns, by the input.
 		parts = append(parts, lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render(" ✗ "+s.chatError))
 	}
-	parts = append(parts, shortcuts, s.statusBar())
+	parts = append(parts, shortcuts)
 	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
 	view := tea.NewView(content)
 	view.Images = images
@@ -624,50 +609,6 @@ func bannerBox(img image.Image, cells tea.ImageSupportMsg, cols, maxRows int) (i
 	// Rows are whole cells, so the picture is a fraction of a row off;
 	// covering trims those few pixels rather than leaving a gap.
 	return rows, tea.FitCover
-}
-
-// statusBar renders the bottom status line: server, users, uptime,
-// transfers and the clock.
-func (s *ServerScreen) statusBar() string {
-	theme := style.CurrentTheme
-	name := s.serverName
-	if name == "" {
-		name = "Hotline"
-	}
-	segment := style.StatusBarSegmentStyle
-	muted := segment.Foreground(theme.TextMuted)
-	dot := lipgloss.NewStyle().Background(theme.BackgroundRaised)
-
-	left := []string{
-		style.StatusBarAccentStyle.Render(ansi.Truncate(name, 24, "…")),
-		segment.Render(dot.Foreground(theme.Success).Render("●") + dot.Render(fmt.Sprintf(" %d online", len(s.userList)))),
-		muted.Render("up " + formatDuration(s.uptime.Elapsed())),
-	}
-
-	active := s.model.taskManager.GetActive()
-	if len(active) > 0 {
-		var speed float64
-		for _, task := range active {
-			speed += task.Speed
-		}
-		label := fmt.Sprintf("⇅ %d transfer", len(active))
-		if len(active) != 1 {
-			label += "s"
-		}
-		if speed > 0 {
-			label += " · " + formatSpeed(speed)
-		}
-		left = append(left, segment.Foreground(theme.Accent).Render(label))
-	}
-
-	clock := ""
-	if !s.model.now.IsZero() {
-		clock = style.StatusBarAccentStyle.Background(theme.Accent).Foreground(theme.BackgroundPanel).Render(s.model.now.Format("3:04 PM"))
-	}
-
-	leftView := lipgloss.JoinHorizontal(lipgloss.Top, left...)
-	gap := max(s.width-lipgloss.Width(leftView)-lipgloss.Width(clock), 0)
-	return ansi.Truncate(leftView+style.StatusBarStyle.Render(strings.Repeat(" ", gap))+clock, s.width, "")
 }
 
 // SetSize updates dimensions

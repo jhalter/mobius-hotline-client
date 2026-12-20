@@ -265,18 +265,6 @@ func TestLinkifyLeavesPlainTextAlone(t *testing.T) {
 	}
 }
 
-func TestServerStatusBarShowsSessionDetails(t *testing.T) {
-	m, session := newServerUITestModel(t)
-	m.now = time.Date(2026, 1, 2, 15, 4, 0, 0, time.UTC)
-	m.taskManager.Add(&Task{ID: "t", Status: TaskActive, Speed: 2048})
-	bar := ansi.Strip(session.serverScreen.statusBar())
-	for _, want := range []string{"Test Server", "2 online", "up 0:00", "1 transfer", "2.0 KB/s", "3:04 PM"} {
-		if !strings.Contains(bar, want) {
-			t.Fatalf("status bar omitted %q: %q", want, bar)
-		}
-	}
-}
-
 func TestServerScreenHelpToggleOnlyFromUserList(t *testing.T) {
 	_, session := newServerUITestModel(t)
 	screen := session.serverScreen

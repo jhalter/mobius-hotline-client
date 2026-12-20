@@ -6,7 +6,6 @@ import (
 	"reflect"
 
 	"charm.land/bubbles/v2/progress"
-	"charm.land/bubbles/v2/stopwatch"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
@@ -36,9 +35,6 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(tea.FocusMsg{}, m.handleFocus)
 	m.registerHandler(tea.ImageSupportMsg{}, m.handleImageSupport)
 	m.registerHandler(tea.BlurMsg{}, m.handleBlur)
-	m.registerHandler(stopwatch.TickMsg{}, m.handleStopwatchMsg)
-	m.registerHandler(stopwatch.StartStopMsg{}, m.handleStopwatchMsg)
-	m.registerHandler(stopwatch.ResetMsg{}, m.handleStopwatchMsg)
 	m.registerHandler(homeBannerFrameMsg{}, m.handleHomeBannerFrame)
 	m.registerHandler(preferencesSavedMsg{}, m.handlePreferencesSavedMsg)
 	m.registerScreenActionHandler(ScreenSettings, SettingsSavedMsg{}, m.handleSettingsSavedMsg)

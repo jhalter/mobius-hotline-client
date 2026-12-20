@@ -533,7 +533,7 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Add initial join message to chat viewport
 	m.addSystemMessage(session, "→", fmt.Sprintf("you joined as %s · %s", m.prefs.Username, m.now.Format("Mon Jan 2 2006")))
 
-	return m, session.serverScreen.StartUptime()
+	return m, nil
 }
 
 // reducePrivateMessageSent confirms a sent private message, or reports that

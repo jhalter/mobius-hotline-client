@@ -39,9 +39,6 @@ var (
 	LinkStyle                lipgloss.Style
 	SelectedRowStyle         lipgloss.Style
 	BackdropStyle            lipgloss.Style
-	StatusBarStyle           lipgloss.Style
-	StatusBarAccentStyle     lipgloss.Style
-	StatusBarSegmentStyle    lipgloss.Style
 	ToastStyle               lipgloss.Style
 	TableHeaderStyle         lipgloss.Style
 	TableCellStyle           lipgloss.Style
@@ -168,21 +165,6 @@ func regenerateStyles() {
 	BackdropStyle = lipgloss.NewStyle().
 		Foreground(t.TextDim).
 		Background(t.BackgroundBackdrop)
-
-	StatusBarStyle = lipgloss.NewStyle().
-		Foreground(t.TextMuted).
-		Background(t.BackgroundRaised)
-
-	StatusBarAccentStyle = lipgloss.NewStyle().
-		Foreground(t.TextOnHighlight).
-		Background(t.Highlight).
-		Bold(true).
-		Padding(0, 1)
-
-	StatusBarSegmentStyle = lipgloss.NewStyle().
-		Foreground(t.TextColor).
-		Background(t.BackgroundRaised).
-		Padding(0, 1)
 
 	ToastStyle = lipgloss.NewStyle().
 		Foreground(t.TextColor).

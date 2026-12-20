@@ -44,9 +44,9 @@ func TestServerScreenFillsTheWindowWithAlignedColumns(t *testing.T) {
 			}
 			// The rows above the help line hold both columns: every one is
 			// full width, and the last ends both panes together.
-			chrome := 2
+			chrome := 1 // the help line
 			if failed {
-				chrome = 3 // the error line sits under both columns
+				chrome = 2 // the error line sits under both columns
 			}
 			last := lines[len(lines)-chrome-1]
 			if !strings.HasPrefix(last, "╰") || !strings.HasSuffix(last, "╯╰"+strings.Repeat("─", session.serverScreen.userPaneWidth())+"╯") {

@@ -591,22 +591,6 @@ func (m *Model) handleHomeBannerFrame(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // ---------------------------------------------------------------------------
-// Connection stopwatches
-
-// handleStopwatchMsg forwards stopwatch messages to every server screen. Each
-// stopwatch ignores messages addressed to another, so a session keeps
-// counting while another screen or session is in front.
-func (m *Model) handleStopwatchMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmds []tea.Cmd
-	for _, session := range m.sessions {
-		if session.serverScreen != nil {
-			cmds = append(cmds, session.serverScreen.UpdateStopwatch(msg))
-		}
-	}
-	return m, tea.Batch(cmds...)
-}
-
-// ---------------------------------------------------------------------------
 // Themes
 
 // restyler is implemented by screens whose components copy theme styles
