@@ -71,7 +71,7 @@ func TestChatSitsAtTheBottomOfItsPane(t *testing.T) {
 	lines := rows(m)
 	at := map[string]int{}
 	for i, line := range lines {
-		for _, text := range []string{"alice: first", "bob: second", "Say something nice"} {
+		for _, text := range []string{"alice: first", "bob: second", "Send a message"} {
 			if strings.Contains(line, text) {
 				at[text] = i
 			}
@@ -79,7 +79,7 @@ func TestChatSitsAtTheBottomOfItsPane(t *testing.T) {
 	}
 	// The latest message sits over a blank line, the pane's bottom border and
 	// the input box's top border.
-	if at["alice: first"] != at["bob: second"]-1 || at["Say something nice"]-at["bob: second"] != 4 {
+	if at["alice: first"] != at["bob: second"]-1 || at["Send a message"]-at["bob: second"] != 4 {
 		t.Fatalf("chat rows %v:\n%s", at, strings.Join(lines, "\n"))
 	}
 	if !session.serverScreen.chatViewport.AtBottom() {

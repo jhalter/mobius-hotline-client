@@ -192,7 +192,7 @@ type ServerScreen struct {
 // NewServerScreen creates a new server screen
 func NewServerScreen(m *Model) *ServerScreen {
 	chatInput := textinput.New()
-	chatInput.Placeholder = "Say something nice…"
+	chatInput.Placeholder = "Send a message…"
 	chatInput.Prompt = "❯ "
 	chatInput.SetWidth(80)
 	styleChatInput(&chatInput)
