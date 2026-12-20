@@ -94,8 +94,8 @@ func TestListScreensSizeTheirListOutsideView(t *testing.T) {
 	// Server screens such as files and news sit below the tab bar.
 	for _, tc := range []listScreen{
 		{"bookmarks", bookmarks, &bookmarks.list, 30, bookmarkListSize},
-		{"files", files, &files.list, 29, filesListSize},
-		{"news", news, &news.list, 29, subscreenListSize},
+		{"files", files, &files.list, 29, tableListSize},
+		{"news", news, &news.list, 29, tableListSize},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantWidth, wantHeight := tc.size(90, tc.height)

@@ -88,8 +88,8 @@ func TestNewsScreenUpdateDispatchAndNavigationEdges(t *testing.T) {
 		}
 
 		leaf := newsArticleItem{title: "leaf"}
-		if !strings.Contains(leaf.Title(), "leaf") || strings.Contains(leaf.Title(), "›") || strings.Contains(leaf.Title(), "∨") {
-			t.Fatalf("leaf title = %q", leaf.Title())
+		if !strings.Contains(leaf.subject(), "leaf") || strings.Contains(leaf.subject(), "›") || strings.Contains(leaf.subject(), "∨") {
+			t.Fatalf("leaf title = %q", leaf.subject())
 		}
 	})
 }

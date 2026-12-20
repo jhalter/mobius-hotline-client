@@ -255,16 +255,18 @@ func TestNewsScreenVisibilityAndPresentation(t *testing.T) {
 	back := newsItem{name: "<- Back"}
 	bundle := newsItem{name: "Bundle", isBundle: true}
 	category := newsItem{name: "Category"}
-	if back.Title() != "<- Back" || back.Description() != "" || bundle.FilterValue() != "Bundle" || !strings.Contains(bundle.Title(), "Bundle") || bundle.Description() != "Bundle" || category.Description() != "Category" {
+	backCells, bundleCells, categoryCells := back.Cells(), bundle.Cells(), category.Cells()
+	if backCells[0] != "<- Back" || backCells[1] != "" || bundle.FilterValue() != "Bundle" || !strings.Contains(ansi.Strip(bundleCells[0]), "📦 Bundle") || bundleCells[1] != "Bundle" || categoryCells[1] != "Category" {
 		t.Fatal("news item presentation is incorrect")
 	}
 	article := newsArticleItem{title: "Subject", poster: "Alice", depth: 1, hasChildren: true}
-	if article.FilterValue() != "Subject" || !strings.Contains(article.Title(), "▸ Subject") || !strings.Contains(article.Description(), "Alice") {
+	cells := article.Cells()
+	if article.FilterValue() != "Subject" || !strings.Contains(cells[0], "▸ Subject") || cells[1] != "Alice" || cells[2] == "" {
 		t.Fatal("article presentation is incorrect")
 	}
 	article.isExpanded = true
-	if !strings.Contains(article.Title(), "▾ Subject") {
-		t.Fatalf("expanded title = %q", article.Title())
+	if !strings.Contains(article.subject(), "▾ Subject") {
+		t.Fatalf("expanded subject = %q", article.subject())
 	}
 
 	screen.SetSize(110, 45)

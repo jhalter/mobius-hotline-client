@@ -67,7 +67,7 @@ type FilesScreen struct {
 func NewFilesScreen(m *Model) *FilesScreen {
 	// Create empty list initially
 	delegate := newFileDelegate(false)
-	listWidth, listHeight := filesListSize(m.width, m.sessionScreenHeight())
+	listWidth, listHeight := tableListSize(m.width, m.sessionScreenHeight())
 	l := list.New([]list.Item{}, delegate, listWidth, listHeight)
 	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
@@ -117,9 +117,10 @@ func (s *FilesScreen) View() tea.View {
 	return tea.NewView(style.RenderSubscreen(s.width, s.height, s.title(), content))
 }
 
-// filesListSize is the size of the file list on a screen of the given size:
-// a subscreen list, less the row the column header takes.
-func filesListSize(width, height int) (int, int) {
+// tableListSize is the size of a table's list, such as the files or the
+// news, on a screen of the given size: a subscreen list, less the row the
+// column header takes.
+func tableListSize(width, height int) (int, int) {
 	w, h := subscreenListSize(width, height)
 	return w, max(h-1, 0)
 }
@@ -145,7 +146,7 @@ func (s *FilesScreen) title() string {
 func (s *FilesScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(filesListSize(width, height))
+	s.list.SetSize(tableListSize(width, height))
 }
 
 // handleKeys handles keyboard input

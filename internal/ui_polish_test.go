@@ -353,8 +353,10 @@ func TestEmptyNewsSaysNoItemsOnce(t *testing.T) {
 	if n := strings.Count(ansi.Strip(screen.View().Content), "No items"); n != 1 {
 		t.Fatalf("news with no categories says No items %d times", n)
 	}
+	// A filled list is a table: its column header replaces the item count.
 	screen.SetCategories([]newsItem{{name: "General"}})
-	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "1 item") {
-		t.Fatalf("news with a category does not count it:\n%s", view)
+	view := ansi.Strip(screen.View().Content)
+	if !strings.Contains(view, "Name") || !strings.Contains(view, "Kind") || !strings.Contains(view, "Category") {
+		t.Fatalf("news with a category does not show it as a table:\n%s", view)
 	}
 }

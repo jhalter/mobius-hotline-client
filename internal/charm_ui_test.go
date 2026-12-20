@@ -292,7 +292,7 @@ func TestNewsThreadConnectors(t *testing.T) {
 	})
 	var titles []string
 	for _, item := range screen.list.Items() {
-		titles = append(titles, item.(newsArticleItem).Title())
+		titles = append(titles, item.(newsArticleItem).subject())
 	}
 	if len(titles) != 4 {
 		t.Fatalf("thread titles = %q", titles)

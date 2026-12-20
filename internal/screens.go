@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/help"
-	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/viewport"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -253,11 +252,4 @@ func subscreenListSize(width, height int) (int, int) {
 // the left lines every field up.
 func newFormConfirm() *huh.Confirm {
 	return huh.NewConfirm().WithButtonAlignment(lipgloss.Left)
-}
-
-// showStatusBarWhenFilled shows a list's status bar, which counts its items,
-// only while there are items to count. An empty list's status bar says
-// "No items" just above the list's own empty message.
-func showStatusBarWhenFilled(l *list.Model) {
-	l.SetShowStatusBar(len(l.Items()) > 0)
 }

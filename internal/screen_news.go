@@ -7,7 +7,9 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	ltree "charm.land/lipgloss/v2/tree"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"github.com/jhalter/mobius/hotline"
 )
@@ -44,23 +46,18 @@ type newsItem struct {
 }
 
 func (i newsItem) FilterValue() string { return i.name }
-func (i newsItem) Title() string {
-	if i.name == "<- Back" {
-		return i.name
+
+// Cells renders the item as a row of the news table: its name, after an
+// emoji for its kind, and the kind. Bundle names are bold, like folders in
+// the files table.
+func (i newsItem) Cells() []string {
+	switch {
+	case i.name == "<- Back":
+		return []string{i.name, ""}
+	case i.isBundle:
+		return []string{"📦 " + lipgloss.NewStyle().Bold(true).Render(i.name), "Bundle"}
 	}
-	if i.isBundle {
-		return "📦 " + i.name
-	}
-	return "📰 " + i.name
-}
-func (i newsItem) Description() string {
-	if i.name == "<- Back" {
-		return ""
-	}
-	if i.isBundle {
-		return "Bundle"
-	}
-	return "Category"
+	return []string{"📰 " + i.name, "Category"}
 }
 
 // newsArticleItem represents an article in a category
@@ -74,11 +71,13 @@ type newsArticleItem struct {
 	isExpanded  bool   // Are children shown?
 	hasChildren bool   // Has replies?
 	branch      string // Thread connector drawn before the title
-	trunk       string // Thread continuation drawn before the description
 }
 
 func (i newsArticleItem) FilterValue() string { return i.title }
-func (i newsArticleItem) Title() string {
+
+// subject is the article's title after its thread connector and an
+// indicator of whether its replies are shown.
+func (i newsArticleItem) subject() string {
 	var indicator string
 	switch {
 	case i.hasChildren && i.isExpanded:
@@ -90,21 +89,6 @@ func (i newsArticleItem) Title() string {
 	}
 
 	return i.branch + indicator + i.title
-}
-
-// threadTrunk draws the vertical thread lines that continue past an
-// article, for the line below its title.
-func threadTrunk(ancestorsLast []bool) string {
-	var b strings.Builder
-	for _, last := range ancestorsLast {
-		idx := 0
-		if last {
-			idx = 1
-		}
-		b.WriteString(ltree.DefaultIndenter(ltree.NewStringData("", ""), idx))
-	}
-	b.WriteString(" ")
-	return b.String()
 }
 
 // threadBranch draws the tree connector for an article using lipgloss/tree's
@@ -127,12 +111,14 @@ func threadBranch(ancestorsLast []bool, siblings, index int) string {
 	return b.String()
 }
 
-func (i newsArticleItem) Description() string {
-	// Convert and format timestamp
-	timestamp := hotline.Time(i.date).Format("Jan 2, 2006 · 3:04 PM")
-
-	return i.trunk + "  " + i.poster + "   " + timestamp
+// Cells renders the article as a row of the articles table: its subject,
+// poster and date.
+func (i newsArticleItem) Cells() []string {
+	return []string{i.subject(), i.poster, hotline.Time(i.date).Format(newsDateLayout)}
 }
+
+// newsDateLayout is how the articles table shows when an article was posted.
+const newsDateLayout = "Jan 2, 2006 15:04"
 
 // NewsScreen is a self-contained BubbleTea model for browsing threaded news
 type NewsScreen struct {
@@ -149,23 +135,50 @@ type NewsScreen struct {
 
 // NewNewsScreen creates a new news screen
 func NewNewsScreen(m *Model) *NewsScreen {
-	listWidth, listHeight := subscreenListSize(m.width, m.sessionScreenHeight())
-	l := list.New([]list.Item{}, newNewsBundleDelegate(), listWidth, listHeight)
-	style.StyleList(&l)
-	l.SetShowTitle(false)
-	l.SetFilteringEnabled(true)
-	showStatusBarWhenFilled(&l)
-	l.SetShowHelp(true)
-	l.DisableQuitKeybindings()
-
-	return &NewsScreen{
-		list:             l,
+	screen := &NewsScreen{
 		width:            m.width,
 		height:           m.sessionScreenHeight(),
 		newsPath:         []string{},
 		expandedArticles: make(map[uint32]bool),
 		allArticles:      []newsArticleItem{},
 	}
+	screen.list = screen.newList(nil)
+	return screen
+}
+
+// newList makes the list for the screen's current view: the bundles and
+// categories, or a category's articles. Like the files table, its column
+// header takes the place of the title and status bar.
+func (s *NewsScreen) newList(items []list.Item) list.Model {
+	listWidth, listHeight := s.listSize(s.width, s.height)
+	l := list.New(items, s.delegate(), listWidth, listHeight)
+	style.StyleList(&l)
+	l.SetShowTitle(false)
+	l.SetShowStatusBar(false)
+	l.SetFilteringEnabled(!s.isViewingCategory)
+	l.SetShowHelp(true)
+	l.DisableQuitKeybindings()
+	return l
+}
+
+// listSize is the size of the list on a screen of the given size. A list
+// that can be filtered keeps a row under the column header for the filter;
+// the articles, which can't be, leave that row blank instead, so both tables
+// line up with the files table.
+func (s *NewsScreen) listSize(width, height int) (int, int) {
+	w, h := tableListSize(width, height)
+	if s.isViewingCategory {
+		h = max(h-1, 0)
+	}
+	return w, h
+}
+
+// delegate draws the table for the screen's current view.
+func (s *NewsScreen) delegate() columnDelegate {
+	if s.isViewingCategory {
+		return newNewsArticleDelegate()
+	}
+	return newNewsBundleDelegate()
 }
 
 // SetCategories initializes the screen with news categories
@@ -175,15 +188,8 @@ func (s *NewsScreen) SetCategories(categories []newsItem) {
 		items = append(items, cat)
 	}
 
-	listWidth, listHeight := subscreenListSize(s.width, s.height)
-	s.list = list.New(items, newNewsBundleDelegate(), listWidth, listHeight)
-	style.StyleList(&s.list)
-	s.list.SetShowTitle(false)
-	s.list.SetFilteringEnabled(true)
-	showStatusBarWhenFilled(&s.list)
-	s.list.SetShowHelp(true)
-	s.list.DisableQuitKeybindings()
 	s.isViewingCategory = false
+	s.list = s.newList(items)
 }
 
 // SetArticles initializes the screen with news articles
@@ -201,22 +207,8 @@ func (s *NewsScreen) SetArticles(articles []newsArticleItem) {
 		items = append(items, art)
 	}
 
-	listWidth, listHeight := subscreenListSize(s.width, s.height)
-	s.list = list.New(items, newNewsArticleDelegate(), listWidth, listHeight)
-	style.StyleList(&s.list)
-
-	// Build title with category name
-	title := "Articles"
-	if len(s.newsPath) > 0 {
-		title += " - " + s.newsPath[len(s.newsPath)-1]
-	}
-	s.list.Title = title
-
-	s.list.SetFilteringEnabled(false)
-	s.list.SetShowStatusBar(false)
-	s.list.SetShowHelp(true)
-	s.list.DisableQuitKeybindings()
 	s.isViewingCategory = true
+	s.list = s.newList(items)
 }
 
 // GetPendingArticleID returns the pending article ID
@@ -389,14 +381,36 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *NewsScreen) View() tea.View {
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, "News", s.list.View()))
+	parts := []string{s.delegate().Header(s.list.Width())}
+	if s.isViewingCategory {
+		parts = append(parts, "") // where a filter would go; see listSize
+	}
+	content := lipgloss.JoinVertical(lipgloss.Left, append(parts, s.list.View())...)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, s.title(), content))
+}
+
+// title is the panel's title: where the user is in the news, as a
+// breadcrumb. A path too long for the window keeps its end, which says
+// where the user is, and loses its middle.
+func (s *NewsScreen) title() string {
+	title := "News"
+	for _, name := range s.newsPath {
+		title += " › " + name
+	}
+	limit := max(s.width-12, 10)
+	width := ansi.StringWidth(title)
+	if width <= limit {
+		return title
+	}
+	const head = "News › …"
+	return head + ansi.TruncateLeft(title, width-(limit-ansi.StringWidth(head)), "")
 }
 
 // SetSize updates the screen dimensions
 func (s *NewsScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(subscreenListSize(width, height))
+	s.list.SetSize(s.listSize(width, height))
 }
 
 // GetPath returns the current news path
@@ -543,7 +557,6 @@ func (s *NewsScreen) filterVisibleArticles(articles []newsArticleItem) []newsArt
 	addArticleAndChildren = func(art newsArticleItem, ancestorsLast []bool, siblings, index int) {
 		if art.parentID != 0 {
 			art.branch = threadBranch(ancestorsLast, siblings, index)
-			art.trunk = threadTrunk(append(append([]bool{}, ancestorsLast...), index == siblings-1))
 		}
 		visible = append(visible, art)
 
@@ -592,124 +605,42 @@ func (s *NewsScreen) refreshArticleList() {
 	}
 }
 
-// newNewsBundleDelegate creates a delegate for browsing bundles/categories
-func newNewsBundleDelegate() list.DefaultDelegate {
-	d := list.NewDefaultDelegate()
-	d.Styles = style.ListItemStyles
-
-	d.ShortHelpFunc = func() []key.Binding {
-		return []key.Binding{
-			key.NewBinding(
-				key.WithKeys("enter"),
-				key.WithHelp("enter", "select"),
-			),
-			key.NewBinding(
-				key.WithKeys("ctrl+b"),
-				key.WithHelp("ctrl+b", "new bundle"),
-			),
-			key.NewBinding(
-				key.WithKeys("ctrl+c"),
-				key.WithHelp("ctrl+c", "new category"),
-			),
-			key.NewBinding(
-				key.WithKeys("esc"),
-				key.WithHelp("esc", "back"),
-			),
-		}
-	}
-
-	d.FullHelpFunc = func() [][]key.Binding {
-		return [][]key.Binding{
-			{
-				key.NewBinding(
-					key.WithKeys("enter"),
-					key.WithHelp("enter", "select"),
-				),
-				key.NewBinding(
-					key.WithKeys("^B"),
-					key.WithHelp("^B", "new bundle"),
-				),
-				key.NewBinding(
-					key.WithKeys("^C"),
-					key.WithHelp("^C", "new category"),
-				),
-				key.NewBinding(
-					key.WithKeys("esc"),
-					key.WithHelp("esc", "back"),
-				),
-			},
-		}
-	}
-
-	return d
+// newsBundleColumns are the columns of the bundles and categories table.
+var newsBundleColumns = []listColumn{
+	{Title: "Name"},
+	{Title: "Kind", Width: 8},
 }
 
-// newNewsArticleDelegate creates a delegate for viewing articles in a category
-func newNewsArticleDelegate() list.DefaultDelegate {
-	d := list.NewDefaultDelegate()
-	d.Styles = style.ListItemStyles
+// newNewsBundleDelegate draws the table of bundles and categories.
+func newNewsBundleDelegate() columnDelegate {
+	return newColumnDelegate(newsBundleColumns,
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "select")),
+		key.NewBinding(key.WithKeys("ctrl+b"), key.WithHelp("ctrl+b", "new bundle")),
+		key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "new category")),
+		key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
+	)
+}
 
-	d.ShortHelpFunc = func() []key.Binding {
-		return []key.Binding{
-			key.NewBinding(
-				key.WithKeys("enter"),
-				key.WithHelp("enter", "select"),
-			),
-			key.NewBinding(
-				key.WithKeys("space"),
-				key.WithHelp("space", "expand/collapse"),
-			),
-			key.NewBinding(
-				key.WithKeys("ctrl+p"),
-				key.WithHelp("ctrl+p", "new article"),
-			),
-			key.NewBinding(
-				key.WithKeys("ctrl+r"),
-				key.WithHelp("ctrl+r", "reply"),
-			),
-			key.NewBinding(
-				key.WithKeys("esc"),
-				key.WithHelp("esc", "back"),
-			),
-		}
-	}
+// newsArticleColumns are the columns of a category's articles table.
+var newsArticleColumns = []listColumn{
+	{Title: "Subject"},
+	{Title: "Poster", Width: 16},
+	{Title: "Posted", Width: len(newsDateLayout) + 1},
+}
 
-	d.FullHelpFunc = func() [][]key.Binding {
-		return [][]key.Binding{
-			{
-				key.NewBinding(
-					key.WithKeys("enter"),
-					key.WithHelp("enter", "select"),
-				),
-				key.NewBinding(
-					key.WithKeys("space"),
-					key.WithHelp("space", "expand/collapse"),
-				),
-				key.NewBinding(
-					key.WithKeys("^P"),
-					key.WithHelp("^P", "new article"),
-				),
-				key.NewBinding(
-					key.WithKeys("^R"),
-					key.WithHelp("^R", "reply"),
-				),
-				key.NewBinding(
-					key.WithKeys("esc"),
-					key.WithHelp("esc", "back"),
-				),
-			},
-		}
-	}
-
-	return d
+// newNewsArticleDelegate draws the table of a category's articles.
+func newNewsArticleDelegate() columnDelegate {
+	return newColumnDelegate(newsArticleColumns,
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "select")),
+		key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "expand/collapse")),
+		key.NewBinding(key.WithKeys("ctrl+p"), key.WithHelp("ctrl+p", "new article")),
+		key.NewBinding(key.WithKeys("ctrl+r"), key.WithHelp("ctrl+r", "reply")),
+		key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
+	)
 }
 
 // restyle takes on the current theme after it changes.
 func (s *NewsScreen) restyle() {
-	if s.isViewingCategory {
-		s.list.SetDelegate(newNewsArticleDelegate())
-	} else {
-		s.list.SetDelegate(newNewsBundleDelegate())
-	}
+	s.list.SetDelegate(s.delegate())
 	style.StyleList(&s.list)
 }
