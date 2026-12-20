@@ -219,7 +219,7 @@ func (s *AccountEditScreen) View() tea.View {
 	if s.isNewAccount {
 		title = "New Account"
 	} else {
-		title = fmt.Sprintf("Edit Account: %s", s.originalLogin)
+		title = fmt.Sprintf("Edit Account: %s", singleLineText(decodeHotlineText([]byte(s.originalLogin))))
 	}
 
 	content := style.RenderSubscreen(s.width, s.height, title,

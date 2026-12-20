@@ -82,12 +82,14 @@ type ServerSession struct {
 
 // CurrentScreen returns the current screen for this session
 // tabName is the name the session goes by in its tab and in messages: its
-// display name, or its address when it has none.
+// display name, or its address when it has none. The name can come from a
+// tracker listing, so it is made safe for the terminal: it also ends up in
+// the window title, where a BEL or newline would end the title sequence.
 func (s *ServerSession) tabName() string {
 	if s.DisplayName != "" {
-		return s.DisplayName
+		return singleLineText(s.DisplayName)
 	}
-	return s.Address
+	return singleLineText(s.Address)
 }
 
 func (s *ServerSession) CurrentScreen() Screen {

@@ -229,8 +229,12 @@ type accountItem struct {
 	index   int
 }
 
-func (a accountItem) FilterValue() string { return a.login }
-func (a accountItem) Title() string       { return a.login }
+// login is the account's login exactly as the server sent it, for requests
+// back to the server; displayLogin is the form safe to show.
+func (a accountItem) displayLogin() string { return singleLineText(decodeHotlineText([]byte(a.login))) }
+
+func (a accountItem) FilterValue() string { return a.displayLogin() }
+func (a accountItem) Title() string       { return a.displayLogin() }
 
 // Cells renders the account as a table row: login, name, password.
 func (a accountItem) Cells() []string {
@@ -238,7 +242,7 @@ func (a accountItem) Cells() []string {
 	if a.hasPass {
 		password = "••••"
 	}
-	return []string{a.login, a.name, password}
+	return []string{a.displayLogin(), a.name, password}
 }
 
 func (a accountItem) Description() string {

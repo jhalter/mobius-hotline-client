@@ -140,9 +140,33 @@ func fetchServerBanner(serverAddr string, reply bannerReplyMsg, dialContext dial
 	return decodeBanner(data)
 }
 
-// decodeBanner decodes banner data, keeping every frame of an animated GIF.
+// decodeBanner decodes banner data, keeping every frame of an animated GIF,
+// within maxBannerPixels (see decodePicture).
 func decodeBanner(data []byte) (serverBanner, error) {
-	if bytes.HasPrefix(data, []byte("GIF8")) {
+	return decodePicture(data, maxBannerPixels)
+}
+
+// decodePicture decodes a picture from a server, keeping every frame of an
+// animated GIF.
+//
+// The data comes from the server, so nothing is decoded until its size is
+// known to be within maxPixels: decoders allocate the whole picture from the
+// dimensions in its header, so a few bytes claiming 60000×60000 pixels would
+// otherwise ask for gigabytes. An animated GIF is cut after the last frame
+// that keeps the frames' total area within maxPixels.
+func decodePicture(data []byte, maxPixels int64) (serverBanner, error) {
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return serverBanner{}, fmt.Errorf("decode banner: %w", err)
+	}
+	if int64(config.Width)*int64(config.Height) > maxPixels {
+		return serverBanner{}, fmt.Errorf("decode banner: %d×%d picture is too large", config.Width, config.Height)
+	}
+	if format == "gif" {
+		data, err = limitGIFFrames(data, maxPixels)
+		if err != nil {
+			return serverBanner{}, fmt.Errorf("decode banner: %w", err)
+		}
 		g, err := gif.DecodeAll(bytes.NewReader(data))
 		if err != nil {
 			return serverBanner{}, fmt.Errorf("decode banner: %w", err)
@@ -154,6 +178,99 @@ func decodeBanner(data []byte) (serverBanner, error) {
 		return serverBanner{}, fmt.Errorf("decode banner: %w", err)
 	}
 	return serverBanner{frames: []image.Image{img}}, nil
+}
+
+// limitGIFFrames returns the GIF in data cut after the last frame that keeps
+// the frames' total area within maxPixels, so that gif.DecodeAll, which
+// keeps every frame in memory, cannot be made to allocate without bound by
+// a short file of many highly compressed frames. It reads only the block
+// structure and does not decompress anything. A GIF that already fits is
+// returned as it is. It fails if no frame fits or the structure is broken.
+func limitGIFFrames(data []byte, maxPixels int64) ([]byte, error) {
+	const (
+		headerSize     = 6 // "GIF87a" or "GIF89a"
+		screenDescSize = 7
+		imageDescSize  = 9 // after the 0x2C separator
+		hasColorTable  = 0x80
+		extension      = 0x21
+		imageSeparator = 0x2C
+		trailer        = 0x3B
+	)
+	errBroken := fmt.Errorf("gif: broken block structure")
+
+	colorTableSize := func(packed byte) int {
+		if packed&hasColorTable == 0 {
+			return 0
+		}
+		return 3 << ((packed & 0x07) + 1)
+	}
+	// skipSubBlocks returns the offset after the data sub-blocks at pos and
+	// the zero-length block that ends them.
+	skipSubBlocks := func(pos int) (int, bool) {
+		for pos < len(data) {
+			size := int(data[pos])
+			pos++
+			if size == 0 {
+				return pos, true
+			}
+			pos += size
+		}
+		return 0, false
+	}
+
+	pos := headerSize + screenDescSize
+	if len(data) < pos {
+		return nil, errBroken
+	}
+	pos += colorTableSize(data[headerSize+4])
+
+	var area int64
+	frameEnd := -1 // offset after the last frame that fits
+	for pos < len(data) {
+		switch data[pos] {
+		case trailer:
+			return data, nil
+		case extension:
+			if pos+2 > len(data) {
+				return nil, errBroken
+			}
+			next, ok := skipSubBlocks(pos + 2)
+			if !ok {
+				return nil, errBroken
+			}
+			pos = next
+		case imageSeparator:
+			if pos+1+imageDescSize > len(data) {
+				return nil, errBroken
+			}
+			desc := data[pos+1 : pos+1+imageDescSize]
+			width := int64(binary.LittleEndian.Uint16(desc[4:6]))
+			height := int64(binary.LittleEndian.Uint16(desc[6:8]))
+			area += width * height
+			if area > maxPixels {
+				if frameEnd < 0 {
+					return nil, fmt.Errorf("gif: first frame is too large")
+				}
+				return append(data[:frameEnd:frameEnd], trailer), nil
+			}
+			// Skip the descriptor, any local color table and the LZW
+			// minimum code size byte.
+			next := pos + 1 + imageDescSize + colorTableSize(desc[8]) + 1
+			if next > len(data) {
+				return nil, errBroken
+			}
+			next, ok := skipSubBlocks(next)
+			if !ok {
+				return nil, errBroken
+			}
+			pos = next
+			frameEnd = pos
+		default:
+			return nil, errBroken
+		}
+	}
+	// Every frame fits, but there is no trailer: leave that to the decoder.
+	return data, nil
 }
 
 // gifBanner turns a GIF's frames, which may each cover only part of the

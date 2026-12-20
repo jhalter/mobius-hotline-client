@@ -242,7 +242,7 @@ func decodeQuickview(data []byte, truncated bool) (quickviewContent, error) {
 			if int64(config.Width)*int64(config.Height) > maxQuickviewPixels {
 				return quickviewContent{}, fmt.Errorf("the picture is too large to preview (%d×%d)", config.Width, config.Height)
 			}
-			picture, err := decodeBanner(data)
+			picture, err := decodePicture(data, maxQuickviewPixels)
 			if errors.Is(err, pict.ErrNoImage) {
 				return quickviewContent{}, errQuickviewDrawing
 			}

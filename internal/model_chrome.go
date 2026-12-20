@@ -323,7 +323,9 @@ func (m *Model) windowTitle() string {
 	if m.unreadWhileBlurred > 0 {
 		title = fmt.Sprintf("(%d) %s", m.unreadWhileBlurred, title)
 	}
-	return title
+	// The terminal receives the title inside an OSC sequence that bubbletea
+	// does not escape, so nothing in it may end that sequence early.
+	return singleLineText(title)
 }
 
 // transferProgress summarizes active transfers for the terminal's own

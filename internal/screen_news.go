@@ -416,25 +416,36 @@ func (s *NewsScreen) IsViewingCategory() bool {
 
 // Helper functions
 
-// buildThreadTree calculates depth and hasChildren for each article
+// buildThreadTree calculates depth and hasChildren for each article.
+//
+// The list comes from the server, so it is first made into a forest that
+// every walk over it can finish: an article whose ID appeared earlier in the
+// list is dropped, and an article whose parent is missing, or whose parent
+// chain leads back to itself, becomes a root. Without that, a list such as
+// {id 1, parent 0}, {id 1, parent 1} recursed until the stack overflowed.
 func buildThreadTree(articles []newsArticleItem) []newsArticleItem {
+	articles = uniqueArticles(articles)
+
 	// Build article ID set
 	validIDs := make(map[uint32]bool)
 	for _, art := range articles {
 		validIDs[art.id] = true
 	}
 
+	// Orphaned articles become roots
+	for i, art := range articles {
+		if art.parentID != 0 && !validIDs[art.parentID] {
+			articles[i].parentID = 0
+		}
+	}
+	breakThreadCycles(articles)
+
 	// Build parent -> children map
 	childrenMap := make(map[uint32][]int)
 
 	for i, art := range articles {
 		if art.parentID != 0 {
-			// Orphaned articles become roots
-			if !validIDs[art.parentID] {
-				articles[i].parentID = 0
-			} else {
-				childrenMap[art.parentID] = append(childrenMap[art.parentID], i)
-			}
+			childrenMap[art.parentID] = append(childrenMap[art.parentID], i)
 		}
 	}
 
@@ -464,6 +475,51 @@ func buildThreadTree(articles []newsArticleItem) []newsArticleItem {
 	slices.Reverse(articles)
 
 	return articles
+}
+
+// uniqueArticles returns articles without any whose ID appeared earlier in
+// the list, keeping the order of the rest.
+func uniqueArticles(articles []newsArticleItem) []newsArticleItem {
+	seen := make(map[uint32]bool, len(articles))
+	unique := make([]newsArticleItem, 0, len(articles))
+	for _, art := range articles {
+		if seen[art.id] {
+			continue
+		}
+		seen[art.id] = true
+		unique = append(unique, art)
+	}
+	return unique
+}
+
+// breakThreadCycles turns every cycle of parents into a thread: where
+// following parents leads back to an article already passed, the article
+// that closes the loop becomes a root. That includes an article that is its
+// own parent. Article IDs must be unique and every non-zero parent must be in
+// the list.
+func breakThreadCycles(articles []newsArticleItem) {
+	parentOf := make(map[uint32]uint32, len(articles))
+	indexOf := make(map[uint32]int, len(articles))
+	for i, art := range articles {
+		parentOf[art.id] = art.parentID
+		indexOf[art.id] = i
+	}
+	// visitedBy[id] holds 1 + the index of the last article whose walk
+	// passed id, so the map is not cleared between walks.
+	visitedBy := make(map[uint32]int, len(articles))
+	for i := range articles {
+		walk := i + 1
+		current := articles[i].id
+		visitedBy[current] = walk
+		for parent := parentOf[current]; parent != 0; current, parent = parent, parentOf[parent] {
+			if visitedBy[parent] == walk {
+				parentOf[current] = 0
+				articles[indexOf[current]].parentID = 0
+				break
+			}
+			visitedBy[parent] = walk
+		}
+	}
 }
 
 // filterVisibleArticles returns articles that should be shown based on expansion state
