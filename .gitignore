@@ -32,3 +32,4 @@ mobius-client-config.yaml
 
 .claude
 CLAUDE.md
+*.iml
