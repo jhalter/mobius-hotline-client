@@ -45,6 +45,10 @@ type Settings struct {
 	DownloadDir  string     `yaml:"DownloadDir"`
 	DisableMouse bool       `yaml:"DisableMouse"`
 	Theme        string     `yaml:"Theme"`
+	// DisableUpdateCheck turns off the startup check for a newer release.
+	// It is a "disable" setting so that configs written before it existed
+	// get the check.
+	DisableUpdateCheck bool `yaml:"DisableUpdateCheck"`
 }
 
 var DefaultSettings = Settings{
@@ -87,7 +91,8 @@ type SettingsSavedMsg struct {
 	EnableSounds bool
 	DisableMouse bool
 	// Theme is the chosen theme's name; empty keeps the current theme.
-	Theme string
+	Theme              string
+	DisableUpdateCheck bool
 }
 
 type SettingsCancelledMsg struct{}
@@ -109,12 +114,14 @@ type SettingsScreen struct {
 	enableSounds bool
 	enableMouse  bool
 	theme        string
+
+	enableUpdateCheck bool
 }
 
 // buildSettingsForm creates a Huh form for editing settings
 // defaultDownloadDir is shown as the download directory's placeholder, since
 // leaving the field blank selects it.
-func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse *bool) *huh.Form {
+func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, enableUpdateCheck *bool) *huh.Form {
 	downloadPlaceholder := "Download Directory"
 	if defaultDownloadDir != "" {
 		downloadPlaceholder = defaultDownloadDir
@@ -175,6 +182,14 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDo
 				Affirmative("On").
 				Negative("Off").
 				Value(enableMouse),
+
+			huh.NewConfirm().
+				Key("enableUpdateCheck").
+				Title("Check for Updates").
+				Description("Look for a newer release when the client starts.").
+				Affirmative("On").
+				Negative("Off").
+				Value(enableUpdateCheck),
 		),
 	).
 		WithWidth(50).
@@ -199,9 +214,11 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 		enableSounds: prefs.EnableSounds,
 		enableMouse:  !prefs.DisableMouse,
 		theme:        style.CurrentTheme.Name,
+
+		enableUpdateCheck: !prefs.DisableUpdateCheck,
 	}
 
-	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse)
+	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse, &screen.enableUpdateCheck)
 
 	cmd := screen.form.Init()
 	screen.fit = newFormFit(screen.form, 50, 7)
@@ -264,6 +281,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 	enableBell := s.enableBell
 	enableSounds := s.enableSounds
 	disableMouse := !s.enableMouse
+	disableUpdateCheck := !s.enableUpdateCheck
 	theme := s.theme
 
 	iconID := 0
@@ -281,6 +299,8 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 			EnableSounds: enableSounds,
 			DisableMouse: disableMouse,
 			Theme:        theme,
+
+			DisableUpdateCheck: disableUpdateCheck,
 		}
 	}
 }

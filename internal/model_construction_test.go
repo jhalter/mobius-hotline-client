@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -71,6 +72,9 @@ func (effects *constructionEffects) dependencies() modelDependencies {
 		bell: func() tea.Cmd {
 			effects.bellCalls++
 			return nil
+		},
+		latestRelease: func(context.Context) (string, error) {
+			return "", errors.New("no network in tests")
 		},
 	}
 }
@@ -177,6 +181,13 @@ func TestModelConstructionRejectsMissingDependencies(t *testing.T) {
 				dependencies.bell = nil
 			},
 			want: "bell",
+		},
+		{
+			name: "latestRelease",
+			configure: func(dependencies *modelDependencies) {
+				dependencies.latestRelease = nil
+			},
+			want: "latestRelease",
 		},
 	}
 

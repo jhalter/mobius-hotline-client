@@ -69,6 +69,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			settings.EnableBell = settingsMsg.EnableBell
 			settings.EnableSounds = settingsMsg.EnableSounds
 			settings.DisableMouse = settingsMsg.DisableMouse
+			settings.DisableUpdateCheck = settingsMsg.DisableUpdateCheck
 			if settingsMsg.Theme != "" {
 				settings.Theme = settingsMsg.Theme
 			}

@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"path"
 	"sort"
+	"strings"
 )
 
 //go:embed banners/*.txt
@@ -54,7 +55,24 @@ func selectBanner(source bannerSource, selector bannerIndexSelector) (string, er
 		return "", fmt.Errorf("read banner %q: %w", name, err)
 	}
 
-	return fmt.Sprintf("Welcome to...\n\n%s\n\n", file), nil
+	return tidyBanner(string(file)), nil
+}
+
+// tidyBanner drops trailing spaces and the blank lines above and below the
+// art, so every banner sits in the home screen the same way however its
+// file was saved.
+func tidyBanner(art string) string {
+	lines := strings.Split(strings.ReplaceAll(art, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " \t")
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	for len(lines) > 0 && lines[0] == "" {
+		lines = lines[1:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func randomBanner() (string, error) {

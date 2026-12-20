@@ -173,9 +173,11 @@ func TestSettingsAndBookmarkHandlersPersistState(t *testing.T) {
 		DownloadDir:  "/downloads",
 		EnableBell:   true,
 		EnableSounds: false,
+
+		DisableUpdateCheck: true,
 	})
 	finishPreferenceSaves(t, m)
-	if m.prefs.Username != "Alice" || m.prefs.IconID != 128 || m.downloadDir != "/downloads" || m.CurrentScreen() != ScreenHome {
+	if m.prefs.Username != "Alice" || m.prefs.IconID != 128 || m.downloadDir != "/downloads" || !m.prefs.DisableUpdateCheck || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("saved settings = %#v", m.prefs)
 	}
 	data, err := os.ReadFile(m.cfgPath)

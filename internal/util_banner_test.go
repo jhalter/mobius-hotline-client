@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestSelectBannerFiltersFilesAndPreservesFormatting(t *testing.T) {
@@ -31,7 +33,7 @@ func TestSelectBannerFiltersFilesAndPreservesFormatting(t *testing.T) {
 	if selectorCalls != 1 {
 		t.Fatalf("selector calls = %d, want 1", selectorCalls)
 	}
-	if banner != "Welcome to...\n\nTWO\n\n" {
+	if banner != "TWO" {
 		t.Fatalf("banner = %q", banner)
 	}
 }
@@ -127,8 +129,86 @@ func TestRandomBannerUsesEmbeddedAssetsWithoutPanicking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("randomBanner() error = %v", err)
 	}
-	if !strings.HasPrefix(banner, "Welcome to...\n\n") || !strings.HasSuffix(banner, "\n\n") {
+	if banner == "" || banner != tidyBanner(banner) {
 		t.Fatalf("randomBanner() = %q", banner)
+	}
+}
+
+func TestTidyBannerTrimsEdgesAndKeepsIndentation(t *testing.T) {
+	got := tidyBanner("\r\n  \n /\\  \r\n/__\\\t\n\n   \n")
+	if want := " /\\\n/__\\"; got != want {
+		t.Fatalf("tidyBanner() = %q, want %q", got, want)
+	}
+}
+
+func TestEmbeddedBannersAreDistinctAndTidy(t *testing.T) {
+	entries, err := bannerDir.ReadDir("banners")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	for _, entry := range entries {
+		data, err := bannerDir.ReadFile("banners/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		art := tidyBanner(string(data))
+		if string(data) != art+"\n" {
+			t.Errorf("%s has trailing spaces or blank lines", entry.Name())
+		}
+		if other, ok := seen[art]; ok {
+			t.Errorf("%s repeats %s", entry.Name(), other)
+		}
+		seen[art] = entry.Name()
+	}
+}
+
+func TestHomeFitsEveryBannerInTheWindow(t *testing.T) {
+	entries, err := bannerDir.ReadDir("banners")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := bannerDir.ReadFile("banners/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, size := range fitSizes {
+			screen := &HomeScreen{welcomeBanner: tidyBanner(string(data))}
+			screen.SetSize(size[0], size[1])
+			view := screen.View().Content
+			if problem := overflow(view, size[0], size[1]); problem != "" {
+				t.Errorf("%s at %dx%d: %s", entry.Name(), size[0], size[1], problem)
+			}
+			plain := ansi.Strip(view)
+			if size[0] >= 100 && !strings.Contains(plain, homeWelcome) {
+				t.Errorf("%s at %dx%d lost the welcome line", entry.Name(), size[0], size[1])
+			}
+		}
+	}
+}
+
+func TestHomeFallsBackToTheCompactBanner(t *testing.T) {
+	screen := &HomeScreen{welcomeBanner: strings.Repeat("█", 120)}
+	screen.SetSize(80, 24)
+	plain := ansi.Strip(screen.View().Content)
+	if !strings.Contains(plain, strings.Split(compactBanner, "\n")[0]) || strings.Contains(plain, "█████") {
+		t.Fatalf("an oversized banner did not give way to the compact one:\n%s", plain)
+	}
+}
+
+func TestHomeRefreshBannerAvoidsTheCurrentBanner(t *testing.T) {
+	m := newTestModel(t)
+	m.welcomeBanner = "same"
+	picks := []string{"same", "same", "other"}
+	m.bannerPicker = func() (string, error) {
+		pick := picks[0]
+		picks = picks[1:]
+		return pick, nil
+	}
+	_, _ = m.Update(HomeRefreshBannerMsg{})
+	if m.welcomeBanner != "other" {
+		t.Fatalf("refresh kept %q", m.welcomeBanner)
 	}
 }
 

@@ -79,6 +79,9 @@ type Model struct {
 	height        int
 	welcomeBanner string // Randomly selected banner, loaded once at startup
 
+	latestRelease latestReleaseFunc // looks up the newest release; nil skips the check
+	latestVersion string            // a newer release than this one, once found
+
 	// Multi-server support
 	sessions           []*ServerSession // Active server sessions (max 10)
 	activeSessionIndex int              // Index of currently active session (-1 = no session)
@@ -204,6 +207,7 @@ func newModelWithDependencies(
 		soundPlayer:         soundPlayer,
 		bell:                dependencies.bell,
 		bannerPicker:        dependencies.pickBanner,
+		latestRelease:       dependencies.latestRelease,
 		welcomeBanner:       welcomeBanner,
 		sessions:            make([]*ServerSession, 0, MaxSessions),
 		activeSessionIndex:  -1,
@@ -231,6 +235,8 @@ func validateModelDependencies(dependencies modelDependencies) error {
 		return fmt.Errorf("model dependency pickBanner is required")
 	case dependencies.bell == nil:
 		return fmt.Errorf("model dependency bell is required")
+	case dependencies.latestRelease == nil:
+		return fmt.Errorf("model dependency latestRelease is required")
 	default:
 		return nil
 	}

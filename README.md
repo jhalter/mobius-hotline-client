@@ -34,6 +34,7 @@ On first launch the client creates a config file at `~/.mobius-client-config.yam
 - `b` to open your bookmarks
 - `j` to join a server by address
 - `s` to set your name, icon, sounds, and download folder
+- `ctrl+r` to show a different banner
 
 Once connected, type to chat and press `enter` to send. Press `ctrl+l` at any time to see the log, which is useful if a connection fails.
 
@@ -95,6 +96,7 @@ Tracker: hltracker.com:5498
 EnableBell: false        # ring the terminal bell on new chat messages
 EnableSounds: false      # play classic Hotline sound effects
 DownloadDir: ""          # defaults to ~/Downloads/Hotline
+DisableUpdateCheck: false # skip the startup check for a newer release
 Bookmarks:
   - Name: The Mobius Strip
     Addr: mobius.trtphotl.com:5500
@@ -109,6 +111,8 @@ Bookmarks:
 ```
 
 Bookmark passwords are stored in plain text. The client writes the file with owner-only (`0600`) permissions.
+
+At startup the client asks GitHub for its latest release and, if it is newer, says so at the bottom of the home screen. Nothing about you or your servers is sent. Turn it off with "Check for Updates" in settings or `DisableUpdateCheck: true`.
 
 ### Flags
 

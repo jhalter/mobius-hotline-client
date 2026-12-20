@@ -67,8 +67,10 @@ func (m *Model) Init() tea.Cmd {
 	m.registerSessionCoreActionHandlers()
 	m.registerSessionNewsActionHandlers()
 
+	m.registerHandler(updateAvailableMsg{}, m.handleUpdateAvailable)
+
 	m.bannerAnimating = true
-	return tea.Batch(clockTick(), homeBannerFrame())
+	return tea.Batch(clockTick(), homeBannerFrame(), m.checkForUpdate())
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

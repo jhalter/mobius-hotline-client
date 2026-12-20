@@ -85,8 +85,18 @@ func (m *Model) handleHomeQuitAction(tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
+// bannerRefreshTries bounds how often ctrl+r draws again to avoid showing
+// the banner that is already up.
+const bannerRefreshTries = 8
+
 func (m *Model) handleHomeRefreshBannerAction(tea.Msg) (tea.Model, tea.Cmd) {
 	banner, err := m.nextBanner()
+	for range bannerRefreshTries - 1 {
+		if err != nil || banner != m.welcomeBanner {
+			break
+		}
+		banner, err = m.nextBanner()
+	}
 	if err != nil {
 		return m, func() tea.Msg {
 			return errorMsg{text: fmt.Sprintf("Failed to refresh banner: %v", err)}

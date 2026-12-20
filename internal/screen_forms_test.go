@@ -520,9 +520,9 @@ func TestSettingsScreenHelpAndFormBuilder(t *testing.T) {
 		t.Fatalf("settings key help = %#v, %#v, %#v", keys.Tab.Help(), keys.Enter.Help(), keys.Escape.Help())
 	}
 	username, iconID, tracker, downloadDir := "name", "414", "tracker", "/tmp"
-	bell, sounds, mouse := true, false, true
+	bell, sounds, mouse, updates := true, false, true, true
 	theme := "Hotline"
-	form := buildSettingsForm(&username, &iconID, &tracker, &downloadDir, "", &theme, &bell, &sounds, &mouse)
+	form := buildSettingsForm(&username, &iconID, &tracker, &downloadDir, "", &theme, &bell, &sounds, &mouse, &updates)
 	if form == nil || form.Init() == nil || form.View() == "" {
 		t.Fatal("settings form was not fully initialized")
 	}

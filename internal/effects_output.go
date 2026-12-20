@@ -24,6 +24,8 @@ type modelDependencies struct {
 	pickBanner    bannerPickerFunc
 	// bell returns the command that rings the terminal bell.
 	bell func() tea.Cmd
+	// latestRelease looks up the newest release for the update check.
+	latestRelease latestReleaseFunc
 }
 
 func defaultModelDependencies() modelDependencies {
@@ -37,8 +39,9 @@ func defaultModelDependencies() modelDependencies {
 			}
 			return player, err
 		},
-		pickBanner: pickEmbeddedBanner,
-		bell:       ringTerminalBell,
+		pickBanner:    pickEmbeddedBanner,
+		bell:          ringTerminalBell,
+		latestRelease: fetchLatestRelease,
 	}
 }
 

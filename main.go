@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 
 	"charm.land/log/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -54,7 +55,8 @@ func main() {
 	logHandler.SetLevel(logLevels[*logLevel])
 
 	logger := slog.New(logHandler)
-	logger.Info("Started Mobius client", "Version", version)
+	internal.Version = internal.ResolveVersion(version, debug.ReadBuildInfo)
+	logger.Info("Started Mobius client", "Version", internal.Version)
 
 	model, err := internal.NewModel(*configPath, logger, db)
 	if err != nil {

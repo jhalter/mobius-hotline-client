@@ -357,13 +357,13 @@ func RenderGradientBorder(s lipgloss.Style, content string, stops ...color.Color
 // Home banner animation. The banner and border are drawn once per frame
 // (homeBannerFrame) with phase counting frames.
 const (
-	glintSpeed    = 1    // columns the glint moves each frame
-	glintWidth    = 8    // columns from the glint's center to where it fades out
-	glintPause    = 90   // columns of travel between sweeps, as a pause
-	glintStrength = 0.35 // how far the glint's center leans toward HotlineGlint
-	cometLap      = 125  // frames per lap: 15s at the home screen's 120ms frames
-	cometLength   = 24   // cells from the comet's head to the end of its tail
-	cometStrength = 0.3  // how far the comet's head leans toward HotlineGlint
+	glintSpeed    = 1   // columns the glint moves each frame
+	glintWidth    = 8   // columns from the glint's center to where it fades out
+	glintPause    = 90  // columns of travel between sweeps, as a pause
+	glintStrength = 0.7 // how far the glint's center leans toward HotlineGlint
+	cometLap      = 125 // frames per lap: 15s at the home screen's 120ms frames
+	cometLength   = 24  // cells from the comet's head to the end of its tail
+	cometStrength = 0.3 // how far the comet's head leans toward HotlineGlint
 )
 
 // mix returns the color a fraction t of the way from a to b.
@@ -372,12 +372,15 @@ func mix(a, b color.Color, t float64) color.Color {
 	return Blend(steps+1, a, b)[int(t*steps)]
 }
 
-// shadeGlyphs are the block-shading characters banners use for drop shadows.
-const shadeGlyphs = "░▒▓"
+// shadeDepth says how far each block-shading glyph leans from the shadow
+// color toward its row's color. Banners use them for drop shadows and to
+// dither their letters, so denser shades sit closer to the letters.
+var shadeDepth = map[string]float64{"░": 0, "▒": 0.3, "▓": 0.6}
 
 // HotlineBanner renders ASCII art in Hotline red: each row shades from
-// brighter at the top to deeper at the bottom, shade glyphs become a dark
-// shadow, and a pale glint sweeps diagonally across now and then.
+// brighter at the top to deeper at the bottom, shade glyphs fade toward a
+// dark shadow by their density, and a pale glint sweeps diagonally across
+// now and then.
 func HotlineBanner(text string, phase int) string {
 	theme := CurrentTheme
 	lines := strings.Split(text, "\n")
@@ -399,6 +402,10 @@ func HotlineBanner(text string, phase int) string {
 			b.WriteByte('\n')
 		}
 		face := Blend(levels+1, rows[y], mix(rows[y], theme.HotlineGlint, glintStrength))
+		shades := make(map[string]color.Color, len(shadeDepth))
+		for glyph, depth := range shadeDepth {
+			shades[glyph] = mix(theme.HotlineShadow, rows[y], depth)
+		}
 		x := 0
 		for _, cluster := range graphemes(line) {
 			cw := ansi.StringWidth(cluster)
@@ -413,8 +420,8 @@ func HotlineBanner(text string, phase int) string {
 				level = levels * (glintWidth - distance) / glintWidth
 			}
 			fg := face[level]
-			if strings.Contains(shadeGlyphs, cluster) {
-				fg = theme.HotlineShadow // shadows stay still
+			if shade, ok := shades[cluster]; ok {
+				fg = shade // shades stay still
 			}
 			b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(fg).Render(cluster))
 			x += cw

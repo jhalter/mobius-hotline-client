@@ -547,6 +547,7 @@ func TestClickingDialogButtonsAndMenuRows(t *testing.T) {
 	for row, line := range lines {
 		if strings.Contains(line, "Browse Tracker") {
 			y = row
+			break // the quick menu's row, not the home screen's below it
 		}
 	}
 	_, cmd = m.Update(tea.MouseClickMsg{X: m.width / 2, Y: y, Button: tea.MouseLeft})
