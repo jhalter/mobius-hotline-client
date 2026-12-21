@@ -16,9 +16,9 @@ func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
 	m := newTestModel(t)
 	screen := NewFilesScreen(m)
 	folder := hotline.FileNameWithInfo{Name: []byte("Uploads")}
-	copy(folder.Type[:], "fldr")
+	folder.Type = "fldr"
 	file := hotline.FileNameWithInfo{Name: []byte("readme.txt")}
-	copy(file.Type[:], "TEXT")
+	file.Type = "TEXT"
 	file.Size = 4096
 
 	screen.SetFiles([]hotline.FileNameWithInfo{folder, file})
@@ -103,9 +103,7 @@ func TestFileItemPresentationAndDelegate(t *testing.T) {
 		{code: "TEXT", name: "readme.txt", want: "📝"},
 	}
 	for _, tt := range tests {
-		var code [4]byte
-		copy(code[:], tt.code)
-		if got := fileTypeEmoji(code, tt.name); got != tt.want {
+		if got := fileTypeEmoji(hotline.FourCC(tt.code), tt.name); got != tt.want {
 			t.Errorf("fileTypeEmoji(%q, %q) = %q, want %q", tt.code, tt.name, got, tt.want)
 		}
 	}
@@ -117,7 +115,7 @@ func TestFileItemPresentationAndDelegate(t *testing.T) {
 	if cells := (fileItem{name: "One", isFolder: true, size: 1}).Cells(); cells[1] != "1 item" {
 		t.Fatalf("folder of one item = %q", cells)
 	}
-	file := fileItem{name: "File", size: 12 * 1024, fileType: [4]byte{'T', 'E', 'X', 'T'}}
+	file := fileItem{name: "File", size: 12 * 1024, fileType: "TEXT"}
 	if cells := file.Cells(); cells[0] != "📝 File" || cells[1] != "12.0 KB" {
 		t.Fatalf("file presentation = %q", cells)
 	}

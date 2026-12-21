@@ -7,6 +7,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/lipgloss/v2"
+	"github.com/jhalter/go-hotline"
 )
 
 // Files screen
@@ -15,19 +16,19 @@ type fileItem struct {
 	label    string // the name decoded for display; empty means name
 	isFolder bool
 	size     uint32 // size in bytes, or a folder's item count
-	fileType [4]byte
-	creator  [4]byte
+	fileType hotline.FourCC
+	creator  hotline.FourCC
 }
 
 // fileTypeEmoji returns the emoji for a file, by its name's extension when
 // that is one it knows, otherwise by its type code. Servers that keep files
 // on a modern file system make up type codes from a short list of extensions
 // and call everything else text, so the extension is the better guide.
-func fileTypeEmoji(typeCode [4]byte, name string) string {
+func fileTypeEmoji(typeCode hotline.FourCC, name string) string {
 	if emoji, ok := extensionEmoji[strings.ToLower(path.Ext(name))]; ok {
 		return emoji
 	}
-	switch string(typeCode[:]) {
+	switch typeCode {
 	case "JPEG", "GIFf", "PNGf", "TIFF", "BMPf", "PICT":
 		return "🎨" // Image files (no variation selector: terminals disagree on its width)
 	case "PDF ":

@@ -57,7 +57,7 @@ type NewsArticleViewScreen struct {
 	articleID uint32
 	title     string
 	poster    string
-	date      [8]byte
+	date      hotline.NewsTime
 	content   string
 	path      []string // News path for reply functionality
 }
@@ -67,7 +67,7 @@ func NewNewsArticleViewScreen(
 	articleID uint32,
 	title string,
 	poster string,
-	date [8]byte,
+	date hotline.NewsTime,
 	content string,
 	path []string,
 	m *Model,
@@ -120,7 +120,7 @@ func NewNewsArticleViewScreen(
 // updateViewportContent formats and sets the article content in the viewport
 func (s *NewsArticleViewScreen) updateViewportContent() {
 	// Format timestamp
-	timestamp := hotline.Time(s.date).Format("Jan 2, 2006 at 3:04 PM")
+	timestamp := s.date.Time().Format("Jan 2, 2006 at 3:04 PM")
 
 	// Build header
 	metaStyle := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted)

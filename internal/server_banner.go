@@ -127,7 +127,7 @@ func fetchServerBanner(serverAddr string, reply bannerReplyMsg, dialContext dial
 	defer func() { _ = conn.Close() }()
 
 	handshake := make([]byte, 16)
-	copy(handshake[0:4], "HTXF")
+	copy(handshake[0:4], hotline.HTXF)
 	copy(handshake[4:8], reply.refNum[:])
 	if err := writeFull(conn, handshake); err != nil {
 		return serverBanner{}, fmt.Errorf("handshake: %w", err)

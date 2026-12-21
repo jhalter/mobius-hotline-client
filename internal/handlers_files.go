@@ -92,8 +92,8 @@ func fileInfoModal(fileInfoMessage fileInfoMsg) deferredGlobalModal {
 		rows = append(rows, []string{"Creator", fileInfoMessage.fileCreatorString})
 	}
 	rows = append(rows,
-		[]string{"Created", fileInfoMessage.createDate.Format(dateFormat)},
-		[]string{"Modified", fileInfoMessage.modifyDate.Format(dateFormat)},
+		[]string{"Created", fileInfoMessage.createDate.Time().Format(dateFormat)},
+		[]string{"Modified", fileInfoMessage.modifyDate.Time().Format(dateFormat)},
 	)
 	if fileInfoMessage.hasFileSize {
 		rows = append(rows, []string{"Size", fmt.Sprintf("%s (%d bytes)", formatBytes(int64(fileInfoMessage.fileSize)), fileInfoMessage.fileSize)})

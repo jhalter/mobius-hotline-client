@@ -599,7 +599,7 @@ func TestMacRomanFileNamesShowDecodedButRequestRawBytes(t *testing.T) {
 	screen := NewFilesScreen(m)
 	var fn hotline.FileNameWithInfo
 	fn.Name = []byte("R\x8esum\x8e")
-	copy(fn.Type[:], "TEXT")
+	fn.Type = "TEXT"
 	screen.SetFiles([]hotline.FileNameWithInfo{fn})
 	item := screen.list.Items()[0].(fileItem)
 	if item.name != "R\x8esum\x8e" || !strings.Contains(item.Cells()[0], "Résumé") {

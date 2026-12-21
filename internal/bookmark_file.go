@@ -7,6 +7,8 @@ import (
 	"net"
 	"path"
 	"strings"
+
+	"github.com/jhalter/go-hotline"
 )
 
 // A Hotline bookmark file is a server bookmark as the classic Hotline client
@@ -60,8 +62,8 @@ type hotlineBookmark struct {
 
 // isHotlineBookmarkFile reports whether a file in a server's list is a
 // Hotline bookmark, by its type code or its extension.
-func isHotlineBookmarkFile(name string, typeCode [4]byte) bool {
-	return string(typeCode[:]) == hotlineBookmarkTypeCode ||
+func isHotlineBookmarkFile(name string, typeCode hotline.FourCC) bool {
+	return typeCode == hotlineBookmarkTypeCode ||
 		strings.EqualFold(path.Ext(name), hotlineBookmarkExtension)
 }
 

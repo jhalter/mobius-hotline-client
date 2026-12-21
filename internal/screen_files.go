@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"bytes"
 	"slices"
 
 	"charm.land/bubbles/v2/list"
@@ -38,7 +37,7 @@ type FilesQuickviewMsg struct {
 	FileName string // the server's bytes for the name
 	Label    string // the name decoded for display
 	FilePath []string
-	FileType [4]byte
+	FileType hotline.FourCC
 	FileSize uint32
 }
 
@@ -274,7 +273,7 @@ func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
 		item := fileItem{
 			name:     string(f.Name),
 			label:    hotlineText(f.Name),
-			isFolder: bytes.Equal(f.Type[:], []byte("fldr")),
+			isFolder: f.Type == "fldr",
 			size:     f.Size,
 			fileType: f.Type,
 			creator:  f.Creator,

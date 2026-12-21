@@ -65,7 +65,7 @@ type newsArticleItem struct {
 	id          uint32
 	title       string
 	poster      string
-	date        [8]byte
+	date        hotline.NewsTime
 	parentID    uint32 // Parent article ID (0 = root)
 	depth       int    // Nesting level
 	isExpanded  bool   // Are children shown?
@@ -114,7 +114,7 @@ func threadBranch(ancestorsLast []bool, siblings, index int) string {
 // Cells renders the article as a row of the articles table: its subject,
 // poster and date.
 func (i newsArticleItem) Cells() []string {
-	return []string{i.subject(), i.poster, hotline.Time(i.date).Format(newsDateLayout)}
+	return []string{i.subject(), i.poster, i.date.Time().Format(newsDateLayout)}
 }
 
 // newsDateLayout is how the articles table shows when an article was posted.

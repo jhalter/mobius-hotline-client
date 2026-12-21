@@ -289,7 +289,7 @@ func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, 
 
 	// Send HTXF handshake
 	handshake := make([]byte, 16)
-	copy(handshake[0:4], "HTXF")                              // Protocol
+	copy(handshake[0:4], hotline.HTXF)                        // Protocol
 	copy(handshake[4:8], refNum[:])                           // Reference number
 	binary.BigEndian.PutUint32(handshake[8:12], transferSize) // Data size
 	// handshake[12:16] is RSVD (zeros)
@@ -772,7 +772,7 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 
 	// Send HTXF handshake with total transfer size
 	handshake := make([]byte, 16)
-	copy(handshake[0:4], "HTXF")
+	copy(handshake[0:4], hotline.HTXF)
 	copy(handshake[4:8], refNum[:])
 	binary.BigEndian.PutUint32(handshake[8:12], totalSize)
 	// handshake[12:16] remains zeros (reserved)
@@ -948,15 +948,10 @@ func (m *Model) createInfoFork(fileInfo os.FileInfo) ([]byte, error) {
 	ft := hotline.FileTypeFromFilename(fileInfo.Name())
 
 	// Convert modification time to Hotline's 8-byte time format
-	mTime := hotline.NewTime(fileInfo.ModTime())
+	mTime := hotline.NewFileTime(fileInfo.ModTime())
 
 	// Create the information fork using the hotline library constructor
-	infoFork := hotline.NewFlatFileInformationFork(
-		fileInfo.Name(),
-		mTime,
-		ft.TypeCode,
-		ft.CreatorCode,
-	)
+	infoFork := hotline.NewFlatFileInformationFork(fileInfo.Name(), mTime, ft)
 
 	return serializeInfoFork(infoFork)
 }

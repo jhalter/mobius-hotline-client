@@ -136,7 +136,7 @@ func TestFileListHandlerParsesValidAndSkipsUnrelatedRecords(t *testing.T) {
 		t.Fatalf("HandleGetFileNameList() error = %v", err)
 	}
 	got := onlyScopedMessage(t, collector.all(), "file-list-origin").(filesMsg)
-	if len(got.files) != 1 || string(got.files[0].Name) != "readme.txt" || got.files[0].Type != ([4]byte{'T', 'E', 'X', 'T'}) || got.files[0].Size != 8192 {
+	if len(got.files) != 1 || string(got.files[0].Name) != "readme.txt" || got.files[0].Type != "TEXT" || got.files[0].Size != 8192 {
 		t.Fatalf("files = %#v", got.files)
 	}
 }
@@ -203,7 +203,7 @@ func TestFileInfoAndNewsArticleHandlersAcceptShortOptionalFields(t *testing.T) {
 			t.Fatalf("HandleGetFileInfo() error = %v", err)
 		}
 		got := onlyScopedMessage(t, collector.all(), "short-file-origin").(fileInfoMsg)
-		if got.fileName != "short" || got.fileType != ([4]byte{}) || got.createDate != ([8]byte{}) || got.modifyDate != ([8]byte{}) || got.comment != "" || got.hasFileSize {
+		if got.fileName != "short" || got.fileType != "" || got.createDate != ([8]byte{}) || got.modifyDate != ([8]byte{}) || got.comment != "" || got.hasFileSize {
 			t.Fatalf("short file info = %#v", got)
 		}
 	})

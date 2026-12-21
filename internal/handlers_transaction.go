@@ -449,7 +449,7 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 	// Extract fixed-size fields
 	fileTypeData := t.Field(hotline.FieldFileType).Data
 	if len(fileTypeData) >= 4 {
-		copy(msg.fileType[:], fileTypeData[:4])
+		msg.fileType = hotline.FourCC(fileTypeData[:4])
 	}
 
 	createDateField := t.Field(hotline.FieldFileCreateDate)

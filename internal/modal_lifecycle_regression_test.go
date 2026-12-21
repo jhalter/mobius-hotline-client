@@ -273,8 +273,8 @@ func dispatchGlobalNotice(t *testing.T, m *Model, kind string) (string, string) 
 		_, _ = m.Update(fileInfoMsg{
 			fileName:    "payload.txt",
 			comment:     "file payload",
-			createDate:  hotline.NewTime(time.Unix(0, 0)),
-			modifyDate:  hotline.NewTime(time.Unix(0, 0)),
+			createDate:  hotline.NewFileTime(time.Unix(0, 0)),
+			modifyDate:  hotline.NewFileTime(time.Unix(0, 0)),
 			hasFileSize: true,
 			fileSize:    123,
 		})

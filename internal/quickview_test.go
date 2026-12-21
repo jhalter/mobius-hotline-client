@@ -21,10 +21,8 @@ import (
 	"github.com/jhalter/go-hotline"
 )
 
-func typeCode(s string) [4]byte {
-	var code [4]byte
-	copy(code[:], s)
-	return code
+func typeCode(s string) hotline.FourCC {
+	return hotline.FourCC(s)
 }
 
 func TestQuickviewKindFor(t *testing.T) {

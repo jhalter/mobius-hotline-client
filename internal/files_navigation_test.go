@@ -12,7 +12,7 @@ import (
 
 func folderItem(name string) hotline.FileNameWithInfo {
 	f := hotline.FileNameWithInfo{Name: []byte(name)}
-	copy(f.Type[:], "fldr")
+	f.Type = "fldr"
 	return f
 }
 

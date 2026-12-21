@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/pict" // registers PICT with image.Decode
 )
 
@@ -70,7 +71,7 @@ var quickviewTextExtensions = map[string]bool{
 // code decides then. Servers such as Mobius type files with an unknown
 // extension as TEXT, so a TEXT code counts only for a file without a
 // recognized extension: the preview checks that the data really is text.
-func quickviewKindFor(name string, typeCode [4]byte) quickviewKind {
+func quickviewKindFor(name string, typeCode hotline.FourCC) quickviewKind {
 	if isHotlineBookmarkFile(name, typeCode) {
 		return quickviewBookmark
 	}
@@ -81,7 +82,7 @@ func quickviewKindFor(name string, typeCode [4]byte) quickviewKind {
 	case quickviewTextExtensions[ext]:
 		return quickviewText
 	}
-	switch string(typeCode[:]) {
+	switch typeCode {
 	case "JPEG", "GIFf", "PNGf", "PICT":
 		return quickviewImage
 	case "TEXT", "ttro":
@@ -135,7 +136,7 @@ func fetchQuickview(ctx context.Context, serverAddr string, reply quickviewReply
 	defer stop()
 
 	handshake := make([]byte, 16)
-	copy(handshake[0:4], "HTXF")
+	copy(handshake[0:4], hotline.HTXF)
 	copy(handshake[4:8], reply.refNum[:])
 	if err := writeFull(conn, handshake); err != nil {
 		return quickviewContent{}, cancelledOr(ctx, fmt.Errorf("handshake failed: %w", err))

@@ -327,7 +327,7 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 			t.Fatalf("HandleGetFileInfo() error = %v", err)
 		}
 		got := onlyScopedMessage(t, collector.all(), "file-info-session").(fileInfoMsg)
-		if got.fileName != "readme.txt" || got.fileTypeString != "TEXT" || got.fileCreatorString != "ttxt" || got.fileType != ([4]byte{'T', 'E', 'X', 'T'}) || got.comment != "notes" || !got.hasFileSize || got.fileSize != 4096 {
+		if got.fileName != "readme.txt" || got.fileTypeString != "TEXT" || got.fileCreatorString != "ttxt" || got.fileType != "TEXT" || got.comment != "notes" || !got.hasFileSize || got.fileSize != 4096 {
 			t.Fatalf("fileInfoMsg = %#v", got)
 		}
 	})

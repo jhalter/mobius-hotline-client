@@ -55,7 +55,7 @@ type folderDownloadItem struct {
 
 func folderTransferHandshake(refNum [4]byte) []byte {
 	handshake := make([]byte, 16)
-	copy(handshake[0:4], "HTXF")
+	copy(handshake[0:4], hotline.HTXF)
 	copy(handshake[4:8], refNum[:])
 	// handshake[8:12] is the data size, which is zero for folder transfers.
 	binary.BigEndian.PutUint16(handshake[12:14], folderTransferHandshakeType)

@@ -125,8 +125,8 @@ func TestFileInfoReducerReturnsOwnedNoticeWithoutPresentingIt(t *testing.T) {
 
 	notice := m.reduceFileInfoMessage(origin, fileInfoMsg{
 		fileName:    "origin.txt",
-		createDate:  hotline.NewTime(time.Unix(0, 0)),
-		modifyDate:  hotline.NewTime(time.Unix(0, 0)),
+		createDate:  hotline.NewFileTime(time.Unix(0, 0)),
+		modifyDate:  hotline.NewFileTime(time.Unix(0, 0)),
 		comment:     "origin details",
 		fileSize:    2048,
 		hasFileSize: true,

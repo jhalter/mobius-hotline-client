@@ -45,7 +45,7 @@ func TestFilesScreenBackspaceGoesUpAFolder(t *testing.T) {
 
 	screen.SetFilePath([]string{"Top", "Sub"})
 	// A file may have any name, even the one the back entry used to have.
-	screen.SetFiles([]hotline.FileNameWithInfo{{Name: []byte("<- Back"), Type: [4]byte{'T', 'E', 'X', 'T'}}})
+	screen.SetFiles([]hotline.FileNameWithInfo{{Name: []byte("<- Back"), Type: "TEXT"}})
 	if len(screen.list.Items()) != 1 {
 		t.Fatalf("items = %#v, want only the folder's file", screen.list.Items())
 	}
@@ -272,7 +272,7 @@ func TestFilesCursorStartsAtTheTopOrOnTheFolderLeft(t *testing.T) {
 	m := newTestModel(t)
 	screen := NewFilesScreen(m)
 	folder := func(name string) hotline.FileNameWithInfo {
-		return hotline.FileNameWithInfo{Name: []byte(name), Type: [4]byte{'f', 'l', 'd', 'r'}}
+		return hotline.FileNameWithInfo{Name: []byte(name), Type: "fldr"}
 	}
 	selected := func() string { return screen.list.SelectedItem().(fileItem).name }
 

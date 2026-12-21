@@ -234,9 +234,9 @@ type fileInfoMsg struct {
 	fileName          string
 	fileTypeString    string
 	fileCreatorString string
-	fileType          [4]byte
-	createDate        hotline.Time
-	modifyDate        hotline.Time
+	fileType          hotline.FourCC
+	createDate        hotline.FileTime
+	modifyDate        hotline.FileTime
 	comment           string
 	fileSize          uint32
 	hasFileSize       bool // Differentiates files from folders
