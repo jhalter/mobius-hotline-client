@@ -406,6 +406,14 @@ func TestModelGlobalKeysAndDisconnectMessages(t *testing.T) {
 		if m.activeSessionIndex != 1 {
 			t.Fatalf("ctrl+shift+tab active index = %d, want 1", m.activeSessionIndex)
 		}
+		_, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyRight, Mod: tea.ModShift}))
+		if m.activeSessionIndex != 0 {
+			t.Fatalf("shift+right active index = %d, want 0 (wraps)", m.activeSessionIndex)
+		}
+		_, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyLeft, Mod: tea.ModShift}))
+		if m.activeSessionIndex != 1 {
+			t.Fatalf("shift+left active index = %d, want 1 (wraps)", m.activeSessionIndex)
+		}
 		_, _ = m.Update(ctrlKey('l'))
 		if m.logsScreen == nil || m.CurrentScreen() != ScreenLogs {
 			t.Fatal("ctrl+l did not open logs")

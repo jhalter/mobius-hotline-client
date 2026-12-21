@@ -160,9 +160,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.PushScreen(ScreenQuickMenu)
 			return m, nil
 
-		case "ctrl+tab":
+		// Cycle server tabs. Many terminals (iTerm2, Terminal.app) keep
+		// ctrl+tab for their own tabs, so shift+arrows work there too; the
+		// chat input's textinput leaves them unbound.
+		case "shift+right", "ctrl+tab":
 			return m, m.switchToNextSession()
-		case "ctrl+shift+tab":
+		case "shift+left", "ctrl+shift+tab":
 			return m, m.switchToPreviousSession()
 		}
 	}

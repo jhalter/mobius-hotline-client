@@ -108,6 +108,7 @@ type serverScreenKeyMap struct {
 	Help         key.Binding
 	CloseHelp    key.Binding
 	SwitchTab    key.Binding
+	CycleTab     key.Binding
 	QuickMenu    key.Binding
 	Quit         key.Binding
 }
@@ -157,7 +158,7 @@ func (k serverScreenKeyMap) FullHelp() [][]key.Binding {
 		{k.Send, focus, k.Message, k.GetInfo, k.Scroll, k.Page, k.TopBottom},
 		{k.StartChat, k.InviteToChat, k.ChatSubject, k.NextRoom, k.LeaveRoom},
 		{k.MessageBoard, k.News, k.Files, k.Tasks, k.Accounts, k.Logs},
-		{k.SwitchTab, k.QuickMenu, k.Disconnect, k.JumpToLatest, k.CloseHelp, k.Quit},
+		{k.SwitchTab, k.CycleTab, k.QuickMenu, k.Disconnect, k.JumpToLatest, k.CloseHelp, k.Quit},
 	}
 }
 
@@ -321,8 +322,12 @@ func NewServerScreen(m *Model) *ServerScreen {
 			key.WithHelp("?", "less (users)"),
 		),
 		SwitchTab: key.NewBinding(
-			key.WithKeys("f1", "ctrl+tab"),
+			key.WithKeys("f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10"),
 			key.WithHelp("F1-F10", "switch server"),
+		),
+		CycleTab: key.NewBinding(
+			key.WithKeys("shift+left", "shift+right", "ctrl+tab", "ctrl+shift+tab"),
+			key.WithHelp("shift+←/→", "prev/next server"),
 		),
 		QuickMenu: key.NewBinding(
 			key.WithKeys("ctrl+k"),
