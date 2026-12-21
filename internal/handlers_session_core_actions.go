@@ -30,6 +30,7 @@ func (m *Model) registerSessionCoreActionHandlers() {
 	m.registerScreenActionHandler(ScreenMessageBoard, MessageBoardPostRequestedMsg{}, m.handleMessageBoardPostRequestedAction)
 
 	m.registerScreenActionHandler(ScreenTasks, TasksCancelledMsg{}, m.handleTasksCancelledAction)
+	m.registerScreenActionHandler(ScreenTasks, TaskCancelRequestedMsg{}, m.handleTaskCancelRequestedAction)
 }
 
 func (m *Model) handleServerDisconnectRequestedAction(tea.Msg) (tea.Model, tea.Cmd) {
@@ -122,6 +123,10 @@ func (m *Model) handleMessageBoardCancelledAction(tea.Msg) (tea.Model, tea.Cmd) 
 
 func (m *Model) handleMessageBoardPostRequestedAction(tea.Msg) (tea.Model, tea.Cmd) {
 	return m, m.handleMessageBoardPostRequestedMsg()
+}
+
+func (m *Model) handleTaskCancelRequestedAction(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.cancelTransfer(m.taskManager.Get(msg.(TaskCancelRequestedMsg).TaskID))
 }
 
 func (m *Model) handleTasksCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {

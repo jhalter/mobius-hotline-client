@@ -1,8 +1,11 @@
 package internal
 
 import (
+	"context"
 	"sync"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // Task tracking for file downloads
@@ -13,6 +16,7 @@ const (
 	TaskActive
 	TaskCompleted
 	TaskFailed
+	TaskCancelled // by the user
 )
 
 type Task struct {
@@ -35,6 +39,18 @@ type Task struct {
 	TotalItems     int
 	CompletedItems int
 	uploadItems    []folderUploadItem
+
+	// SessionID is the session whose server the transfer is with.
+	SessionID string
+	// refNum is the server's reference number for a download, once hasRefNum.
+	refNum    [4]byte
+	hasRefNum bool
+	// QueuePosition is a download's place in the server's queue, from 1, or
+	// 0 when it is not waiting there. start begins it when its turn comes.
+	QueuePosition int
+	start         tea.Cmd
+	// stop interrupts a transfer that has started.
+	stop context.CancelFunc
 }
 
 // DisplayName is the task's file name as it should be shown. FileName keeps
@@ -91,7 +107,7 @@ func (tm *TaskManager) GetCompleted(limit int) []*Task {
 	// Reverse chronological order
 	for i := len(tm.order) - 1; i >= 0 && len(completed) < limit; i-- {
 		task := tm.tasks[tm.order[i]]
-		if task.Status == TaskCompleted || task.Status == TaskFailed {
+		if task.Status == TaskCompleted || task.Status == TaskFailed || task.Status == TaskCancelled {
 			completed = append(completed, task)
 		}
 	}

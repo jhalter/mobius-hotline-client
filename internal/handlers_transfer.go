@@ -18,7 +18,7 @@ import (
 var errTransferSessionDisconnected = errors.New("server session disconnected before the transfer started")
 
 func (m *Model) failTransferTask(task *Task, err error) {
-	if task == nil {
+	if task == nil || task.Status == TaskCancelled {
 		return
 	}
 	task.Status = TaskFailed
@@ -38,6 +38,10 @@ func (m *Model) failPendingTransfersForSession(session *ServerSession) {
 	for txID, taskID := range session.pendingUploads {
 		m.failTransferTask(m.taskManager.Get(taskID), errTransferSessionDisconnected)
 		delete(session.pendingUploads, txID)
+	}
+	for refNum, taskID := range session.queuedDownloads {
+		m.failTransferTask(m.taskManager.Get(taskID), errTransferSessionDisconnected)
+		delete(session.queuedDownloads, refNum)
 	}
 	m.closeQuickview(session)
 	clear(session.pendingQuickviews)
@@ -133,6 +137,11 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	taskStatusMessage := msg.(taskStatusMsg)
 	task := m.taskManager.Get(taskStatusMessage.taskID)
 	if task != nil {
+		// Cancelling a transfer makes it fail. One that finished first is
+		// shown as finished.
+		if task.Status == TaskCancelled && taskStatusMessage.status != TaskCompleted {
+			return m, nil
+		}
 		task.Status = taskStatusMessage.status
 		task.Error = taskStatusMessage.err
 		if taskStatusMessage.path != "" {
@@ -207,6 +216,9 @@ func (m *Model) reduceTransferRejected(session *ServerSession, rejected transfer
 		delete(session.pendingUploads, rejected.txID)
 	}
 	if ok {
+		if task := m.taskManager.Get(taskID); task != nil && task.Status == TaskCancelled {
+			return nil // nothing left to refuse
+		}
 		text := rejected.text
 		if text == "" {
 			text = "the server refused the transfer"
@@ -235,6 +247,7 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		TotalBytes: prepared.fileSize,
 		StartTime:  time.Now(),
 		LocalPath:  prepared.localPath,
+		SessionID:  session.ID,
 	}
 	// The size field is 32 bits; a larger folder total is only advisory, so
 	// it saturates instead of wrapping.
@@ -305,24 +318,25 @@ func (m *Model) handleDownloadReplyForSession(session *ServerSession, downloadRe
 		delete(session.pendingDownloads, downloadReply.txID)
 		return m, nil
 	}
+	delete(session.pendingDownloads, downloadReply.txID)
+	task.refNum, task.hasRefNum = downloadReply.refNum, true
+	if task.Status == TaskCancelled {
+		return m, m.sendCancelDownload(session, task)
+	}
 	serverAddr, err := transferServerAddress(session)
 	if err != nil {
-		delete(session.pendingDownloads, downloadReply.txID)
 		m.failTransferTask(task, err)
 		return m, nil
 	}
 
-	delete(session.pendingDownloads, downloadReply.txID)
 	task.TotalBytes = int64(downloadReply.transferSize)
-	task.Status = TaskActive
 
 	downloadDir := m.downloadDir
 	taskID = task.ID
 	fileName := task.FileName
-	dialContext := m.transferDialContext(session)
-	return m, func() tea.Msg {
+	return m, m.startDownload(session, task, downloadReply.waitingCount, func(dialContext dialContextFunc) tea.Msg {
 		return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, downloadReply.refNum, downloadReply.transferSize, openDownloadOutput, dialContext)
-	}
+	})
 }
 
 func (m *Model) handleFolderDownloadReplyForSession(session *ServerSession, reply folderDownloadReplyMsg) (tea.Model, tea.Cmd) {
@@ -336,6 +350,10 @@ func (m *Model) handleFolderDownloadReplyForSession(session *ServerSession, repl
 	if task == nil {
 		return m, nil
 	}
+	task.refNum, task.hasRefNum = reply.refNum, true
+	if task.Status == TaskCancelled {
+		return m, m.sendCancelDownload(session, task)
+	}
 	serverAddr, err := transferServerAddress(session)
 	if err != nil {
 		m.failTransferTask(task, err)
@@ -344,15 +362,13 @@ func (m *Model) handleFolderDownloadReplyForSession(session *ServerSession, repl
 
 	task.TotalBytes = int64(reply.transferSize)
 	task.TotalItems = int(reply.itemCount)
-	task.Status = TaskActive
 
 	downloadDir := m.downloadDir
 	folderName := task.FileName
 	itemCount := int(reply.itemCount)
-	dialContext := m.transferDialContext(session)
-	return m, func() tea.Msg {
+	return m, m.startDownload(session, task, reply.waitingCount, func(dialContext dialContextFunc) tea.Msg {
 		return m.performFolderDownloadWithEffects(serverAddr, downloadDir, taskID, folderName, reply.refNum, itemCount, openDownloadOutput, dialContext)
-	}
+	})
 }
 
 func (m *Model) handleUploadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -373,26 +389,25 @@ func (m *Model) handleUploadReplyForSession(session *ServerSession, uploadReply 
 		delete(session.pendingUploads, uploadReply.txID)
 		return m, nil
 	}
+	delete(session.pendingUploads, uploadReply.txID)
+	if task.Status == TaskCancelled {
+		return m, nil // the server drops the unused reference number
+	}
 	serverAddr, err := transferServerAddress(session)
 	if err != nil {
-		delete(session.pendingUploads, uploadReply.txID)
 		m.failTransferTask(task, err)
 		return m, nil
 	}
 
-	delete(session.pendingUploads, uploadReply.txID)
-	task.Status = TaskActive
-
 	localPath := task.LocalPath
-	dialContext := m.transferDialContext(session)
 	if task.IsFolder {
 		items := task.uploadItems
 		task.uploadItems = nil
-		return m, func() tea.Msg {
+		return m, m.startTransfer(session, task, func(dialContext dialContextFunc) tea.Msg {
 			return m.performFolderUploadWithDial(serverAddr, taskID, localPath, items, uploadReply.refNum, dialContext)
-		}
+		})
 	}
-	return m, func() tea.Msg {
+	return m, m.startTransfer(session, task, func(dialContext dialContextFunc) tea.Msg {
 		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply.refNum, dialContext)
-	}
+	})
 }

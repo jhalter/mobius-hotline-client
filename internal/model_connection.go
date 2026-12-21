@@ -33,6 +33,7 @@ func (m *Model) registerHandlers(c handlerRegistrar, sid string) {
 	c.HandleFunc(hotline.TranChatMsg, m.makeSessionHandler(sid, m.HandleClientChatMsg))
 	c.HandleFunc(hotline.TranDownloadBanner, m.makeSessionHandler(sid, m.HandleDownloadBanner))
 	c.HandleFunc(hotline.TranDownloadFile, m.makeSessionHandler(sid, m.HandleDownloadFile))
+	c.HandleFunc(hotline.TranDownloadInfo, m.makeSessionHandler(sid, m.HandleDownloadInfo))
 	c.HandleFunc(hotline.TranDownloadFldr, m.makeSessionHandler(sid, m.HandleDownloadFolder))
 	c.HandleFunc(hotline.TranGetClientInfoText, m.makeSessionHandler(sid, m.HandleGetClientInfoText))
 	c.HandleFunc(hotline.TranGetFileInfo, m.makeSessionHandler(sid, m.HandleGetFileInfo))

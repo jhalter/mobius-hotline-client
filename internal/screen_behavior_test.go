@@ -302,7 +302,7 @@ func TestTasksScreenRendersTaskStatesAndHandlesEscape(t *testing.T) {
 	m.taskManager.Add(&Task{ID: "failed-empty", FileName: "failed-empty.bin", Status: TaskFailed})
 
 	screen := NewTasksScreen(m)
-	if screen.Init() != nil || len(screen.keys.ShortHelp()) != 1 || len(screen.keys.FullHelp()) != 1 {
+	if screen.Init() != nil || len(screen.keys.ShortHelp()) != 3 || len(screen.keys.FullHelp()) != 1 {
 		t.Fatal("tasks initialization/help is incorrect")
 	}
 	content := ansi.Strip(screen.View().Content)

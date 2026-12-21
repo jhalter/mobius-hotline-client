@@ -197,6 +197,7 @@ type downloadReplyMsg struct {
 	refNum       [4]byte
 	transferSize uint32
 	fileSize     uint32
+	waitingCount uint32 // place in the server's queue; 0 to start now
 }
 
 type folderDownloadReplyMsg struct {
@@ -204,6 +205,14 @@ type folderDownloadReplyMsg struct {
 	refNum       [4]byte
 	transferSize uint32
 	itemCount    uint16
+	waitingCount uint32 // place in the server's queue; 0 to start now
+}
+
+// downloadInfoMsg reports a queued download's new place in the server's
+// queue; at 0 it may start.
+type downloadInfoMsg struct {
+	refNum       [4]byte
+	waitingCount uint32
 }
 
 // transferRejectedMsg reports that the server answered a transfer request with

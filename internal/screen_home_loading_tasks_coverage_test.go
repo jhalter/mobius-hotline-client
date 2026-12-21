@@ -171,7 +171,7 @@ func TestTasksScreenLifecycleAndNavigation(t *testing.T) {
 	if screen.model != m || screen.width != m.width || screen.height != m.height || screen.Init() != nil {
 		t.Fatalf("tasks constructor state = %#v", screen)
 	}
-	if len(screen.keys.ShortHelp()) != 1 || len(screen.keys.FullHelp()) != 1 || !screen.keys.Back.Enabled() {
+	if len(screen.keys.ShortHelp()) != 3 || len(screen.keys.FullHelp()) != 1 || !screen.keys.Back.Enabled() {
 		t.Fatalf("tasks key help = short %#v, full %#v", screen.keys.ShortHelp(), screen.keys.FullHelp())
 	}
 	view := screen.View()

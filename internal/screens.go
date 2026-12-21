@@ -74,8 +74,14 @@ func (m *Model) renderCompactTask(task *Task, width int) string {
 		statusStr = style.TaskCompleteStyle.Render("   ✓")
 	case TaskFailed:
 		statusStr = style.TaskFailedStyle.Render("   ✗")
+	case TaskCancelled:
+		statusStr = lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("   –")
 	case TaskPending:
-		statusStr = lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("   …")
+		waiting := "…"
+		if task.QueuePosition > 0 && task.QueuePosition < 1000 {
+			waiting = fmt.Sprintf("#%d", task.QueuePosition)
+		}
+		statusStr = lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render(fmt.Sprintf("%4s", waiting))
 	}
 
 	line1 := lipgloss.NewStyle().Width(width-4).Render(fileName) + statusStr

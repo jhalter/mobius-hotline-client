@@ -346,6 +346,8 @@ func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *
 
 	var refNumBytes [4]byte
 	copy(refNumBytes[:], refNumField.Data)
+	// Servers without a download queue send no waiting count.
+	waitingCount, _ := fieldUint32(t, hotline.FieldWaitingCount)
 
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
@@ -354,6 +356,7 @@ func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *
 			refNum:       refNumBytes,
 			transferSize: transferSize,
 			itemCount:    uint16(itemCount),
+			waitingCount: waitingCount,
 		},
 	})
 
@@ -389,6 +392,8 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 
 	var refNumBytes [4]byte
 	copy(refNumBytes[:], refNumField.Data)
+	// Servers without a download queue send no waiting count.
+	waitingCount, _ := fieldUint32(t, hotline.FieldWaitingCount)
 
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
@@ -397,6 +402,7 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 			refNum:       refNumBytes,
 			transferSize: transferSize,
 			fileSize:     fileSize,
+			waitingCount: waitingCount,
 		},
 	})
 

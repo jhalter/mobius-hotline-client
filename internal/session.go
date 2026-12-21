@@ -103,6 +103,9 @@ type ServerSession struct {
 	// File transfer state (per-session)
 	pendingDownloads map[uint32]string // transaction ID -> task ID
 	pendingUploads   map[uint32]string // transaction ID -> task ID
+	// Downloads waiting in the server's queue, by reference number, and
+	// their task IDs; see transfer_queue.go.
+	queuedDownloads map[[4]byte]string
 
 	// File list requests waiting for the server, by transaction ID, and the
 	// folder each asked for. The files screen moves to a folder only when its

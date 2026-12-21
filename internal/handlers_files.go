@@ -177,6 +177,7 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 		Status:    TaskPending,
 		StartTime: time.Now(),
 		IsFolder:  msg.IsFolder,
+		SessionID: session.ID,
 	}
 	tranType := hotline.TranDownloadFile
 	if msg.IsFolder {
