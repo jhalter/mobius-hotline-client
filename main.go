@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"time"
 
 	"charm.land/log/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -47,7 +48,10 @@ func main() {
 	// init DebugBuffer
 	db := &internal.DebugBuffer{}
 
-	logHandler := log.New(db)
+	logHandler := log.NewWithOptions(db, log.Options{
+		ReportTimestamp: true,
+		TimeFormat:      time.TimeOnly,
+	})
 
 	// Force color output for logger.
 	// By default, the charm logger package disables color for non-TTY.
