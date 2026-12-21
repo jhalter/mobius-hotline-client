@@ -11,7 +11,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 

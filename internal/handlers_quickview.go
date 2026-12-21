@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // handleFilesQuickviewMsg opens a preview of a file and asks the server for

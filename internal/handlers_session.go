@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {

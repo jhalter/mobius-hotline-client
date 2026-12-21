@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 func TestScopedSessionErrorQueuesOnOriginAndRejectsStaleActions(t *testing.T) {

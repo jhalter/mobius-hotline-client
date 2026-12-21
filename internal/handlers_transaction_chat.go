@@ -3,7 +3,7 @@ package internal
 import (
 	"context"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // Transaction callbacks for private chat. Like the other callbacks, they

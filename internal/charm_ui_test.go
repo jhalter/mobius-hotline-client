@@ -21,7 +21,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 func newServerUITestModel(t *testing.T) (*Model, *ServerSession) {

@@ -10,8 +10,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/go-hotline"
-	"github.com/jhalter/go-hotline/hotlinetest"
+	"github.com/jhalter/hotline"
+	"github.com/jhalter/hotline/hotlinetest"
 )
 
 // silentServer accepts connections and never replies. It returns the address

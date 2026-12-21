@@ -10,7 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
 	"github.com/google/uuid"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 

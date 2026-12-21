@@ -15,7 +15,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/google/uuid v1.6.0
 	github.com/gopxl/beep v1.4.1
-	github.com/jhalter/go-hotline v0.0.0
+	github.com/jhalter/hotline v0.1.0
 	github.com/muesli/reflow v0.3.0
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06
 	golang.org/x/sys v0.50.0
@@ -61,5 +61,3 @@ require (
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 )
-
-replace github.com/jhalter/go-hotline => ../../../go-hotline

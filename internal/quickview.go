@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 	"github.com/jhalter/mobius-hotline-client/pict" // registers PICT with image.Decode
 )
 

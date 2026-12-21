@@ -9,7 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 func TestAccountItemPresentation(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	ltree "charm.land/lipgloss/v2/tree"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 

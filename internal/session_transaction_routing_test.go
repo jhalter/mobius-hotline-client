@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 type scopedCallback func(context.Context, *hotline.Client, *hotline.Transaction) ([]hotline.Transaction, error)

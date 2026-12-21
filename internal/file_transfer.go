@@ -15,7 +15,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 const (

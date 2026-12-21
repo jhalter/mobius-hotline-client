@@ -9,7 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // ignoredErrorMessages contains error messages from servers that should be

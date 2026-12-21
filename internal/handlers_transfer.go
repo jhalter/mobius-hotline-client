@@ -12,7 +12,7 @@ import (
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/uuid"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 var errTransferSessionDisconnected = errors.New("server session disconnected before the transfer started")

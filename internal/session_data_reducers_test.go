@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 func TestInactiveFileAndMessageBoardReducersMutateOnlyOrigin(t *testing.T) {

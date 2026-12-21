@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // Private chat: the user's actions and the reduction of the server's

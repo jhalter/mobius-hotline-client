@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // mustFilePath encodes a "/"-separated path as the client sends it in a FieldFilePath.

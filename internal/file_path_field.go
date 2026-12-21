@@ -3,7 +3,7 @@ package internal
 import (
 	"fmt"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // filePathField returns the FieldFilePath for the folder named by path, one name per level.

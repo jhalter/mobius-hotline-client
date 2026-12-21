@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 func (m *Model) handleAccountListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

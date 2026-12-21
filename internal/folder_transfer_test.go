@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhalter/go-hotline/hotlinetest"
+	"github.com/jhalter/hotline/hotlinetest"
 )
 
 func readFolderHandshake(conn net.Conn, refNum [4]byte) error {

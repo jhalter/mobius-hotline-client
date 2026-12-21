@@ -8,7 +8,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // A Hotline bookmark file is a server bookmark as the classic Hotline client

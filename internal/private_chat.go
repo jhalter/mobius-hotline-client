@@ -3,7 +3,7 @@ package internal
 import (
 	"strings"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // Limits on what a server can make the client hold. A hostile server could

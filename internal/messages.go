@@ -2,7 +2,7 @@ package internal
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 // Internal message types for BubbleTea communication

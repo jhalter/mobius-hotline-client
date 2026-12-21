@@ -11,7 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 var (
@@ -179,7 +179,8 @@ func TestChatTransactionsAreParsedAndRoutedByChatID(t *testing.T) {
 		{"public", nil, []tea.Msg{chatMsg{text: "  alice:  hi"}}},
 		{"frogblast public", []byte{0, 0, 0, 0}, []tea.Msg{chatMsg{text: "  alice:  hi"}}},
 		{"private", testChat.Bytes(), []tea.Msg{chatMsg{text: "  alice:  hi", chatID: testChat}}},
-		{"malformed", []byte{0, 7}, nil},
+		{"private, in 2 bytes", []byte{0, 7}, []tea.Msg{chatMsg{text: "  alice:  hi", chatID: 7}}},
+		{"malformed", []byte{0, 0, 7}, nil},
 	} {
 		if got := run(m.HandleClientChatMsg, chatLine(test.id)); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s chat: got %#v, want %#v", test.name, got, test.want)

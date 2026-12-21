@@ -3,7 +3,7 @@ package internal
 import (
 	"testing"
 
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 func TestSessionReplaceScreenInitializesEmptyHistory(t *testing.T) {

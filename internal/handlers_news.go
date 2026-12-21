@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/hotline"
 )
 
 func (m *Model) handleNewNewsMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
