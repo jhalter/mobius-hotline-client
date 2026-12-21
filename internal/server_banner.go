@@ -11,6 +11,7 @@ import (
 	_ "image/jpeg" // JPEG server banners
 	_ "image/png"  // PNG server banners
 	"io"
+	"net/url"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -87,6 +88,35 @@ func (m *Model) HandleDownloadBanner(ctx context.Context, c *hotline.Client, t *
 		Msg:       bannerReplyMsg{refNum: refNum, transferSize: transferSize},
 	})
 	return nil, nil
+}
+
+// maxBannerLinkLength bounds the web address accepted for a banner.
+const maxBannerLinkLength = 1024
+
+// HandleServerBanner handles the server's announcement of its banner, which
+// may carry a web address: for a picture, the page that clicking it opens.
+// The picture itself is requested at login; see loginAccepted.
+func (m *Model) HandleServerBanner(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       bannerLinkMsg{url: bannerLink(t.Field(hotline.FieldBannerURL).Data)},
+	})
+	return nil, nil
+}
+
+// bannerLink returns the web address in a banner announcement, or "" if it
+// has none that is safe to show as a link. The address comes from the
+// server, so only plain ASCII web addresses are taken, and none with a user
+// name, which can pass for the site's name.
+func bannerLink(data []byte) string {
+	if len(data) > maxBannerLinkLength || bytes.ContainsFunc(data, func(r rune) bool { return r <= ' ' || r >= 0x7f }) {
+		return ""
+	}
+	u, err := url.Parse(string(data))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return string(data)
 }
 
 // reduceBannerReply starts the banner download over the transfer port.

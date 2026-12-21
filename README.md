@@ -14,7 +14,7 @@ A terminal client for [Hotline](https://en.wikipedia.org/wiki/Hotline_Communicat
 - **Full Hotline support.** Chat, private messages, private chats, threaded news and the message board, files and folders, user accounts, trackers, and bookmarks: everything the classic client does.
 - **A fancy terminal UI.** Built with [Charm](https://charm.land)'s Bubble Tea, Lip Gloss, and Glamour: tabs for several servers at once, color themes, optional mouse support, a help bar on every screen, and Markdown and tables drawn in place.
 - **Sound.** The classic Hotline sound effects for chat, joins, news, and finished transfers, on macOS and Windows.
-- **Inline graphics.** Server banners, including animated ones, and pictures in Quickview are drawn right in the terminal where it supports the Kitty, iTerm2, or Sixel image protocols (Ghostty, kitty, iTerm2, WezTerm, Windows Terminal, foot, and others).
+- **Inline graphics.** Server banners, including animated ones and the web page they link to, and pictures in Quickview are drawn right in the terminal where it supports the Kitty, iTerm2, or Sixel image protocols (Ghostty, kitty, iTerm2, WezTerm, Windows Terminal, foot, and others).
 - **TLS.** Connect to servers over TLS, file transfers included.
 - **Classic Mac files.** Downloads keep their resource forks (natively on macOS, as AppleDouble files elsewhere), and Quickview reads PICT pictures and Hotline bookmark files, so a server another server offers is a keypress from your bookmarks or a new connection.
 

@@ -215,6 +215,12 @@ type downloadInfoMsg struct {
 	waitingCount uint32
 }
 
+// bannerLinkMsg carries the web page the server's banner links to, or ""
+// for none.
+type bannerLinkMsg struct {
+	url string
+}
+
 // transferRejectedMsg reports that the server answered a transfer request with
 // an error, so the pending task can be failed instead of waiting forever.
 type transferRejectedMsg struct {

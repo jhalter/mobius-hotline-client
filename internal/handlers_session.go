@@ -288,6 +288,11 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case bannerReplyMsg:
 		return m, m.reduceBannerReply(session, sessionUpdate)
 
+	case bannerLinkMsg:
+		if session.serverScreen != nil {
+			session.serverScreen.SetBannerLink(sessionUpdate.url)
+		}
+
 	case bannerLoadedMsg:
 		if session.serverScreen == nil {
 			return m, nil

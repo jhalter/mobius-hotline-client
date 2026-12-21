@@ -62,6 +62,9 @@ const (
 	// chatChromeLines is the rows around the chat viewport: the chat pane's
 	// borders, the input box and the help line.
 	chatChromeLines = 6
+	// minChatRowsWithLink is the fewest rows of chat that must be left for
+	// the banner's link to take one.
+	minChatRowsWithLink = 5
 )
 
 // userPaneWidthFor is the user list's content width in a window width wide:
@@ -204,6 +207,8 @@ type ServerScreen struct {
 	bannerSeq       int          // Identifies the banner the frame ticks belong to
 	bannerRows      int          // Rows the banner takes
 	bannerFit       tea.Fit      // How the banner fills its rows
+	bannerLink      string       // Web page the banner links to, if any
+	bannerLinkRows  int          // Rows the link takes under the banner: 1, or 0 when it does not show
 }
 
 // NewServerScreen creates a new server screen
@@ -540,6 +545,12 @@ func (s *ServerScreen) View() tea.View {
 		chatStyle = chatStyle.BorderForeground(style.CurrentTheme.BorderPrimary)
 	}
 	chatContent := s.chatViewport.View()
+	if s.bannerLinkRows > 0 {
+		// Terminal pictures can't be clicked, so the banner's link is
+		// spelled out under it.
+		label := ansi.Truncate(s.bannerLink, s.chatViewport.Width(), "…")
+		chatContent = style.LinkStyle.Hyperlink(s.bannerLink).Render(label) + "\n" + chatContent
+	}
 	var images []tea.Image
 	if s.bannerRows > 0 {
 		// The banner sits inside the chat box, above the messages. Rows of
@@ -647,6 +658,13 @@ func (s *ServerScreen) SetBanner(sessionID string, banner serverBanner) tea.Cmd 
 	return bannerFrameTick(sessionID, s.bannerSeq, banner.delays[0])
 }
 
+// SetBannerLink shows the web page the server's banner links to, or nothing
+// for "".
+func (s *ServerScreen) SetBannerLink(url string) {
+	s.bannerLink = url
+	s.layout()
+}
+
 // AdvanceBanner shows the next frame of an animated banner. While the
 // banner can't be seen (onScreen is false) it holds its frame and checks
 // back now and then, so no pictures are sent for nobody to see.
@@ -716,6 +734,11 @@ func (s *ServerScreen) layout() {
 	s.help.SetWidth(s.width - 1)
 	if s.help.ShowAll {
 		chatHeight -= lipgloss.Height(s.help.View(s.keys)) - 1
+	}
+	s.bannerLinkRows = 0
+	if s.bannerLink != "" && chatHeight > minChatRowsWithLink {
+		s.bannerLinkRows = 1
+		chatHeight--
 	}
 	chatHeight = max(chatHeight, 1)
 
