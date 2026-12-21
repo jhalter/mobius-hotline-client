@@ -20,6 +20,10 @@ type ServerSession struct {
 	// Hotline client
 	hlClient *hotline.Client
 	useTLS   bool // The session, and so its file transfers, use TLS
+	// The account the session logged in with, kept so the server can be
+	// rejoined the next time the app starts; see LastServers.
+	login    string
+	password string
 
 	// Connection lifecycle
 	connectionCtx       context.Context

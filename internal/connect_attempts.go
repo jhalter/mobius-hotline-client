@@ -21,6 +21,10 @@ type connectAttempt struct {
 	// sessionID is set once a server attempt has connected and sent its
 	// login; the attempt then waits for the server's reply.
 	sessionID string
+	// background is set for an attempt with no loading screen: a rejoin of
+	// server. Its errors name the server, as no loading screen does.
+	background bool
+	server     Bookmark
 }
 
 // connectAttemptTimedOutMsg fires connectTimeout after an attempt starts.
@@ -113,6 +117,16 @@ func (m *Model) handleConnectAttemptTimedOutMsg(msg tea.Msg) (tea.Model, tea.Cmd
 		// Finished, or still connecting: the attempt's context has the same
 		// deadline and ends the connect command with a timeout error.
 		return m, nil
+	}
+	if attempt.background {
+		if session := m.getSessionByID(attempt.sessionID); session != nil && session.hasPendingAgreement {
+			// The server answered with an agreement the user is reading.
+			m.endConnectAttempt(attemptID)
+			return m, nil
+		}
+		m.cancelConnectAttempt(attemptID)
+		return m, m.showOrDeferGlobalModal(ModalTypeError, "Connection Error",
+			serverName(attempt.server)+": the server did not respond to the login within "+connectTimeout.String()+".", []string{"OK"})
 	}
 	if !m.loadingScreenShowsAttempt(attemptID) {
 		// The server answered with an agreement or an error meanwhile.

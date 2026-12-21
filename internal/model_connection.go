@@ -109,6 +109,8 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 		Address:          addr,
 		hlClient:         hotline.NewClient(request.username, newTransactionLogger(m.logger)),
 		useTLS:           request.useTLS,
+		login:            request.login,
+		password:         request.password,
 		loginName:        request.username,
 		loginIcon:        append([]byte(nil), request.icon...),
 		screenHistory:    []Screen{ScreenServerUI},

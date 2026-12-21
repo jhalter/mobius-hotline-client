@@ -119,6 +119,9 @@ type Model struct {
 	// screens are waiting on, by ID; see startConnectAttempt.
 	connectAttempts      map[uint64]*connectAttempt
 	lastConnectAttemptID uint64
+	// rejoinQueue are the servers the home screen's rejoin has yet to
+	// connect to; see continueRejoin.
+	rejoinQueue []Bookmark
 	// connectionsToClose are the clients of sessions removed during the
 	// current update; Update closes them from a command.
 	connectionsToClose []*hotline.Client

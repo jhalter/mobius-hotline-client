@@ -54,6 +54,9 @@ type Settings struct {
 	// RefusePrivateChat asks servers not to pass on private chat
 	// invitations, and declines any that arrive anyway.
 	RefusePrivateChat bool `yaml:"RefusePrivateChat"`
+	// LastServers are the servers we were logged in to when the app last
+	// quit, in tab order. The home screen offers to rejoin them.
+	LastServers []Bookmark `yaml:"LastServers,omitempty"`
 }
 
 var DefaultSettings = Settings{

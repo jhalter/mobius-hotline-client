@@ -94,6 +94,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if closeCmd := m.closePendingConnections(); closeCmd != nil {
 		cmd = tea.Batch(cmd, closeCmd)
 	}
+	// A rejoin moves on to its next server once the last one is done.
+	if rejoinCmd := m.continueRejoin(); rejoinCmd != nil {
+		cmd = tea.Batch(cmd, rejoinCmd)
+	}
 	return model, cmd
 }
 
@@ -128,7 +132,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		switch keyMsg.String() {
 		case "ctrl+q":
-			return m, tea.Quit
+			return m, m.quit()
 		case "ctrl+l":
 			m.logsScreen = NewLogsScreen(m.debugBuffer, m)
 			m.PushScreen(ScreenLogs)

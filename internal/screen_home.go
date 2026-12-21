@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -30,6 +31,7 @@ type HomeScreen struct {
 	bannerPhase   int    // shifts the banner gradient to animate it
 	selected      int    // the menu entry the cursor is on
 	latestVersion string // a newer release, once the update check finds one
+	rejoinCount   int    // the servers we were on when the app last quit
 }
 
 // homeMenuEntry is one entry of the home menu.
@@ -46,10 +48,24 @@ var homeMenuEntries = []homeMenuEntry{
 	{"q", "Quit", HomeQuitMsg{}},
 }
 
-// homeMenuLabels are the labels of homeMenuEntries, in order.
-func homeMenuLabels() []string {
-	labels := make([]string, len(homeMenuEntries))
-	for i, entry := range homeMenuEntries {
+// entries are the home menu's entries: homeMenuEntries, led by one to
+// rejoin the servers we were on when the app last quit, if there were any.
+func (s *HomeScreen) entries() []homeMenuEntry {
+	if s.rejoinCount == 0 {
+		return homeMenuEntries
+	}
+	label := "Rejoin Server"
+	if s.rejoinCount > 1 {
+		label = fmt.Sprintf("Rejoin %d Servers", s.rejoinCount)
+	}
+	return append([]homeMenuEntry{{"r", label, HomeRejoinMsg{}}}, homeMenuEntries...)
+}
+
+// menuLabels are the labels of the menu's entries, in order.
+func (s *HomeScreen) menuLabels() []string {
+	entries := s.entries()
+	labels := make([]string, len(entries))
+	for i, entry := range entries {
 		labels[i] = entry.label
 	}
 	return labels
@@ -66,6 +82,7 @@ func NewHomeScreen(m *Model) *HomeScreen {
 		height:        m.height,
 		welcomeBanner: m.welcomeBanner,
 		latestVersion: m.latestVersion,
+		rejoinCount:   len(m.prefs.LastServers),
 	}
 }
 
@@ -90,7 +107,7 @@ func (s *HomeScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		if msg.Button != tea.MouseLeft {
 			return s, nil
 		}
-		if i, ok := labelAt(s.View().Content, msg.X, msg.Y, homeMenuClickPad, homeMenuLabels()...); ok {
+		if i, ok := labelAt(s.View().Content, msg.X, msg.Y, homeMenuClickPad, s.menuLabels()...); ok {
 			s.selected = i
 			return s.choose(i)
 		}
@@ -222,8 +239,9 @@ func (s *HomeScreen) layout(menuWidth, menuHeight, labelWidth int) homeLayout {
 func (s *HomeScreen) View() tea.View {
 	theme := style.CurrentTheme
 
-	items := make([]string, len(homeMenuEntries))
-	for i, entry := range homeMenuEntries {
+	entries := s.entries()
+	items := make([]string, len(entries))
+	for i, entry := range entries {
 		items[i] = homeMenuItem(entry.hotkey, entry.label, i == s.selected)
 	}
 	menu := lipgloss.JoinVertical(lipgloss.Left, items...)
@@ -268,7 +286,8 @@ func (s *HomeScreen) SetSize(width, height int) {
 // handleKeys handles key input for the home screen: each entry's hotkey,
 // or the arrows and enter.
 func (s *HomeScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
-	n := len(homeMenuEntries)
+	entries := s.entries()
+	n := len(entries)
 	switch key := msg.String(); key {
 	case "up", "shift+tab":
 		s.selected = (s.selected - 1 + n) % n
@@ -287,7 +306,7 @@ func (s *HomeScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	case "ctrl+r":
 		return s, func() tea.Msg { return HomeRefreshBannerMsg{} }
 	default:
-		for i, entry := range homeMenuEntries {
+		for i, entry := range entries {
 			if key == entry.hotkey {
 				s.selected = i
 				return s.choose(i)
@@ -299,6 +318,6 @@ func (s *HomeScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 // choose acts on menu entry i.
 func (s *HomeScreen) choose(i int) (ScreenModel, tea.Cmd) {
-	msg := homeMenuEntries[i].msg
+	msg := s.entries()[i].msg
 	return s, func() tea.Msg { return msg }
 }

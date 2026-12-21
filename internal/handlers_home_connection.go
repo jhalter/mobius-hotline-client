@@ -242,7 +242,10 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 		// Other connections completed while this one was in flight.
 		session := attemptMsg.session
 		m.endConnectAttempt(attemptMsg.attemptID)
-		m.retireConnectionLoadingScreen()
+		if !attempt.background {
+			m.retireConnectionLoadingScreen()
+		}
+		m.rejoinQueue = nil
 		return m, tea.Batch(
 			func() tea.Msg {
 				session.Disconnect()
@@ -257,23 +260,33 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 		if attemptMsg.err != nil {
 			errorText = attemptMsg.err.Error()
 		}
-		// The loading screen may be immediately visible or underneath another
-		// modal that arrived while the connection attempt was in flight. Retire
-		// exactly one loading frame before showing or queueing the failure.
-		m.retireConnectionLoadingScreen()
+		if attempt.background {
+			// No loading screen names the server, so the error does.
+			errorText = serverName(attempt.server) + ": " + errorText
+		} else {
+			// The loading screen may be immediately visible or underneath
+			// another modal that arrived while the connection attempt was in
+			// flight. Retire exactly one loading frame before showing or
+			// queueing the failure.
+			m.retireConnectionLoadingScreen()
+		}
 		return m, m.showOrDeferGlobalModal(ModalTypeError, "Connection Error", errorText, []string{"OK"})
 	}
 
 	// Commands only construct connected sessions. The update loop owns adding the
 	// session and selecting it.
 	m.sessions = append(m.sessions, attemptMsg.session)
-	m.activeSessionIndex = len(m.sessions) - 1
+	// A background attempt joins in a tab of its own, unless there is no
+	// other session to show.
+	if !attempt.background || m.activeSession() == nil {
+		m.activeSessionIndex = len(m.sessions) - 1
+	}
 
 	// Connection succeeded - keep loading screen until serverConnectedMsg
 	// arrives, with the first step checked off. The attempt stays tracked so
 	// the loading screen can still be cancelled, or time out, while the
 	// server considers the login.
-	if m.loadingScreen != nil {
+	if m.loadingScreen != nil && !attempt.background {
 		m.loadingScreen.CompleteStep()
 	}
 	attempt.sessionID = attemptMsg.session.ID
@@ -397,6 +410,7 @@ func (m *Model) handleBookmarkDeletedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 func cloneSettings(settings *Settings) Settings {
 	cloned := *settings
 	cloned.Bookmarks = append([]Bookmark(nil), settings.Bookmarks...)
+	cloned.LastServers = append([]Bookmark(nil), settings.LastServers...)
 	return cloned
 }
 

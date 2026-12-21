@@ -48,6 +48,7 @@ On first launch the client creates a config file at `~/.mobius-client-config.yam
 - `b` to open your bookmarks
 - `j` to join a server by address
 - `s` to set your name, icon, sounds, and download folder
+- `r` to rejoin the servers you were on when you last quit (shown once there are some)
 - `ctrl+r` to show a different banner
 
 Once connected, type to chat and press `enter` to send. Press `ctrl+l` at any time to see the log, which is useful if a connection fails.
@@ -64,7 +65,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `F1`–`F10` | Switch to server tab 1–10 |
 | `shift+→` / `shift+←` | Next / previous server tab (also `ctrl+tab` / `ctrl+shift+tab` where the terminal passes them through) |
 | `ctrl+l` | Logs |
-| `ctrl+q` | Quit |
+| `ctrl+q` | Quit, remembering the servers you are on so `r` on the home screen can rejoin them |
 
 **Connected to a server**
 
@@ -119,6 +120,8 @@ Bookmarks:
     Password: ""
     TLS: false
 ```
+
+When you quit while connected, the client saves the servers you are on, with their logins and passwords, as `LastServers`, in the same form as bookmarks. Quitting with no servers open leaves the saved list as it is.
 
 Bookmark passwords are stored in plain text. The client writes the file with owner-only (`0600`) permissions.
 

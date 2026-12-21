@@ -13,6 +13,7 @@ func (m *Model) registerGlobalScreenActionHandlers() {
 	m.registerScreenActionHandler(ScreenHome, HomeTrackerMsg{}, m.handleHomeTrackerAction)
 	m.registerScreenActionHandler(ScreenHome, HomeSettingsMsg{}, m.handleHomeSettingsAction)
 	m.registerScreenActionHandler(ScreenHome, HomeQuitMsg{}, m.handleHomeQuitAction)
+	m.registerScreenActionHandler(ScreenHome, HomeRejoinMsg{}, m.handleHomeRejoinAction)
 	m.registerScreenActionHandler(ScreenHome, HomeRefreshBannerMsg{}, m.handleHomeRefreshBannerAction)
 
 	m.registerScreenActionHandler(ScreenBookmarks, BookmarkSelectedMsg{}, m.handleBookmarkSelectedMsg)
@@ -82,7 +83,7 @@ func (m *Model) handleHomeSettingsAction(tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleHomeQuitAction(tea.Msg) (tea.Model, tea.Cmd) {
-	return m, tea.Quit
+	return m, m.quit()
 }
 
 // bannerRefreshTries bounds how often ctrl+r draws again to avoid showing
