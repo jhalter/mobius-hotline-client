@@ -200,7 +200,7 @@ func TestTrackerScreenEmptyAndDeterministicConnectionError(t *testing.T) {
 
 	msg := fetchTrackerList("missing-port")()
 	errMsg, ok := msg.(errorMsg)
-	if !ok || !strings.Contains(errMsg.text, "Error connecting to tracker") || !strings.Contains(errMsg.text, "missing port") {
+	if !ok || !strings.Contains(errMsg.text, "not a valid tracker address") || !strings.Contains(errMsg.text, "missing port") {
 		t.Fatalf("invalid tracker address returned %#v", msg)
 	}
 

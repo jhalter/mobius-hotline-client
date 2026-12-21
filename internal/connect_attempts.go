@@ -18,7 +18,7 @@ const connectTimeout = 30 * time.Second
 type connectAttempt struct {
 	cancel context.CancelFunc
 	// background is set for an attempt with no loading screen: a rejoin of
-	// server. Its errors name the server, as no loading screen does.
+	// server.
 	background bool
 	server     Bookmark
 }

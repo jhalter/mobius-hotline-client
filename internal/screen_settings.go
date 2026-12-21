@@ -62,7 +62,7 @@ type Settings struct {
 var DefaultSettings = Settings{
 	Username:     "unnamed",
 	IconID:       414,
-	Tracker:      "hltracker.com:5498",
+	Tracker:      defaultTracker,
 	EnableSounds: true,
 	Bookmarks: []Bookmark{
 		{

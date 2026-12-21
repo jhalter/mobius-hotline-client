@@ -398,10 +398,10 @@ func TestConnectServerReportsLocalDialFailures(t *testing.T) {
 			if attempt.err == nil || attempt.session != nil {
 				t.Fatalf("connect result = %#v", attempt)
 			}
-			if useTLS && !strings.Contains(attempt.err.Error(), "TLS connection") {
+			if useTLS && !strings.Contains(attempt.err.Error(), "Could not make a secure connection to Local") {
 				t.Fatalf("TLS error = %q", attempt.err)
 			}
-			if !useTLS && !strings.Contains(attempt.err.Error(), "login error") {
+			if !useTLS && !strings.Contains(attempt.err.Error(), "Local closed the connection before you were logged in") {
 				t.Fatalf("plain error = %q", attempt.err)
 			}
 		})

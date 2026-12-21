@@ -158,18 +158,18 @@ func fetchTrackerListWithContext(parent context.Context, tracker string, dialCon
 
 		conn, err := dialContext(ctx, "tcp", tracker)
 		if err != nil {
-			return errorMsg{text: fmt.Sprintf("Error connecting to tracker:\n%v", err)}
+			return trackerDialError(tracker, err)
 		}
 		defer func() { _ = conn.Close() }()
 
 		// Set read deadline to prevent hanging
 		if err := conn.SetDeadline(time.Now().Add(trackerConnectionTimeout)); err != nil {
-			return errorMsg{text: fmt.Sprintf("Error setting connection deadline:\n%v", err)}
+			return trackerDialError(tracker, err)
 		}
 
 		listing, err := hotline.TrackerListing(conn)
 		if err != nil {
-			return errorMsg{text: fmt.Sprintf("Error fetching tracker results:\n%v", err)}
+			return trackerListingError(tracker, err)
 		}
 
 		return trackerListMsg{servers: listing}

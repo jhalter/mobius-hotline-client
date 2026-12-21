@@ -142,7 +142,7 @@ func TestTrackerEffectsDialErrorsAndContextTermination(t *testing.T) {
 			return nil, wantErr
 		})()
 		errMsg, ok := msg.(errorMsg)
-		if !ok || !strings.Contains(errMsg.text, "Error connecting to tracker") || !strings.Contains(errMsg.text, wantErr.Error()) {
+		if !ok || !strings.Contains(errMsg.text, "Could not connect to tracker.example:5498") || !strings.Contains(errMsg.text, wantErr.Error()) {
 			t.Fatalf("dial error returned %#v", msg)
 		}
 	})
@@ -157,7 +157,7 @@ func TestTrackerEffectsDialErrorsAndContextTermination(t *testing.T) {
 			return nil, ctx.Err()
 		})()
 		errMsg, ok := msg.(errorMsg)
-		if !ok || !strings.Contains(errMsg.text, context.Canceled.Error()) {
+		if !ok || !errors.Is(errMsg.err, context.Canceled) {
 			t.Fatalf("cancelled context returned %#v", msg)
 		}
 	})
@@ -172,7 +172,7 @@ func TestTrackerEffectsDialErrorsAndContextTermination(t *testing.T) {
 			return nil, ctx.Err()
 		})()
 		errMsg, ok := msg.(errorMsg)
-		if !ok || !strings.Contains(errMsg.text, context.DeadlineExceeded.Error()) {
+		if !ok || !strings.Contains(errMsg.text, "is not responding") || !errors.Is(errMsg.err, context.DeadlineExceeded) {
 			t.Fatalf("expired context returned %#v", msg)
 		}
 	})
@@ -201,7 +201,7 @@ func TestTrackerEffectsProtocolReadFailuresCloseConnections(t *testing.T) {
 				return conn, nil
 			})()
 			errMsg, ok := msg.(errorMsg)
-			if !ok || !strings.Contains(errMsg.text, "Error fetching tracker results") || !strings.Contains(errMsg.text, io.ErrUnexpectedEOF.Error()) {
+			if !ok || !strings.Contains(errMsg.text, "server list could not be read") || !errors.Is(errMsg.err, io.ErrUnexpectedEOF) {
 				t.Fatalf("truncated protocol returned %#v", msg)
 			}
 			_, _, closeCount := conn.snapshot()
@@ -220,7 +220,7 @@ func TestTrackerEffectsDeadlineFailureClosesConnection(t *testing.T) {
 		return conn, nil
 	})()
 	errMsg, ok := msg.(errorMsg)
-	if !ok || !strings.Contains(errMsg.text, "Error setting connection deadline") || !strings.Contains(errMsg.text, wantErr.Error()) {
+	if !ok || !strings.Contains(errMsg.text, "Could not connect to tracker.example:5498") || !strings.Contains(errMsg.text, wantErr.Error()) {
 		t.Fatalf("deadline error returned %#v", msg)
 	}
 	_, _, closeCount := conn.snapshot()

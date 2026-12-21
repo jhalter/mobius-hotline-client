@@ -69,6 +69,8 @@ type messageBoardMsg struct {
 
 type errorMsg struct {
 	text string
+	// err, if set, is the cause of the error. It is logged, not shown.
+	err error
 }
 
 type serverMsgMsg struct {

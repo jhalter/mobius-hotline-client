@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -270,11 +271,9 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 		errorText := "Connection completed without a session"
 		if attemptMsg.err != nil {
 			errorText = attemptMsg.err.Error()
+			m.logger.Error("Server connection failed", "text", errorText, "err", errors.Unwrap(attemptMsg.err))
 		}
-		if attempt.background {
-			// No loading screen names the server, so the error does.
-			errorText = serverName(attempt.server) + ": " + errorText
-		} else {
+		if !attempt.background {
 			// The loading screen may be immediately visible or underneath
 			// another modal that arrived while the connection attempt was in
 			// flight. Retire exactly one loading frame before showing or

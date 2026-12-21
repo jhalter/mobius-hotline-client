@@ -4,9 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
-	"errors"
-	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -133,13 +130,13 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 
 	conn, err := dial(ctx, "tcp", addr)
 	if err != nil {
-		return serverConnectionAttemptMsg{err: connectAttemptError(ctx, "connecting", err)}
+		return serverConnectionAttemptMsg{err: connectAttemptError(ctx, request, stepDial, err)}
 	}
 	if request.useTLS {
 		tlsConn := tls.Client(conn, &tls.Config{InsecureSkipVerify: true})
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			_ = conn.Close()
-			return serverConnectionAttemptMsg{err: connectAttemptError(ctx, "TLS connection", err)}
+			return serverConnectionAttemptMsg{err: connectAttemptError(ctx, request, stepTLS, err)}
 		}
 		conn = tlsConn
 	}
@@ -159,11 +156,7 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 	})
 	if err != nil {
 		_ = conn.Close()
-		var refused *hotline.ReplyError
-		if errors.As(err, &refused) {
-			return serverConnectionAttemptMsg{err: loginRefusedError(refused)}
-		}
-		return serverConnectionAttemptMsg{err: connectAttemptError(ctx, "login", err)}
+		return serverConnectionAttemptMsg{err: connectAttemptError(ctx, request, stepLogin, err)}
 	}
 	session.hlClient = client
 	session.connectionCtx, session.connectionCtxCancel = context.WithCancel(context.Background())
@@ -178,33 +171,6 @@ func iconID(icon []byte) uint16 {
 		return 0
 	}
 	return binary.BigEndian.Uint16(icon)
-}
-
-// loginRefusedError describes a login the server refused, in the server's
-// words when it gives them.
-func loginRefusedError(refused *hotline.ReplyError) error {
-	if text := hotlineText([]byte(refused.Text)); text != "" {
-		return fmt.Errorf("login refused: %s", text)
-	}
-	return errors.New("login refused")
-}
-
-// errConnectCancelled reports an attempt the user cancelled.
-var errConnectCancelled = errors.New("connection cancelled")
-
-// connectAttemptError describes a failed step of a connection attempt,
-// preferring the attempt's own timeout or cancellation over the low-level
-// error it caused.
-func connectAttemptError(ctx context.Context, step string, err error) error {
-	switch {
-	// The connection's deadline matches ctx's and can expire first.
-	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
-		return fmt.Errorf("timed out after %s (%s)", connectTimeout, step)
-	case errors.Is(ctx.Err(), context.Canceled):
-		return errConnectCancelled
-	default:
-		return fmt.Errorf("%s error: %w", step, err)
-	}
 }
 
 // waitForSessionDisconnect runs the blocking transaction loop as a Bubble Tea

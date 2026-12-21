@@ -399,7 +399,11 @@ func (m *Model) reduceUserList(session *ServerSession, msg userListMsg) {
 
 func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	errorMessage := msg.(errorMsg)
-	m.logger.Error("Received error message", "text", errorMessage.text)
+	if errorMessage.err != nil {
+		m.logger.Error("Received error message", "text", errorMessage.text, "err", errorMessage.err)
+	} else {
+		m.logger.Error("Received error message", "text", errorMessage.text)
+	}
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundError)
 	}

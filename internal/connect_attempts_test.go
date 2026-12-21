@@ -51,8 +51,12 @@ func TestConnectServerTimesOutWhenTheServerNeverAnswers(t *testing.T) {
 			if attempt.err == nil || attempt.session != nil {
 				t.Fatalf("connect to a silent server = %#v, want an error", attempt)
 			}
-			if !strings.Contains(attempt.err.Error(), "timed out") {
-				t.Fatalf("connect error = %q, want a timeout", attempt.err)
+			want := "Test answered, but took too long to log you in"
+			if useTLS {
+				want = "Could not make a secure connection to Test"
+			}
+			if !strings.Contains(attempt.err.Error(), want) || !errors.Is(attempt.err, context.DeadlineExceeded) {
+				t.Fatalf("connect error = %q, want %q after a timeout", attempt.err, want)
 			}
 			if elapsed := time.Since(start); elapsed > 5*time.Second {
 				t.Fatalf("timing out took %v", elapsed)
@@ -163,7 +167,7 @@ func TestConnectServerTimesOutWhenTheLoginGetsNoReply(t *testing.T) {
 	defer cancel()
 
 	attempt := m.connectServer(ctx, testConnectRequest(addr, false), defaultDialContext)
-	if attempt.session != nil || attempt.err == nil || !strings.Contains(attempt.err.Error(), "timed out") {
+	if attempt.session != nil || attempt.err == nil || !strings.Contains(attempt.err.Error(), "took too long to log you in") {
 		t.Fatalf("connect = %#v, want a timeout", attempt)
 	}
 }
@@ -178,7 +182,7 @@ func TestConnectServerReportsARefusedLogin(t *testing.T) {
 	})
 
 	attempt := m.connectServer(t.Context(), testConnectRequest(addr, false), defaultDialContext)
-	if attempt.session != nil || attempt.err == nil || attempt.err.Error() != "login refused: Incorrect login." {
+	if attempt.session != nil || attempt.err == nil || attempt.err.Error() != "Test refused the login:\n\nIncorrect login." {
 		t.Fatalf("connect = %#v, want the server's refusal", attempt)
 	}
 }

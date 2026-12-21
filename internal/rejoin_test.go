@@ -191,7 +191,7 @@ func TestRejoinConnectsToEachServerInTurn(t *testing.T) {
 	// Alpha fails: its error names it, and the rejoin moves on to Gamma,
 	// skipping Beta.
 	_, cmd = m.Update(attempts[0])
-	if m.CurrentScreen() != ScreenModal || !strings.Contains(m.modalScreen.content, "Alpha: ") {
+	if m.CurrentScreen() != ScreenModal || !strings.Contains(m.modalScreen.content, "Could not connect to Alpha") {
 		t.Fatalf("screen %v, modal %#v", m.CurrentScreen(), m.modalScreen)
 	}
 	attempts = msgsOfType[serverConnectionAttemptMsg](runQuick(cmd))
@@ -272,11 +272,11 @@ func TestRejoinTimeoutDropsTheSilentServer(t *testing.T) {
 	expired, cancel := context.WithDeadline(context.Background(), time.Now())
 	defer cancel()
 	<-expired.Done()
-	m.Update(serverConnectionAttemptMsg{attemptID: id, err: connectAttemptError(expired, "login", os.ErrDeadlineExceeded)})
+	m.Update(serverConnectionAttemptMsg{attemptID: id, err: connectAttemptError(expired, serverConnectionRequest{displayName: "Alpha"}, stepLogin, os.ErrDeadlineExceeded)})
 	if len(m.sessions) != 0 || m.rejoining() {
 		t.Fatalf("sessions %d, rejoining %v", len(m.sessions), m.rejoining())
 	}
-	if m.CurrentScreen() != ScreenModal || !strings.HasPrefix(m.modalScreen.content, "Alpha: timed out") {
+	if m.CurrentScreen() != ScreenModal || !strings.HasPrefix(m.modalScreen.content, "Alpha answered, but took too long") {
 		t.Fatalf("screen %v, modal %#v", m.CurrentScreen(), m.modalScreen)
 	}
 }
