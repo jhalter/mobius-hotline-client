@@ -253,8 +253,8 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case outboxSentMsg:
 		return m, m.handleOutboxSent(session, sessionUpdate)
 
-	case keepaliveTickMsg:
-		return m, m.handleKeepaliveTick(session)
+	case keepaliveCheckMsg:
+		return m, m.handleKeepaliveCheck(session, sessionUpdate)
 
 	case privateMessageSentMsg:
 		return m, m.reducePrivateMessageSent(sessionUpdate)
@@ -572,6 +572,7 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	session.legacyLogin = serverConnected.legacyLogin
+	session.serverVersion = serverConnected.serverVersion
 	isActive := session == m.activeSession()
 	// The server accepted the login; the connection attempt is complete.
 	m.endConnectAttemptForSession(session.ID)

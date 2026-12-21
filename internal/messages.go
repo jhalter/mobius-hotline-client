@@ -109,6 +109,9 @@ type serverConnectedMsg struct {
 	// legacyLogin reports a server that uses the 1.2.3 login flow; see
 	// usesLegacyLogin.
 	legacyLogin bool
+	// serverVersion is the version in the login reply; see
+	// loginServerVersion.
+	serverVersion uint16
 }
 
 // serverConnectionAttemptMsg is sent after joinServer() completes (success or failure)

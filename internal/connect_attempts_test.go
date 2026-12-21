@@ -240,21 +240,3 @@ func TestCancelledTrackerFetchDoesNotTakeOverTheScreen(t *testing.T) {
 		t.Fatalf("cancelled tracker fetch replaced the screen with %v", m.CurrentScreen())
 	}
 }
-
-func TestKeepaliveTickQueuesAKeepaliveAndSchedulesTheNext(t *testing.T) {
-	m := newTestModel(t)
-	session := newTestSession("idle")
-	conn := attachRecordingClient(m, session)
-	m.sessions = []*ServerSession{session}
-	m.activeSessionIndex = 0
-
-	_, cmd := m.Update(SessionMsg{SessionID: session.ID, Msg: keepaliveTickMsg{}})
-	batch, ok := cmd().(tea.BatchMsg)
-	if !ok || len(batch) != 2 {
-		t.Fatal("keepalive tick did not return a send and the next tick")
-	}
-	runOutbox(t, m, session, batch[0])
-	if got := transactionTypes(conn.transactions(t)); len(got) != 1 || got[0] != hotline.TranKeepAlive {
-		t.Fatalf("keepalive tick sent %v", got)
-	}
-}

@@ -285,8 +285,9 @@ func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t 
 
 	// Send a scoped message; the update loop owns session initialization.
 	m.send(serverConnectedMsg{
-		sessionID:   getSessionIDFromContext(ctx),
-		legacyLogin: usesLegacyLogin(t),
+		sessionID:     getSessionIDFromContext(ctx),
+		legacyLogin:   usesLegacyLogin(t),
+		serverVersion: loginServerVersion(t),
 	})
 
 	if err := c.Send(hotline.NewTransaction(hotline.TranGetUserNameList, [2]byte{})); err != nil {

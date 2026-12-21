@@ -2,6 +2,7 @@ package internal
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/jhalter/mobius/hotline"
 )
@@ -44,6 +45,13 @@ type ServerSession struct {
 	// take our name and icon from the login and do not know TranAgreed, so
 	// accepting their agreement sends nothing.
 	legacyLogin bool
+	// serverVersion is the version the server gave in its login reply, or
+	// legacyServerVersion if it gave none. It picks the keepalive to send.
+	serverVersion uint16
+	// lastTraffic is when anything last crossed the connection either way,
+	// in Unix nanoseconds; see trafficConn. It is written by the connection's
+	// reads and writes, off the update loop.
+	lastTraffic atomic.Int64
 
 	// Private chats we are in, in the order we entered them; see
 	// private_chat.go.

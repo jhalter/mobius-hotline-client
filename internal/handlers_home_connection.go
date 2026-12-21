@@ -283,7 +283,7 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 			attemptMsg.session.hlClient,
 			attemptMsg.session.connectionCtx,
 		),
-		scheduleKeepalive(attemptMsg.session.ID),
+		scheduleKeepaliveCheck(attemptMsg.session.ID),
 	)
 }
 

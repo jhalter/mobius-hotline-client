@@ -137,7 +137,9 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 		}
 		conn = tlsConn
 	}
-	session.hlClient.Connection = conn
+	setTCPKeepalive(conn)
+	session.noteTraffic(time.Now())
+	session.hlClient.Connection = trafficConn{Conn: conn, session: session}
 
 	if err := loginToServer(ctx, session.hlClient, request); err != nil {
 		_ = conn.Close()

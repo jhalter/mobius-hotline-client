@@ -5,17 +5,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // connectTimeout bounds a connection attempt: the dial, TLS and Hotline
 // handshakes and the login, and then the wait for the server to accept the
 // login.
 const connectTimeout = 30 * time.Second
-
-// keepaliveInterval is how often an idle session sends a keepalive, matching
-// the Hotline client convention, so servers don't drop idle users.
-const keepaliveInterval = 300 * time.Second
 
 // connectAttempt is a server connection or tracker fetch that a loading
 // screen is waiting on. Each loading screen records the ID of its attempt, so
@@ -38,9 +33,6 @@ type trackerFetchResultMsg struct {
 	attemptID uint64
 	msg       tea.Msg
 }
-
-// keepaliveTickMsg asks a session to send a keepalive.
-type keepaliveTickMsg struct{}
 
 // startConnectAttempt records a new attempt and returns its ID and the
 // context that bounds it.
@@ -164,20 +156,4 @@ func (m *Model) handleTrackerFetchResultMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.Update(result.msg)
-}
-
-// scheduleKeepalive returns the command that asks the session for a
-// keepalive after keepaliveInterval. A removed session ignores the tick,
-// which ends the chain.
-func scheduleKeepalive(sessionID string) tea.Cmd {
-	return tea.Tick(keepaliveInterval, func(time.Time) tea.Msg {
-		return SessionMsg{SessionID: sessionID, Msg: keepaliveTickMsg{}}
-	})
-}
-
-func (m *Model) handleKeepaliveTick(session *ServerSession) tea.Cmd {
-	return tea.Batch(
-		m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranKeepAlive, [2]byte{})),
-		scheduleKeepalive(session.ID),
-	)
 }

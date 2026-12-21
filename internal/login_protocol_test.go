@@ -50,6 +50,13 @@ func TestLoginReplyReportsServerLoginFlow(t *testing.T) {
 		if got.legacyLogin != legacy {
 			t.Fatalf("legacyLogin = %v, want %v", got.legacyLogin, legacy)
 		}
+		wantVersion := uint16(190)
+		if legacy {
+			wantVersion = legacyServerVersion
+		}
+		if got.serverVersion != wantVersion {
+			t.Fatalf("serverVersion = %d, want %d", got.serverVersion, wantVersion)
+		}
 	}
 }
 
