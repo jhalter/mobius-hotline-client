@@ -7,7 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestComposeCompletionAdvancesDeferredModal(t *testing.T) {
@@ -31,7 +31,7 @@ func TestComposeCompletionAdvancesDeferredModal(t *testing.T) {
 		{
 			name: "send reveals deferred error",
 			complete: func(m *Model) tea.Cmd {
-				_, cmd := m.Update(ComposeMessageSentMsg{TargetID: [2]byte{0, 7}, Text: "reply"})
+				_, cmd := m.Update(ComposeMessageSentMsg{TargetID: 7, Text: "reply"})
 				return cmd
 			},
 			deferNext: func(m *Model, _ *ServerSession) {
@@ -50,7 +50,7 @@ func TestComposeCompletionAdvancesDeferredModal(t *testing.T) {
 			m.sessions = []*ServerSession{session}
 			m.activeSessionIndex = 0
 			m.NavigateTo(ScreenServerUI)
-			_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: serverMsgMsg{from: "Alice", userID: [2]byte{0, 7}, text: "reply to me", time: "now"}})
+			_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: serverMsgMsg{from: "Alice", userID: 7, text: "reply to me", time: "now"}})
 			test.deferNext(m, session)
 			if countScreen(m.screenHistory, ScreenModal) != 1 {
 				t.Fatalf("deferred setup history = %v", m.screenHistory)

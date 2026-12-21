@@ -11,7 +11,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestFilesScreenDownloadsSelectedFolderWithCtrlD(t *testing.T) {
@@ -101,8 +101,8 @@ func TestFolderDownloadRequestAndReplyStartTransfer(t *testing.T) {
 	}
 	sent := conn.transactions(t)
 	if len(sent) != 1 || sent[0].Type != hotline.TranDownloadFldr ||
-		string(sent[0].GetField(hotline.FieldFileName).Data) != "Album" ||
-		!bytes.Equal(sent[0].GetField(hotline.FieldFilePath).Data, hotline.EncodeFilePath("Music")) {
+		string(sent[0].Field(hotline.FieldFileName).Data) != "Album" ||
+		!bytes.Equal(sent[0].Field(hotline.FieldFilePath).Data, mustFilePath(t, "Music")) {
 		t.Fatalf("sent transactions = %#v", sent)
 	}
 	task := m.taskManager.Get(result.taskID)
@@ -148,7 +148,7 @@ func TestRejectedFolderTransfersFailTheirTasks(t *testing.T) {
 		m.messageSink = collector.send
 		task := &Task{ID: "rejected-task", Status: TaskPending, IsFolder: true}
 		m.taskManager.Add(task)
-		txID := [4]byte{0, 0, 0, 7}
+		txID := uint32(7)
 		handler := m.HandleDownloadFolder
 		if upload {
 			session.pendingUploads[txID] = task.ID
@@ -157,7 +157,7 @@ func TestRejectedFolderTransfersFailTheirTasks(t *testing.T) {
 			session.pendingDownloads[txID] = task.ID
 		}
 
-		reply := &hotline.Transaction{ID: txID, ErrorCode: [4]byte{0, 0, 0, 1}, Fields: []hotline.Field{
+		reply := &hotline.Transaction{ID: txID, ErrorCode: 1, Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldError, []byte("You are not allowed to transfer folders.")),
 		}}
 		if _, err := m.makeSessionHandler(session.ID, handler)(context.Background(), nil, reply); err != nil {
@@ -193,10 +193,10 @@ func TestFolderUploadPreparedSendsRequestAndReplyStartsTransfer(t *testing.T) {
 	result := runOutboxAs[transferRequestResultMsg](t, m, session, cmd)
 	sent := conn.transactions(t)
 	if len(sent) != 1 || sent[0].Type != hotline.TranUploadFldr ||
-		string(sent[0].GetField(hotline.FieldFileName).Data) != "Album" ||
-		!bytes.Equal(sent[0].GetField(hotline.FieldFolderItemCount).Data, []byte{0, 2}) ||
-		!bytes.Equal(sent[0].GetField(hotline.FieldTransferSize).Data, []byte{0xff, 0xff, 0xff, 0xff}) ||
-		!bytes.Equal(sent[0].GetField(hotline.FieldFilePath).Data, hotline.EncodeFilePath("Uploads")) {
+		string(sent[0].Field(hotline.FieldFileName).Data) != "Album" ||
+		!bytes.Equal(sent[0].Field(hotline.FieldFolderItemCount).Data, []byte{0, 2}) ||
+		!bytes.Equal(sent[0].Field(hotline.FieldTransferSize).Data, []byte{0xff, 0xff, 0xff, 0xff}) ||
+		!bytes.Equal(sent[0].Field(hotline.FieldFilePath).Data, mustFilePath(t, "Uploads")) {
 		t.Fatalf("sent transactions = %#v", sent)
 	}
 	task := m.taskManager.Get(result.taskID)

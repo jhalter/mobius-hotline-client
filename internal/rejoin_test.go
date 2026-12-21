@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -214,29 +216,29 @@ func TestRejoinedSessionsJoinInTabsOfTheirOwn(t *testing.T) {
 	}
 	m.Update(HomeRejoinMsg{})
 	firstID := m.lastConnectAttemptID
+	if len(m.connectAttempts) != 1 {
+		t.Fatal("Beta started before Alpha was in")
+	}
 
-	// Alpha connects: with no other session it becomes the active one.
+	// Alpha logs in: with no other session it becomes the active one.
 	alpha := rejoinTestSession("alpha", "Alpha", "alpha.example:5500", "")
+	attachRecordingClient(m, alpha)
 	m.Update(serverConnectionAttemptMsg{attemptID: firstID, session: alpha})
 	if m.activeSession() != alpha {
 		t.Fatal("the first rejoined session is not active")
 	}
-	if m.lastConnectAttemptID != firstID {
-		t.Fatal("Beta started before Alpha's login was accepted")
-	}
-	m.Update(serverConnectedMsg{sessionID: alpha.ID})
 	if m.CurrentScreen() != ScreenServerUI {
 		t.Fatalf("screen = %v after Alpha logged in", m.CurrentScreen())
 	}
 
-	// Beta started once Alpha logged in, and joins without taking over.
+	// Beta started once Alpha was in, and joins without taking over.
 	secondID := m.lastConnectAttemptID
 	if secondID == firstID || !m.connectAttempts[secondID].background {
 		t.Fatal("Beta did not start once Alpha was in")
 	}
 	beta := rejoinTestSession("beta", "Beta", "beta.example:5500", "")
+	attachRecordingClient(m, beta)
 	m.Update(serverConnectionAttemptMsg{attemptID: secondID, session: beta})
-	m.Update(serverConnectedMsg{sessionID: beta.ID})
 	if m.activeSession() != alpha || len(m.sessions) != 2 || m.sessions[1] != beta {
 		t.Fatalf("active %v, sessions %v", m.activeSession().ID, m.sessions)
 	}
@@ -265,14 +267,16 @@ func TestRejoinTimeoutDropsTheSilentServer(t *testing.T) {
 	m.prefs.LastServers = []Bookmark{{Name: "Alpha", Addr: "alpha.example:5500"}}
 	m.Update(HomeRejoinMsg{})
 	id := m.lastConnectAttemptID
-	alpha := rejoinTestSession("alpha", "Alpha", "alpha.example:5500", "")
-	m.Update(serverConnectionAttemptMsg{attemptID: id, session: alpha})
 
-	m.Update(connectAttemptTimedOutMsg{attemptID: id})
+	// The attempt's deadline passes while the server considers the login.
+	expired, cancel := context.WithDeadline(context.Background(), time.Now())
+	defer cancel()
+	<-expired.Done()
+	m.Update(serverConnectionAttemptMsg{attemptID: id, err: connectAttemptError(expired, "login", os.ErrDeadlineExceeded)})
 	if len(m.sessions) != 0 || m.rejoining() {
 		t.Fatalf("sessions %d, rejoining %v", len(m.sessions), m.rejoining())
 	}
-	if m.CurrentScreen() != ScreenModal || !strings.HasPrefix(m.modalScreen.content, "Alpha: ") {
-		t.Fatalf("screen %v", m.CurrentScreen())
+	if m.CurrentScreen() != ScreenModal || !strings.HasPrefix(m.modalScreen.content, "Alpha: timed out") {
+		t.Fatalf("screen %v, modal %#v", m.CurrentScreen(), m.modalScreen)
 	}
 }

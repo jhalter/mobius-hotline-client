@@ -3,7 +3,6 @@ package internal
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -54,7 +53,8 @@ func sessionServer(session *ServerSession) Bookmark {
 
 // serversToRejoin are the servers to save for the next start, in order: the
 // sessions' servers in tab order, then those a rejoin is still connecting
-// to, so quitting part way through a rejoin keeps the rest.
+// to, so quitting part way through a rejoin keeps the rest. An attempt is
+// tracked until its session is installed, so it is never both.
 func (m *Model) serversToRejoin() []Bookmark {
 	var servers []Bookmark
 	seen := make(map[string]bool)
@@ -68,7 +68,7 @@ func (m *Model) serversToRejoin() []Bookmark {
 		add(sessionServer(session))
 	}
 	for _, attempt := range m.connectAttempts {
-		if attempt.background && attempt.sessionID == "" {
+		if attempt.background {
 			add(attempt.server)
 		}
 	}
@@ -192,15 +192,11 @@ func (m *Model) connectInBackground(server Bookmark) tea.Cmd {
 	attempt.background = true
 	attempt.server = server
 
+	// The attempt's context bounds the connection and the login.
 	dial := m.resolvedDialContext()
-	return tea.Batch(
-		func() tea.Msg {
-			result := m.connectServer(ctx, request, dial)
-			result.attemptID = attemptID
-			return result
-		},
-		tea.Tick(connectTimeout, func(time.Time) tea.Msg {
-			return connectAttemptTimedOutMsg{attemptID: attemptID}
-		}),
-	)
+	return func() tea.Msg {
+		result := m.connectServer(ctx, request, dial)
+		result.attemptID = attemptID
+		return result
+	}
 }

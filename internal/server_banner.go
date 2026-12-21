@@ -14,7 +14,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // maxBannerBytes bounds how much banner data the client will accept.
@@ -71,11 +71,11 @@ func bannerFrameTick(sessionID string, seq int, delay time.Duration) tea.Cmd {
 // have no banner, or don't support the request, answer with an error; the
 // banner is decoration, so that is ignored rather than reported.
 func (m *Model) HandleDownloadBanner(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
-	if t.ErrorCode != [4]byte{} {
-		m.logger.Debug("Server has no banner", "error", string(t.GetField(hotline.FieldError).Data))
+	if t.ErrorCode != 0 {
+		m.logger.Debug("Server has no banner", "error", string(t.Field(hotline.FieldError).Data))
 		return nil, nil
 	}
-	refNumField := t.GetField(hotline.FieldRefNum)
+	refNumField := t.Field(hotline.FieldRefNum)
 	transferSize, hasTransferSize := fieldUint32(t, hotline.FieldTransferSize)
 	if refNumField == nil || len(refNumField.Data) < 4 || !hasTransferSize {
 		return nil, nil

@@ -6,8 +6,8 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // Messages sent from MessageBoardScreen to parent

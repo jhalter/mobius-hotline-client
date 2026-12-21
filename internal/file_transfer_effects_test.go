@@ -15,7 +15,7 @@ import (
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestFileTransferWorkersUseInjectedContextDialer(t *testing.T) {
@@ -95,7 +95,7 @@ func TestTransferReplyCommandsCaptureInjectedDialer(t *testing.T) {
 			name: "download",
 			prepare: func(t *testing.T, m *Model, session *ServerSession) tea.Cmd {
 				t.Helper()
-				txID := [4]byte{1}
+				txID := uint32(1)
 				task := &Task{ID: "captured-download", FileName: "file.bin", Status: TaskPending}
 				m.taskManager.Add(task)
 				session.pendingDownloads[txID] = task.ID
@@ -111,7 +111,7 @@ func TestTransferReplyCommandsCaptureInjectedDialer(t *testing.T) {
 				if err := os.WriteFile(path, []byte("payload"), 0o600); err != nil {
 					t.Fatalf("write upload: %v", err)
 				}
-				txID := [4]byte{2}
+				txID := uint32(2)
 				task := &Task{ID: "captured-upload", LocalPath: path, Status: TaskPending}
 				m.taskManager.Add(task)
 				session.pendingUploads[txID] = task.ID
@@ -164,7 +164,7 @@ func TestDownloadReplyUsesOriginSessionAfterTabSwitch(t *testing.T) {
 	m.activeSessionIndex = 0
 	m.downloadDir = t.TempDir()
 
-	txID := [4]byte{1, 2, 3, 4}
+	txID := uint32(16909060)
 	originTask := &Task{ID: "origin-download-task", FileName: "origin.bin", Status: TaskPending}
 	activeTask := &Task{ID: "active-download-task", FileName: "active.bin", Status: TaskPending}
 	m.taskManager.Add(originTask)
@@ -275,7 +275,7 @@ func TestUploadReplyUsesOriginSessionAfterTabSwitch(t *testing.T) {
 	if err := os.WriteFile(activePath, []byte("active payload"), 0o600); err != nil {
 		t.Fatalf("write active upload: %v", err)
 	}
-	txID := [4]byte{4, 3, 2, 1}
+	txID := uint32(67305985)
 	originTask := &Task{ID: "origin-upload-task", LocalPath: originPath, Status: TaskPending}
 	activeTask := &Task{ID: "active-upload-task", LocalPath: activePath, Status: TaskPending}
 	m.taskManager.Add(originTask)
@@ -361,18 +361,18 @@ func TestUploadReplyUsesOriginSessionAfterTabSwitch(t *testing.T) {
 func TestSessionScopedTransferRepliesIgnoreMissingOrStaleOrigins(t *testing.T) {
 	tests := []struct {
 		name       string
-		pendingMap func(*ServerSession) map[[4]byte]string
+		pendingMap func(*ServerSession) map[uint32]string
 		reply      tea.Msg
 	}{
 		{
 			name:       "download",
-			pendingMap: func(session *ServerSession) map[[4]byte]string { return session.pendingDownloads },
-			reply:      downloadReplyMsg{txID: [4]byte{9}},
+			pendingMap: func(session *ServerSession) map[uint32]string { return session.pendingDownloads },
+			reply:      downloadReplyMsg{txID: 9},
 		},
 		{
 			name:       "upload",
-			pendingMap: func(session *ServerSession) map[[4]byte]string { return session.pendingUploads },
-			reply:      uploadReplyMsg{txID: [4]byte{9}},
+			pendingMap: func(session *ServerSession) map[uint32]string { return session.pendingUploads },
+			reply:      uploadReplyMsg{txID: 9},
 		},
 	}
 
@@ -385,7 +385,7 @@ func TestSessionScopedTransferRepliesIgnoreMissingOrStaleOrigins(t *testing.T) {
 			attachTransferAddressClient(m, active, "active.test:6500")
 			m.sessions = []*ServerSession{origin, active}
 			m.activeSessionIndex = 1
-			txID := [4]byte{9}
+			txID := uint32(9)
 			activeTask := &Task{ID: "active-task", Status: TaskPending}
 			m.taskManager.Add(activeTask)
 			test.pendingMap(active)[txID] = activeTask.ID
@@ -413,15 +413,15 @@ func TestSessionScopedTransferRepliesIgnoreMissingOrStaleOrigins(t *testing.T) {
 func TestRemovingSessionFailsItsPendingTransfers(t *testing.T) {
 	tests := []struct {
 		name       string
-		pendingMap func(*ServerSession) map[[4]byte]string
+		pendingMap func(*ServerSession) map[uint32]string
 	}{
 		{
 			name:       "download",
-			pendingMap: func(session *ServerSession) map[[4]byte]string { return session.pendingDownloads },
+			pendingMap: func(session *ServerSession) map[uint32]string { return session.pendingDownloads },
 		},
 		{
 			name:       "upload",
-			pendingMap: func(session *ServerSession) map[[4]byte]string { return session.pendingUploads },
+			pendingMap: func(session *ServerSession) map[uint32]string { return session.pendingUploads },
 		},
 	}
 
@@ -434,7 +434,7 @@ func TestRemovingSessionFailsItsPendingTransfers(t *testing.T) {
 			m.sessions = []*ServerSession{origin, active}
 			m.activeSessionIndex = 1
 
-			txID := [4]byte{7}
+			txID := uint32(7)
 			originTask := &Task{ID: "removed-" + test.name, Status: TaskPending}
 			activeTask := &Task{ID: "remaining-" + test.name, Status: TaskPending}
 			m.taskManager.Add(originTask)
@@ -478,16 +478,9 @@ func TestTransferRepliesFailMalformedOriginConnections(t *testing.T) {
 			apply: func(*Model, *ServerSession) {},
 		},
 		{
-			name: "nil connection",
-			apply: func(m *Model, session *ServerSession) {
-				session.hlClient = hotline.NewClient(m.prefs.Username, m.logger)
-			},
-		},
-		{
 			name: "nil remote address",
 			apply: func(m *Model, session *ServerSession) {
-				conn := attachRecordingClient(m, session)
-				session.hlClient.Connection = &transferAddressConn{Conn: conn}
+				session.hlClient = loggedInClient(m, &transferAddressConn{Conn: &recordingConn{}})
 			},
 		},
 		{
@@ -499,18 +492,18 @@ func TestTransferRepliesFailMalformedOriginConnections(t *testing.T) {
 	}
 	transfers := []struct {
 		name       string
-		pendingMap func(*ServerSession) map[[4]byte]string
-		reply      func([4]byte) tea.Msg
+		pendingMap func(*ServerSession) map[uint32]string
+		reply      func(uint32) tea.Msg
 	}{
 		{
 			name:       "download",
-			pendingMap: func(session *ServerSession) map[[4]byte]string { return session.pendingDownloads },
-			reply:      func(txID [4]byte) tea.Msg { return downloadReplyMsg{txID: txID} },
+			pendingMap: func(session *ServerSession) map[uint32]string { return session.pendingDownloads },
+			reply:      func(txID uint32) tea.Msg { return downloadReplyMsg{txID: txID} },
 		},
 		{
 			name:       "upload",
-			pendingMap: func(session *ServerSession) map[[4]byte]string { return session.pendingUploads },
-			reply:      func(txID [4]byte) tea.Msg { return uploadReplyMsg{txID: txID} },
+			pendingMap: func(session *ServerSession) map[uint32]string { return session.pendingUploads },
+			reply:      func(txID uint32) tea.Msg { return uploadReplyMsg{txID: txID} },
 		},
 	}
 
@@ -525,7 +518,7 @@ func TestTransferRepliesFailMalformedOriginConnections(t *testing.T) {
 				m.sessions = []*ServerSession{origin, active}
 				m.activeSessionIndex = 1
 
-				txID := [4]byte{6}
+				txID := uint32(6)
 				originTask := &Task{ID: "malformed-origin-task", Status: TaskPending}
 				activeTask := &Task{ID: "healthy-active-task", Status: TaskPending}
 				m.taskManager.Add(originTask)
@@ -559,55 +552,18 @@ func TestTransferRepliesFailMalformedOriginConnections(t *testing.T) {
 	}
 }
 
-func TestReserveTransferTransactionAvoidsPendingCollisions(t *testing.T) {
-	session := newTestSession("collisions")
-	base := uint32(41)
-	first := [4]byte{}
-	second := [4]byte{}
-	binary.BigEndian.PutUint32(first[:], base)
-	binary.BigEndian.PutUint32(second[:], base+1)
-	session.pendingDownloads[first] = "existing-download"
-	session.pendingUploads[second] = "existing-upload"
+func TestReserveTransferTransactionRecordsTheRequest(t *testing.T) {
+	m := newTestModel(t)
+	session := newTestSession("reserve")
+	attachRecordingClient(m, session)
 
-	transaction := hotline.Transaction{ID: first}
-	reserved, err := reserveTransferTransaction(session, transaction, "new-download", false)
-	if err != nil {
-		t.Fatalf("reserveTransferTransaction() error = %v", err)
+	download := reserveTransferTransaction(session, hotline.NewTransaction(hotline.TranDownloadFile), "download", false)
+	upload := reserveTransferTransaction(session, hotline.NewTransaction(hotline.TranUploadFile), "upload", true)
+	if download.ID == 0 || upload.ID == 0 || download.ID == upload.ID {
+		t.Fatalf("transaction IDs = %d and %d, want two distinct non-zero IDs", download.ID, upload.ID)
 	}
-	wantID := [4]byte{}
-	binary.BigEndian.PutUint32(wantID[:], base+2)
-	if reserved.ID != wantID || session.pendingDownloads[wantID] != "new-download" {
-		t.Fatalf("reserved transaction ID = %v, pending = %#v; want %v", reserved.ID, session.pendingDownloads, wantID)
-	}
-	if session.pendingDownloads[first] != "existing-download" || session.pendingUploads[second] != "existing-upload" {
-		t.Fatalf("existing reservations changed: downloads=%#v uploads=%#v", session.pendingDownloads, session.pendingUploads)
-	}
-}
-
-func TestReserveTransferTransactionHasBoundedFailure(t *testing.T) {
-	session := newTestSession("full-collision-window")
-	base := uint32(100)
-	for offset := uint32(0); offset < maxTransferTransactionIDProbes; offset++ {
-		id := [4]byte{}
-		binary.BigEndian.PutUint32(id[:], base+offset)
-		if offset%2 == 0 {
-			session.pendingDownloads[id] = "download"
-		} else {
-			session.pendingUploads[id] = "upload"
-		}
-	}
-	startID := [4]byte{}
-	binary.BigEndian.PutUint32(startID[:], base)
-
-	if _, err := reserveTransferTransaction(session, hotline.Transaction{ID: startID}, "unreserved", true); err == nil {
-		t.Fatal("reserveTransferTransaction() succeeded through a full collision window")
-	}
-	for _, pending := range []map[[4]byte]string{session.pendingDownloads, session.pendingUploads} {
-		for _, taskID := range pending {
-			if taskID == "unreserved" {
-				t.Fatal("failed reservation mutated pending state")
-			}
-		}
+	if session.pendingDownloads[download.ID] != "download" || session.pendingUploads[upload.ID] != "upload" {
+		t.Fatalf("pending downloads = %#v, uploads = %#v", session.pendingDownloads, session.pendingUploads)
 	}
 }
 
@@ -693,9 +649,9 @@ func TestPerformFileTransferCloseFailuresRemoveOwnedArtifacts(t *testing.T) {
 	}
 }
 
-func TestSerializeInfoForkPropagatesReaderFailure(t *testing.T) {
-	wantErr := errors.New("injected information fork read failure")
-	data, err := serializeInfoFork(errorReader{err: wantErr}, [4]byte{})
+func TestSerializeInfoForkPropagatesEncodeFailure(t *testing.T) {
+	wantErr := errors.New("injected information fork encode failure")
+	data, err := serializeInfoFork(errorReader{err: wantErr})
 	if data != nil || !errors.Is(err, wantErr) {
 		t.Fatalf("serializeInfoFork() = (%x, %v), want nil data wrapping injected error", data, err)
 	}
@@ -717,6 +673,8 @@ type errorReader struct {
 
 func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
+func (r errorReader) MarshalBinary() ([]byte, error) { return nil, r.err }
+
 type scriptedTransferConn struct {
 	reader *bytes.Reader
 	writes bytes.Buffer
@@ -731,8 +689,7 @@ type transferAddressConn struct {
 func (c *transferAddressConn) RemoteAddr() net.Addr { return c.remote }
 
 func attachTransferAddressClient(m *Model, session *ServerSession, address string) {
-	conn := attachRecordingClient(m, session)
-	session.hlClient.Connection = &transferAddressConn{Conn: conn, remote: transferTestAddr(address)}
+	session.hlClient = loggedInClient(m, &transferAddressConn{Conn: &recordingConn{}, remote: transferTestAddr(address)})
 }
 
 func newScriptedTransferConn(response []byte) *scriptedTransferConn {

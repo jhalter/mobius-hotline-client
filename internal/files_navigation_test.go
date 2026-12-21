@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func folderItem(name string) hotline.FileNameWithInfo {
@@ -52,14 +52,14 @@ func TestFilesStayInTheirFolderWhenTheServerRefusesAListing(t *testing.T) {
 	// Back to the top folder asks for it without a path, as opening the
 	// files does: some servers refuse a path with an empty name.
 	back := keyInFiles(t, m, session, conn, tea.KeyPressMsg{Code: tea.KeyBackspace})
-	if field := back.GetField(hotline.FieldFilePath); field != nil && len(field.Data) != 0 {
+	if field := back.Field(hotline.FieldFilePath); field != nil && len(field.Data) != 0 {
 		t.Fatalf("top folder request carries path %v", field.Data)
 	}
 
 	// The server refuses it.
 	collector := &messageCollector{}
 	m.messageSink = collector.send
-	refusal := &hotline.Transaction{ID: back.ID, ErrorCode: [4]byte{0, 0, 0, 1}, Fields: []hotline.Field{
+	refusal := &hotline.Transaction{ID: back.ID, ErrorCode: 1, Fields: []hotline.Field{
 		hotline.NewField(hotline.FieldError, []byte("Folder not found.")),
 	}}
 	if _, err := m.makeSessionHandler(session.ID, m.HandleGetFileNameList)(context.Background(), nil, refusal); err != nil {
@@ -77,8 +77,8 @@ func TestFilesStayInTheirFolderWhenTheServerRefusesAListing(t *testing.T) {
 
 	// A subfolder still opens under the folder on screen.
 	open := pressInFiles(t, m, session, conn, 0)
-	if !bytes.Equal(open.GetField(hotline.FieldFilePath).Data, hotline.EncodeFilePath("Hotline/Client")) {
-		t.Fatalf("subfolder request path = %v", open.GetField(hotline.FieldFilePath).Data)
+	if !bytes.Equal(open.Field(hotline.FieldFilePath).Data, mustFilePath(t, "Hotline/Client")) {
+		t.Fatalf("subfolder request path = %v", open.Field(hotline.FieldFilePath).Data)
 	}
 	deliver(t, m, SessionMsg{SessionID: session.ID, Msg: filesMsg{txID: open.ID}})
 	if got := session.filesScreen.GetFilePath(); !reflect.DeepEqual(got, []string{"Hotline", "Client"}) {

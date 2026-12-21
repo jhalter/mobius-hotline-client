@@ -7,9 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// connectTimeout bounds a connection attempt: the dial, TLS and Hotline
-// handshakes and the login, and then the wait for the server to accept the
-// login.
+// connectTimeout bounds a connection attempt: the dial, the TLS and Hotline
+// handshakes, and the login and the server's reply to it.
 const connectTimeout = 30 * time.Second
 
 // connectAttempt is a server connection or tracker fetch that a loading
@@ -18,18 +17,10 @@ const connectTimeout = 30 * time.Second
 // attempt that is no longer tracked is dropped.
 type connectAttempt struct {
 	cancel context.CancelFunc
-	// sessionID is set once a server attempt has connected and sent its
-	// login; the attempt then waits for the server's reply.
-	sessionID string
 	// background is set for an attempt with no loading screen: a rejoin of
 	// server. Its errors name the server, as no loading screen does.
 	background bool
 	server     Bookmark
-}
-
-// connectAttemptTimedOutMsg fires connectTimeout after an attempt starts.
-type connectAttemptTimedOutMsg struct {
-	attemptID uint64
 }
 
 // trackerFetchResultMsg carries a tracker fetch's result for its attempt.
@@ -63,9 +54,7 @@ func (m *Model) showConnectAttemptScreen(attemptID uint64, screen *LoadingScreen
 	m.loadingScreen = screen
 	m.loadingScreen.attemptID = attemptID
 	m.PushScreen(ScreenLoading)
-	return tea.Batch(cmd, tea.Tick(connectTimeout, func(time.Time) tea.Msg {
-		return connectAttemptTimedOutMsg{attemptID: attemptID}
-	}))
+	return cmd
 }
 
 // endConnectAttempt stops tracking the attempt and releases its context. It
@@ -80,73 +69,11 @@ func (m *Model) endConnectAttempt(attemptID uint64) *connectAttempt {
 	return attempt
 }
 
-// endConnectAttemptForSession ends the attempt that produced the session, if
-// one is still tracked.
-func (m *Model) endConnectAttemptForSession(sessionID string) {
-	for id, attempt := range m.connectAttempts {
-		if attempt.sessionID == sessionID {
-			m.endConnectAttempt(id)
-			return
-		}
-	}
-}
-
-// cancelConnectAttempt ends the attempt behind a dismissed loading screen. An
-// attempt that already connected removes its session, which closes the
-// connection without reporting an error.
-func (m *Model) cancelConnectAttempt(attemptID uint64) {
-	attempt := m.endConnectAttempt(attemptID)
-	if attempt == nil || attempt.sessionID == "" {
-		return
-	}
-	if index := m.getSessionIndex(attempt.sessionID); index >= 0 {
-		m.removeSession(index)
-	}
-}
-
-// loadingScreenShowsAttempt reports whether the visible screen is the loading
-// screen of the attempt.
-func (m *Model) loadingScreenShowsAttempt(attemptID uint64) bool {
-	return m.CurrentScreen() == ScreenLoading && m.loadingScreen != nil && m.loadingScreen.attemptID == attemptID
-}
-
-func (m *Model) handleConnectAttemptTimedOutMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	attemptID := msg.(connectAttemptTimedOutMsg).attemptID
-	attempt := m.connectAttempts[attemptID]
-	if attempt == nil || attempt.sessionID == "" {
-		// Finished, or still connecting: the attempt's context has the same
-		// deadline and ends the connect command with a timeout error.
-		return m, nil
-	}
-	if attempt.background {
-		if session := m.getSessionByID(attempt.sessionID); session != nil && session.hasPendingAgreement {
-			// The server answered with an agreement the user is reading.
-			m.endConnectAttempt(attemptID)
-			return m, nil
-		}
-		m.cancelConnectAttempt(attemptID)
-		return m, m.showOrDeferGlobalModal(ModalTypeError, "Connection Error",
-			serverName(attempt.server)+": the server did not respond to the login within "+connectTimeout.String()+".", []string{"OK"})
-	}
-	if !m.loadingScreenShowsAttempt(attemptID) {
-		// The server answered with an agreement or an error meanwhile.
-		m.endConnectAttempt(attemptID)
-		return m, nil
-	}
-	m.cancelConnectAttempt(attemptID)
-	m.retireConnectionLoadingScreen()
-	if len(m.sessions) == 0 {
-		m.NavigateTo(ScreenHome)
-	}
-	return m, m.showOrDeferGlobalModal(ModalTypeError, "Connection Error",
-		"The server did not respond to the login within "+connectTimeout.String()+".", []string{"OK"})
-}
-
 // handleLoadingCancelledMsgHandler handles when the loading screen is cancelled (ESC pressed)
 func (m *Model) handleLoadingCancelledMsgHandler(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.PopScreen()
 	if m.loadingScreen != nil {
-		m.cancelConnectAttempt(m.loadingScreen.attemptID)
+		m.endConnectAttempt(m.loadingScreen.attemptID)
 		if len(m.sessions) == 0 && isServerScreen(m.CurrentScreen()) {
 			m.NavigateTo(ScreenHome)
 		}

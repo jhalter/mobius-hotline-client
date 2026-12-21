@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // MaxSessions is the maximum number of concurrent server connections
@@ -61,16 +61,16 @@ type ServerSession struct {
 	// private_chat.go.
 	privateChats []*privateChat
 	// Our own user ID, once a server reply has told us.
-	selfID      [2]byte
+	selfID      hotline.ClientID
 	selfIDKnown bool
 	// Invitations waiting for the user to join or decline, oldest first.
 	chatInvites []chatInvite
 	// Join requests waiting for the server, by transaction ID, and the chat
 	// each asked to join: the reply does not name it.
-	pendingChatJoins map[[4]byte]hotline.ChatID
+	pendingChatJoins map[uint32]hotline.ChatID
 	// New-chat invitations waiting for the server, by transaction ID, and
 	// the name of the user invited.
-	pendingChatInvites map[[4]byte]string
+	pendingChatInvites map[uint32]string
 
 	// Agreement state is session-owned even though only one global modal can be
 	// presented at a time.
@@ -101,17 +101,17 @@ type ServerSession struct {
 	chatSubjectScreen      *ChatSubjectScreen
 
 	// File transfer state (per-session)
-	pendingDownloads map[[4]byte]string // transaction ID -> task ID
-	pendingUploads   map[[4]byte]string // transaction ID -> task ID
+	pendingDownloads map[uint32]string // transaction ID -> task ID
+	pendingUploads   map[uint32]string // transaction ID -> task ID
 
 	// File list requests waiting for the server, by transaction ID, and the
 	// folder each asked for. The files screen moves to a folder only when its
 	// list arrives, so a refused request leaves it where it was.
-	pendingFileLists map[[4]byte][]string
+	pendingFileLists map[uint32][]string
 
 	// Quickview requests waiting for the server, by transaction ID, and the
 	// number of the latest one.
-	pendingQuickviews map[[4]byte]quickviewRequest
+	pendingQuickviews map[uint32]quickviewRequest
 	quickviewSeq      uint64
 
 	// Activity indicator for tab display
@@ -189,8 +189,14 @@ func (s *ServerSession) resizeAllScreens(w, h int) {
 // sessions the model never installed.
 func (s *ServerSession) Disconnect() {
 	if client := s.detach(); client != nil {
-		_ = client.Disconnect()
+		_ = client.Close()
 	}
+}
+
+// newRequestID returns the ID for a request whose reply the session must
+// recognize, so that it can be recorded before the request is sent.
+func (s *ServerSession) newRequestID() uint32 {
+	return s.hlClient.NextID()
 }
 
 // detach marks the session as disconnecting by the client and cancels its

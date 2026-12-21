@@ -2,6 +2,7 @@ package internal
 
 import (
 	"context"
+	"encoding"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -14,7 +15,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 const (
@@ -957,32 +958,25 @@ func (m *Model) createInfoFork(fileInfo os.FileInfo) ([]byte, error) {
 		ft.CreatorCode,
 	)
 
-	// Serialize the info fork using its io.Reader interface
-	return serializeInfoFork(&infoFork, infoFork.Size())
+	return serializeInfoFork(infoFork)
 }
 
-func serializeInfoFork(infoFork io.Reader, dataSize [4]byte) ([]byte, error) {
-	infoForkData, err := io.ReadAll(infoFork)
+// serializeInfoFork returns the information fork's header followed by the fork itself.
+func serializeInfoFork(infoFork encoding.BinaryMarshaler) ([]byte, error) {
+	infoForkData, err := infoFork.MarshalBinary()
 	if err != nil {
 		return nil, fmt.Errorf("serialize information fork: %w", err)
 	}
 
-	// Create the fork header using the hotline library struct
-	forkHeader := hotline.FlatFileForkHeader{
+	header, err := hotline.FlatFileForkHeader{
 		ForkType: hotline.ForkTypeINFO,
-		DataSize: dataSize,
+		DataSize: uint32(len(infoForkData)),
+	}.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("serialize information fork header: %w", err)
 	}
 
-	// Serialize the fork header and combine with info fork data
-	result := slices.Concat(
-		forkHeader.ForkType[:],
-		forkHeader.CompressionType[:],
-		forkHeader.RSVD[:],
-		forkHeader.DataSize[:],
-		infoForkData,
-	)
-
-	return result, nil
+	return slices.Concat(header, infoForkData), nil
 }
 
 // copyWithProgressUpload streams data with progress tracking for uploads

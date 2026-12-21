@@ -10,8 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // long is text far wider than any window, to catch screens that let
@@ -48,7 +48,7 @@ func fitCases() []screenCase {
 		{"tracker", func(t *testing.T, m *Model, s *ServerSession) {
 			var servers []hotline.ServerRecord
 			for range 30 {
-				servers = append(servers, hotline.ServerRecord{Name: []byte(long), Description: []byte(long)})
+				servers = append(servers, hotline.ServerRecord{Name: long, Description: long})
 			}
 			m.trackerScreen = NewTrackerScreen(servers, m)
 			push(m, ScreenTracker)
@@ -186,15 +186,15 @@ func fitCases() []screenCase {
 			push(m, ScreenAccountEdit)
 		}},
 		{"compose message", func(t *testing.T, m *Model, s *ServerSession) {
-			s.composeMessageScreen, _ = NewComposeMessageScreen([2]byte{0, 1}, long, long, m)
+			s.composeMessageScreen, _ = NewComposeMessageScreen(1, long, long, m)
 			push(m, ScreenComposeMessage)
 		}},
 		{"server with private chats", func(t *testing.T, m *Model, s *ServerSession) {
 			for i := range 4 {
-				id := hotline.ChatID{0, 0, 0, byte(i + 1)}
+				id := hotline.ChatID(i + 1)
 				var members []hotline.User
 				for j := range 30 {
-					members = append(members, hotline.User{ID: [2]byte{byte(i), byte(j)}, Name: long})
+					members = append(members, hotline.User{ID: hotline.ClientID(i<<8 | j), Name: long})
 				}
 				m.openPrivateChat(s, &privateChat{id: id, subject: long, members: members})
 				for range 40 {
@@ -208,21 +208,21 @@ func fitCases() []screenCase {
 		{"chat invite", func(t *testing.T, m *Model, s *ServerSession) {
 			var users []hotline.User
 			for i := range 30 {
-				users = append(users, hotline.User{ID: [2]byte{0, byte(i)}, Name: long})
+				users = append(users, hotline.User{ID: hotline.ClientID(i), Name: long})
 			}
-			s.chatInviteScreen = NewChatInviteScreen(hotline.ChatID{1}, long, users, m)
+			s.chatInviteScreen = NewChatInviteScreen(hotline.ChatID(1), long, users, m)
 			push(m, ScreenChatInvite)
 		}},
 		{"chat subject", func(t *testing.T, m *Model, s *ServerSession) {
-			s.chatSubjectScreen, _ = NewChatSubjectScreen(hotline.ChatID{1}, long, m)
+			s.chatSubjectScreen, _ = NewChatSubjectScreen(hotline.ChatID(1), long, m)
 			push(m, ScreenChatSubject)
 		}},
 		{"leave chat", func(t *testing.T, m *Model, s *ServerSession) {
-			m.openPrivateChat(s, &privateChat{id: hotline.ChatID{1}, subject: long + long})
-			_, _ = m.handleServerLeavePrivateChatAction(ServerLeavePrivateChatMsg{ChatID: hotline.ChatID{1}})
+			m.openPrivateChat(s, &privateChat{id: hotline.ChatID(1), subject: long + long})
+			_, _ = m.handleServerLeavePrivateChatAction(ServerLeavePrivateChatMsg{ChatID: hotline.ChatID(1)})
 		}},
 		{"chat invitation", func(t *testing.T, m *Model, s *ServerSession) {
-			s.chatInvites = append(s.chatInvites, chatInvite{chatID: hotline.ChatID{1}, fromName: long}, chatInvite{chatID: hotline.ChatID{2}, fromName: long})
+			s.chatInvites = append(s.chatInvites, chatInvite{chatID: hotline.ChatID(1), fromName: long}, chatInvite{chatID: hotline.ChatID(2), fromName: long})
 			_ = m.showChatInviteModal(s)
 		}},
 	}

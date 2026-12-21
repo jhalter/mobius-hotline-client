@@ -6,7 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // Keepalives follow the original client: once a connection has gone
@@ -66,15 +66,15 @@ func (m *Model) keepaliveIfQuiet(session *ServerSession, now time.Time) tea.Cmd 
 // servers for the user list, which every server answers.
 func (m *Model) sendKeepalive(session *ServerSession) tea.Cmd {
 	if session.serverVersion >= keepaliveTransactionVersion {
-		return m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranKeepAlive, [2]byte{}))
+		return m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranKeepAlive))
 	}
-	return m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranGetUserNameList, [2]byte{}))
+	return m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranGetUserNameList))
 }
 
 // loginServerVersion reads the server's version from its login reply. Servers
 // for 1.2.3 clients give none.
 func loginServerVersion(t *hotline.Transaction) uint16 {
-	version := t.GetField(hotline.FieldVersion).Data
+	version := t.Field(hotline.FieldVersion).Data
 	if len(version) < 2 {
 		return legacyServerVersion
 	}

@@ -74,7 +74,7 @@ func TestStaleAgreementActionsCannotAffectAdvancedModal(t *testing.T) {
 	}
 	_, agreeCmd := m.Update(staleAgree)
 	_, disagreeCmd := m.Update(staleDisagree)
-	connA := sessionA.hlClient.Connection.(*recordingConn)
+	connA := clientConn(sessionA.hlClient).(*recordingConn)
 	if agreeCmd != nil || disagreeCmd != nil || len(connA.transactions(t)) != 0 || len(m.sessions) != 2 ||
 		sessionA.clientDisconnecting || !m.isAgreementModalForSession(sessionB.ID) || countScreen(m.screenHistory, ScreenModal) != 1 {
 		t.Fatalf("stale A action affected B: agree=%v disagree=%v sessions=%v modal=%#v", agreeCmd != nil, disagreeCmd != nil, m.sessions, m.modalScreen)
@@ -146,8 +146,7 @@ func TestAgreementAgreeSubmissionIsSingleFlightAndRetryable(t *testing.T) {
 	t.Run("matching failure unlocks retry", func(t *testing.T) {
 		m := newTestModel(t)
 		session := newTestSession("single-flight-retry")
-		attachRecordingClient(m, session)
-		session.hlClient.Connection = failingTransactionConn{}
+		session.hlClient = loggedInClient(m, failingTransactionConn{})
 		m.sessions = []*ServerSession{session}
 		m.activeSessionIndex = 0
 		m.NavigateTo(ScreenServerUI)
@@ -251,7 +250,7 @@ func TestConcurrentAgreementsResolveInEitherResponseOrder(t *testing.T) {
 
 func TestConcurrentAgreementFailureRetryAndDeclineAdvanceQueue(t *testing.T) {
 	m, sessionA, sessionB := newQueuedAgreementModel(t)
-	sessionA.hlClient.Connection = failingTransactionConn{}
+	sessionA.hlClient = loggedInClient(m, failingTransactionConn{})
 	visibleModal := m.modalScreen
 
 	_, sendCmd := m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", sessionA.ID))

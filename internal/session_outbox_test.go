@@ -1,16 +1,16 @@
 package internal
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
-	"os"
 	"reflect"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestQueueSendKeepsOneWriteInFlightAndPreservesOrder(t *testing.T) {
@@ -18,14 +18,14 @@ func TestQueueSendKeepsOneWriteInFlightAndPreservesOrder(t *testing.T) {
 	session := newTestSession("ordered")
 	conn := attachRecordingClient(m, session)
 
-	first := m.sendRequest(session, "first", hotline.NewTransaction(hotline.TranChatSend, [2]byte{}))
+	first := m.sendRequest(session, "first", hotline.NewTransaction(hotline.TranChatSend))
 	if first == nil || !session.outboxSending {
 		t.Fatalf("first send returned cmd=%v sending=%v, want a write in flight", first != nil, session.outboxSending)
 	}
-	if second := m.sendRequest(session, "second", hotline.NewTransaction(hotline.TranGetMsgs, [2]byte{})); second != nil {
+	if second := m.sendRequest(session, "second", hotline.NewTransaction(hotline.TranGetMsgs)); second != nil {
 		t.Fatal("second send started a write while one was in flight")
 	}
-	if third := m.sendRequest(session, "third", hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{})); third != nil {
+	if third := m.sendRequest(session, "third", hotline.NewTransaction(hotline.TranGetFileNameList)); third != nil {
 		t.Fatal("third send started a write while one was in flight")
 	}
 	if got := len(conn.transactions(t)); got != 0 {
@@ -47,8 +47,7 @@ func TestOutboxWriteFailureClosesConnectionAndFailsTheRestOfTheBatch(t *testing.
 	session := newTestSession("failing")
 	wantErr := errors.New("connection reset")
 	conn := &handlerWriteErrorConn{err: wantErr}
-	session.hlClient = hotline.NewClient(m.prefs.Username, m.logger)
-	session.hlClient.Connection = conn
+	session.hlClient = loggedInClient(m, conn)
 
 	var errs []error
 	record := func(err error) tea.Msg {
@@ -56,8 +55,8 @@ func TestOutboxWriteFailureClosesConnectionAndFailsTheRestOfTheBatch(t *testing.
 		return nil
 	}
 	cmd := m.queueSend(session,
-		outboundTransaction{tran: hotline.NewTransaction(hotline.TranChatSend, [2]byte{}), action: "first", result: record},
-		outboundTransaction{tran: hotline.NewTransaction(hotline.TranGetMsgs, [2]byte{}), action: "second", result: record},
+		outboundTransaction{tran: hotline.NewTransaction(hotline.TranChatSend), action: "first", result: record},
+		outboundTransaction{tran: hotline.NewTransaction(hotline.TranGetMsgs), action: "second", result: record},
 	)
 	runOutbox(t, m, session, cmd)
 
@@ -78,13 +77,12 @@ func TestOutboxWriteTimesOutWhenTheServerStopsReading(t *testing.T) {
 	session := newTestSession("stalled")
 	clientConn, serverConn := net.Pipe()
 	defer serverConn.Close()
-	session.hlClient = hotline.NewClient(m.prefs.Username, m.logger)
-	session.hlClient.Connection = clientConn
+	session.hlClient = loggedInClient(m, clientConn)
 
 	// Nothing reads serverConn, so the write blocks until its deadline.
 	var sendErr error
 	cmd := m.queueSend(session, outboundTransaction{
-		tran:   hotline.NewTransaction(hotline.TranChatSend, [2]byte{}, hotline.NewField(hotline.FieldData, []byte("hello"))),
+		tran:   hotline.NewTransaction(hotline.TranChatSend, hotline.NewField(hotline.FieldData, []byte("hello"))),
 		action: "send chat",
 		result: func(err error) tea.Msg {
 			sendErr = err
@@ -103,7 +101,7 @@ func TestOutboxWriteTimesOutWhenTheServerStopsReading(t *testing.T) {
 		t.Fatal("write to a server that stopped reading did not time out")
 	}
 
-	if !errors.Is(sendErr, os.ErrDeadlineExceeded) {
+	if !errors.Is(sendErr, context.DeadlineExceeded) {
 		t.Fatalf("send error = %v, want a deadline error", sendErr)
 	}
 	// The timed-out connection is closed, which ends the session's read loop.

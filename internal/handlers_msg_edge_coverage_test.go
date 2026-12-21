@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestResizeAllScreensIncludesEveryGlobalAndSessionScreen(t *testing.T) {
@@ -35,7 +35,7 @@ func TestResizeAllScreensIncludesEveryGlobalAndSessionScreen(t *testing.T) {
 	session.accountEditScreen, _ = NewAccountEditScreen(nil, session.userAccess, m)
 	session.filesScreen = NewFilesScreen(m)
 	session.messageBoardScreen = NewMessageBoardScreen("Board", m)
-	session.composeMessageScreen, _ = NewComposeMessageScreen([2]byte{0, 1}, "Alice", "", m)
+	session.composeMessageScreen, _ = NewComposeMessageScreen(1, "Alice", "", m)
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
 
@@ -151,9 +151,7 @@ func TestServerOpenHandlersIgnoreMissingSessionAndPermissionKeys(t *testing.T) {
 func TestServerOpenAndNewsNavigationHandlersHandleWriteErrors(t *testing.T) {
 	m := newTestModel(t)
 	session := newTestSession("write-errors")
-	client := hotline.NewClient(m.prefs.Username, m.logger)
-	client.Connection = &handlerWriteErrorConn{err: errors.New("connection unavailable")}
-	session.hlClient = client
+	session.hlClient = loggedInClient(m, &handlerWriteErrorConn{err: errors.New("connection unavailable")})
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
 

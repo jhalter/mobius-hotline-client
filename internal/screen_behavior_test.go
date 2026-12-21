@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"encoding/binary"
 	"errors"
 	"reflect"
 	"strings"
@@ -10,7 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
@@ -20,7 +19,7 @@ func TestFilesScreenListsAndNavigatesItems(t *testing.T) {
 	copy(folder.Type[:], "fldr")
 	file := hotline.FileNameWithInfo{Name: []byte("readme.txt")}
 	copy(file.Type[:], "TEXT")
-	binary.BigEndian.PutUint32(file.FileSize[:], 4096)
+	file.Size = 4096
 
 	screen.SetFiles([]hotline.FileNameWithInfo{folder, file})
 	if got := len(screen.list.Items()); got != 2 {
@@ -338,8 +337,8 @@ func TestServerScreenKeysChatUsersAndView(t *testing.T) {
 	screen.SetUserAccess(access)
 	screen.SetServerName("Test Server")
 	screen.SetUserList([]hotline.User{
-		{ID: [2]byte{0, 1}, Name: "Alice", Flags: []byte{0, 0}},
-		{ID: [2]byte{0, 2}, Name: "Bob", Flags: []byte{0, 3}},
+		{ID: 1, Name: "Alice", Flags: 0},
+		{ID: 2, Name: "Bob", Flags: 3},
 	})
 	if len(screen.keys.ShortHelp()) == 0 || len(screen.keys.FullHelp()) != 4 {
 		t.Fatal("server help is empty")
@@ -377,7 +376,7 @@ func TestServerScreenKeysChatUsersAndView(t *testing.T) {
 		t.Fatalf("selected user = %d, want 1", screen.selectedUserIdx)
 	}
 	_, cmd = screen.handleKeys(keyPress("enter"))
-	if got := runCommandAs[ServerComposeMessageMsg](t, cmd); got.TargetUserID != ([2]byte{0, 2}) {
+	if got := runCommandAs[ServerComposeMessageMsg](t, cmd); got.TargetUserID != 2 {
 		t.Fatalf("compose target = %v", got.TargetUserID)
 	}
 	_, _ = screen.handleKeys(specialKey(tea.KeyUp))

@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // Private chat: the user's actions and the reduction of the server's
@@ -34,18 +34,19 @@ func (m *Model) handleServerStartPrivateChatAction(msg tea.Msg) (tea.Model, tea.
 	if session == nil || !session.userAccess.IsSet(hotline.AccessOpenChat) {
 		return m, nil
 	}
-	t := hotline.NewTransaction(hotline.TranInviteNewChat, [2]byte{},
-		hotline.NewField(hotline.FieldUserID, start.TargetUserID[:]),
+	t := hotline.NewTransaction(hotline.TranInviteNewChat,
+		hotline.NewField(hotline.FieldUserID, start.TargetUserID.Bytes()),
 	)
 	if session.pendingChatInvites == nil {
-		session.pendingChatInvites = make(map[[4]byte]string)
+		session.pendingChatInvites = make(map[uint32]string)
 	}
+	t.ID = session.newRequestID()
 	session.pendingChatInvites[t.ID] = userName(session.userList, start.TargetUserID)
 	return m, m.sendRequest(session, "start private chat", t)
 }
 
 // userName returns the name of the user with the given ID, or "".
-func userName(users []hotline.User, id [2]byte) string {
+func userName(users []hotline.User, id hotline.ClientID) string {
 	for _, u := range users {
 		if u.ID == id {
 			return u.Name
@@ -81,8 +82,8 @@ func (m *Model) leavePrivateChat(session *ServerSession, id hotline.ChatID) tea.
 	if session.serverScreen != nil {
 		session.serverScreen.RemoveRoom(id)
 	}
-	t := hotline.NewTransaction(hotline.TranLeaveChat, [2]byte{},
-		hotline.NewField(hotline.FieldChatID, id[:]),
+	t := hotline.NewTransaction(hotline.TranLeaveChat,
+		hotline.NewField(hotline.FieldChatID, id.Bytes()),
 	)
 	return m.sendRequest(session, "leave private chat", t)
 }
@@ -118,9 +119,9 @@ func (m *Model) handleChatInviteSelectedAction(msg tea.Msg) (tea.Model, tea.Cmd)
 	if session.findPrivateChat(selected.ChatID) == nil {
 		return m, nil
 	}
-	t := hotline.NewTransaction(hotline.TranInviteToChat, [2]byte{},
-		hotline.NewField(hotline.FieldUserID, selected.UserID[:]),
-		hotline.NewField(hotline.FieldChatID, selected.ChatID[:]),
+	t := hotline.NewTransaction(hotline.TranInviteToChat,
+		hotline.NewField(hotline.FieldUserID, selected.UserID.Bytes()),
+		hotline.NewField(hotline.FieldChatID, selected.ChatID.Bytes()),
 	)
 	m.addRoomSystemMessage(session, selected.ChatID, "✉", "you invited "+selected.Name)
 	return m, m.sendRequest(session, "invite to private chat", t)
@@ -153,8 +154,8 @@ func (m *Model) handleChatSubjectSetAction(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	// The server tells every member, us included, with a subject notice.
-	t := hotline.NewTransaction(hotline.TranSetChatSubject, [2]byte{},
-		hotline.NewField(hotline.FieldChatID, set.ChatID[:]),
+	t := hotline.NewTransaction(hotline.TranSetChatSubject,
+		hotline.NewField(hotline.FieldChatID, set.ChatID.Bytes()),
 		hotline.NewField(hotline.FieldChatSubject, []byte(set.Subject)),
 	)
 	return m, m.sendRequest(session, "set private chat subject", t)
@@ -203,12 +204,12 @@ func (m *Model) reduceChatCreated(session *ServerSession, msg chatCreatedMsg) te
 	if !ok {
 		return nil
 	}
-	if msg.self.ID != ([2]byte{}) {
+	if msg.self.ID != 0 {
 		session.selfID, session.selfIDKnown = msg.self.ID, true
 	}
 	if session.findPrivateChat(msg.chatID) == nil && len(session.privateChats) >= maxPrivateChats {
 		// The server made the chat with us in it; don't stay.
-		t := hotline.NewTransaction(hotline.TranLeaveChat, [2]byte{}, hotline.NewField(hotline.FieldChatID, msg.chatID[:]))
+		t := hotline.NewTransaction(hotline.TranLeaveChat, hotline.NewField(hotline.FieldChatID, msg.chatID.Bytes()))
 		return tea.Batch(m.sendRequest(session, "leave private chat", t),
 			m.pushToast(toastError, "Too many private chats open"))
 	}
@@ -227,7 +228,7 @@ func (m *Model) reduceChatJoined(session *ServerSession, msg chatJoinedMsg) tea.
 		return nil
 	}
 	if session.findPrivateChat(id) == nil && len(session.privateChats) >= maxPrivateChats {
-		t := hotline.NewTransaction(hotline.TranLeaveChat, [2]byte{}, hotline.NewField(hotline.FieldChatID, id[:]))
+		t := hotline.NewTransaction(hotline.TranLeaveChat, hotline.NewField(hotline.FieldChatID, id.Bytes()))
 		return m.sendRequest(session, "leave private chat", t)
 	}
 	m.openPrivateChat(session, &privateChat{id: id, subject: msg.subject, members: msg.members})
@@ -285,20 +286,21 @@ func (m *Model) reduceChatInvite(session *ServerSession, msg chatInviteMsg) tea.
 // joinPrivateChat accepts an invitation. The reply, chatJoinedMsg, opens
 // the chat's room.
 func (m *Model) joinPrivateChat(session *ServerSession, invite chatInvite) tea.Cmd {
-	t := hotline.NewTransaction(hotline.TranJoinChat, [2]byte{},
-		hotline.NewField(hotline.FieldChatID, invite.chatID[:]),
+	t := hotline.NewTransaction(hotline.TranJoinChat,
+		hotline.NewField(hotline.FieldChatID, invite.chatID.Bytes()),
 	)
 	if session.pendingChatJoins == nil {
-		session.pendingChatJoins = make(map[[4]byte]hotline.ChatID)
+		session.pendingChatJoins = make(map[uint32]hotline.ChatID)
 	}
+	t.ID = session.newRequestID()
 	session.pendingChatJoins[t.ID] = invite.chatID
 	return m.sendRequest(session, "join private chat", t)
 }
 
 // declineChatInvite tells the server we won't join; it tells the chat.
 func (m *Model) declineChatInvite(session *ServerSession, invite chatInvite) tea.Cmd {
-	t := hotline.NewTransaction(hotline.TranRejectChatInvite, [2]byte{},
-		hotline.NewField(hotline.FieldChatID, invite.chatID[:]),
+	t := hotline.NewTransaction(hotline.TranRejectChatInvite,
+		hotline.NewField(hotline.FieldChatID, invite.chatID.Bytes()),
 	)
 	return m.sendRequest(session, "decline private chat invitation", t)
 }
@@ -449,7 +451,7 @@ func (m *Model) reduceChatMemberLeft(session *ServerSession, msg chatMemberLeftM
 }
 
 // removeChatMember takes a user out of a private chat, if they are in it.
-func (m *Model) removeChatMember(session *ServerSession, chat *privateChat, id [2]byte) {
+func (m *Model) removeChatMember(session *ServerSession, chat *privateChat, id hotline.ClientID) {
 	i := chat.memberIndex(id)
 	if i < 0 {
 		return
@@ -479,7 +481,7 @@ func (m *Model) reconcileChatsUserChanged(session *ServerSession, user hotline.U
 
 // reconcileChatsUserLeft takes a user who left the server out of every
 // private chat: some servers don't tell the chats.
-func (m *Model) reconcileChatsUserLeft(session *ServerSession, id [2]byte) {
+func (m *Model) reconcileChatsUserLeft(session *ServerSession, id hotline.ClientID) {
 	for _, chat := range session.privateChats {
 		m.removeChatMember(session, chat, id)
 	}
@@ -502,11 +504,9 @@ func (m *Model) reduceChatSubject(session *ServerSession, msg chatSubjectMsg) {
 // userOptions encodes the user preferences servers act on for us: for now,
 // whether we refuse private chat invitations.
 func userOptions(prefs *Settings) []byte {
-	var options uint16
-	if prefs != nil && prefs.RefusePrivateChat {
-		options |= 1 << hotline.UserOptRefuseChat
-	}
-	return []byte{byte(options >> 8), byte(options)}
+	var options hotline.UserOptions
+	options.Set(hotline.UserOptRefuseChat, prefs != nil && prefs.RefusePrivateChat)
+	return options.Bytes()
 }
 
 // sendUserOptions tells a server our user preferences. The transaction also
@@ -515,7 +515,7 @@ func (m *Model) sendUserOptions(session *ServerSession) tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	t := hotline.NewTransaction(hotline.TranSetClientUserInfo, [2]byte{},
+	t := hotline.NewTransaction(hotline.TranSetClientUserInfo,
 		hotline.NewField(hotline.FieldUserName, []byte(session.loginName)),
 		hotline.NewField(hotline.FieldUserIconID, append([]byte(nil), session.loginIcon...)),
 		hotline.NewField(hotline.FieldOptions, userOptions(m.prefs)),

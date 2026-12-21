@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -11,13 +12,22 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/uuid"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
+
+// handlerRegistrar is what registerHandlers registers transaction handlers with: a session's
+// *hotline.Client, or a recorder in tests.
+type handlerRegistrar interface {
+	HandleFunc(hotline.TranType, hotline.ClientHandler)
+}
 
 // registerSessionHandlers registers all transaction handlers for a session's client
 func (m *Model) registerSessionHandlers(session *ServerSession) {
-	c := session.hlClient
-	sid := session.ID
+	m.registerHandlers(session.hlClient, session.ID)
+}
+
+// registerHandlers registers all transaction handlers for the session sid with c.
+func (m *Model) registerHandlers(c handlerRegistrar, sid string) {
 
 	c.HandleFunc(hotline.TranAgreed, m.makeSessionHandler(sid, m.HandleTranAgreed))
 	c.HandleFunc(hotline.TranChatMsg, m.makeSessionHandler(sid, m.HandleClientChatMsg))
@@ -34,7 +44,6 @@ func (m *Model) registerSessionHandlers(session *ServerSession) {
 	c.HandleFunc(hotline.TranGetUserNameList, m.makeSessionHandler(sid, m.HandleClientGetUserNameList))
 	c.HandleFunc(hotline.TranKeepAlive, m.makeSessionHandler(sid, m.HandleKeepAlive))
 	c.HandleFunc(hotline.TranListUsers, m.makeSessionHandler(sid, m.HandleListUsers))
-	c.HandleFunc(hotline.TranLogin, m.makeSessionHandler(sid, m.HandleClientTranLogin))
 	c.HandleFunc(hotline.TranNewMsg, m.makeSessionHandler(sid, m.HandleNewMsg))
 	c.HandleFunc(hotline.TranNewNewsCat, m.makeSessionHandler(sid, m.HandleNewNewsCat))
 	c.HandleFunc(hotline.TranNewNewsFldr, m.makeSessionHandler(sid, m.HandleNewNewsFldr))
@@ -85,11 +94,14 @@ type serverConnectionRequest struct {
 	useTLS      bool
 	username    string
 	icon        []byte
+	// reached, if set, is called once the server is reached, before the
+	// login.
+	reached func()
 }
 
-// connectServer dials the server, completes the Hotline handshake and sends
-// the login, giving up when ctx is cancelled or its deadline passes. It does
-// not mutate Model; Model.Update installs the resulting session.
+// connectServer dials the server, completes the Hotline handshake and logs
+// in, giving up when ctx is cancelled or its deadline passes. It does not
+// mutate Model; Model.Update installs the resulting session.
 func (m *Model) connectServer(ctx context.Context, request serverConnectionRequest, dial dialContextFunc) serverConnectionAttemptMsg {
 	addr := request.addr
 
@@ -107,85 +119,72 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 		ID:               uuid.New().String(),
 		DisplayName:      request.displayName,
 		Address:          addr,
-		hlClient:         hotline.NewClient(request.username, newTransactionLogger(m.logger)),
 		useTLS:           request.useTLS,
 		login:            request.login,
 		password:         request.password,
 		loginName:        request.username,
 		loginIcon:        append([]byte(nil), request.icon...),
 		screenHistory:    []Screen{ScreenServerUI},
-		pendingDownloads: make(map[[4]byte]string),
-		pendingUploads:   make(map[[4]byte]string),
+		pendingDownloads: make(map[uint32]string),
+		pendingUploads:   make(map[uint32]string),
 	}
-
-	// Create cancellable context for this connection
-	session.connectionCtx, session.connectionCtxCancel = context.WithCancel(context.Background())
-	session.clientDisconnecting = false
-
-	// Register transaction handlers for this session
-	m.registerSessionHandlers(session)
 
 	conn, err := dial(ctx, "tcp", addr)
 	if err != nil {
-		session.connectionCtxCancel()
 		return serverConnectionAttemptMsg{err: connectAttemptError(ctx, "connecting", err)}
 	}
 	if request.useTLS {
 		tlsConn := tls.Client(conn, &tls.Config{InsecureSkipVerify: true})
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			_ = conn.Close()
-			session.connectionCtxCancel()
 			return serverConnectionAttemptMsg{err: connectAttemptError(ctx, "TLS connection", err)}
 		}
 		conn = tlsConn
 	}
 	setTCPKeepalive(conn)
-	session.noteTraffic(time.Now())
-	session.hlClient.Connection = trafficConn{Conn: conn, session: session}
-
-	if err := loginToServer(ctx, session.hlClient, request); err != nil {
-		_ = conn.Close()
-		session.connectionCtxCancel()
-		return serverConnectionAttemptMsg{err: err}
+	if request.reached != nil {
+		request.reached()
 	}
+	session.noteTraffic(time.Now())
+	// The session sends its own keepalives when the connection goes quiet
+	// (keepalive.go), so it counts the traffic that crosses the connection.
+	client, err := hotline.NewClient(ctx, trafficConn{Conn: conn, session: session}, hotline.Config{
+		Login:    request.login,
+		Password: request.password,
+		Username: request.username,
+		IconID:   iconID(request.icon),
+		Logger:   m.logger,
+	})
+	if err != nil {
+		_ = conn.Close()
+		var refused *hotline.ReplyError
+		if errors.As(err, &refused) {
+			return serverConnectionAttemptMsg{err: loginRefusedError(refused)}
+		}
+		return serverConnectionAttemptMsg{err: connectAttemptError(ctx, "login", err)}
+	}
+	session.hlClient = client
+	session.connectionCtx, session.connectionCtxCancel = context.WithCancel(context.Background())
+	m.registerSessionHandlers(session)
 
 	return serverConnectionAttemptMsg{session: session}
 }
 
-// loginToServer performs the Hotline handshake and sends the login on the
-// client's connection. The connection's deadline follows ctx, and cancelling
-// ctx closes the connection so a silent server can't hold the attempt open.
-func loginToServer(ctx context.Context, client *hotline.Client, request serverConnectionRequest) error {
-	conn := client.Connection
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
+// iconID is the icon number in a 2-byte icon field, or 0 if the field is malformed.
+func iconID(icon []byte) uint16 {
+	if len(icon) != 2 {
+		return 0
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	return binary.BigEndian.Uint16(icon)
+}
 
-	err := client.Handshake()
-	if err != nil {
-		err = connectAttemptError(ctx, "handshake", err)
-	} else if err = client.Send(
-		hotline.NewTransaction(
-			hotline.TranLogin, [2]byte{0, 0},
-			hotline.NewField(hotline.FieldUserName, []byte(request.username)),
-			hotline.NewField(hotline.FieldUserIconID, request.icon),
-			hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte(request.login))),
-			hotline.NewField(hotline.FieldUserPassword, hotline.EncodeString([]byte(request.password))),
-		),
-	); err != nil {
-		err = connectAttemptError(ctx, "login", err)
+// loginRefusedError describes a login the server refused, in the server's
+// words when it gives them.
+func loginRefusedError(refused *hotline.ReplyError) error {
+	if text := hotlineText([]byte(refused.Text)); text != "" {
+		return fmt.Errorf("login refused: %s", text)
 	}
-
-	if !stop() {
-		// ctx ended first and its AfterFunc closed the connection.
-		return connectAttemptError(ctx, "connecting", context.Cause(ctx))
-	}
-	if err != nil {
-		return err
-	}
-	_ = conn.SetDeadline(time.Time{})
-	return nil
+	return errors.New("login refused")
 }
 
 // errConnectCancelled reports an attempt the user cancelled.
@@ -210,7 +209,7 @@ func connectAttemptError(ctx context.Context, step string, err error) error {
 // command. It returns a message and never mutates Model directly.
 func (m *Model) waitForSessionDisconnect(sessionID string, client *hotline.Client, connectionCtx context.Context) tea.Cmd {
 	return func() tea.Msg {
-		err := readSessionTransactions(connectionCtx, client)
+		err := client.Serve(connectionCtx)
 		m.logger.Error("Transaction scanning failed", "err", err, "sessionID", sessionID)
 		return disconnectSessionMsg{sessionID: sessionID}
 	}

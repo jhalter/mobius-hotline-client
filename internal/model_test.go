@@ -10,7 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestModelNavigationKeepsSessionHistoryInSync(t *testing.T) {
@@ -47,15 +47,15 @@ func TestSessionMessagesUpdateOnlyOriginatingSession(t *testing.T) {
 	m := newTestModel(t)
 	one := newTestSession("one")
 	two := newTestSession("two")
-	one.userList = []hotline.User{{ID: [2]byte{0, 1}, Name: "Before"}}
-	two.userList = []hotline.User{{ID: [2]byte{0, 2}, Name: "Other"}}
+	one.userList = []hotline.User{{ID: 1, Name: "Before"}}
+	two.userList = []hotline.User{{ID: 2, Name: "Other"}}
 	m.sessions = []*ServerSession{one, two}
 	m.activeSessionIndex = 1
 
 	_, _ = m.Update(SessionMsg{
 		SessionID: one.ID,
 		Msg: userChangedMsg{user: hotline.User{
-			ID:   [2]byte{0, 1},
+			ID:   1,
 			Name: "After",
 		}},
 	})
@@ -76,7 +76,7 @@ func TestSessionMessagesUpdateOnlyOriginatingSession(t *testing.T) {
 		t.Fatalf("non-originating session access changed to %v", two.userAccess)
 	}
 
-	_, _ = m.Update(SessionMsg{SessionID: one.ID, Msg: userDeletedMsg{userID: [2]byte{0, 1}}})
+	_, _ = m.Update(SessionMsg{SessionID: one.ID, Msg: userDeletedMsg{userID: 1}})
 	if len(one.userList) != 0 {
 		t.Fatalf("originating session has %d users after delete, want 0", len(one.userList))
 	}
@@ -204,10 +204,14 @@ func TestConnectionAttemptIsInstalledByUpdate(t *testing.T) {
 	defer cancel()
 	session := newTestSession("connected")
 	session.connectionCtx = ctx
+	attachRecordingClient(m, session)
 
 	_, cmd := m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m), session: session})
 	if len(m.sessions) != 1 || m.sessions[0] != session {
 		t.Fatalf("sessions = %#v, want connected session", m.sessions)
+	}
+	if len(m.connectAttempts) != 0 || m.CurrentScreen() != ScreenServerUI {
+		t.Fatalf("after logging in: attempts=%d screen=%v", len(m.connectAttempts), m.CurrentScreen())
 	}
 	if m.activeSessionIndex != 0 {
 		t.Fatalf("activeSessionIndex = %d, want 0", m.activeSessionIndex)
@@ -263,7 +267,7 @@ func TestTransferRequestFailureRollsBackPendingState(t *testing.T) {
 	session := newTestSession("one")
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
-	txID := [4]byte{1, 2, 3, 4}
+	txID := uint32(16909060)
 	session.pendingDownloads[txID] = "task-1"
 	task := &Task{ID: "task-1", Status: TaskPending}
 	m.taskManager.Add(task)
@@ -289,6 +293,7 @@ func TestTransferRequestFailureRollsBackPendingState(t *testing.T) {
 func TestPreparedUploadCreatesPendingTaskInUpdate(t *testing.T) {
 	m := newTestModel(t)
 	session := newTestSession("one")
+	attachRecordingClient(m, session)
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
 
@@ -325,7 +330,7 @@ func TestModelViewComposesHomeAndServerScreens(t *testing.T) {
 	session := newTestSession("one")
 	session.DisplayName = "Server One"
 	session.serverScreen = NewServerScreen(m)
-	session.serverScreen.SetUserList([]hotline.User{{Name: "Alice", Flags: []byte{0, 0}}})
+	session.serverScreen.SetUserList([]hotline.User{{Name: "Alice", Flags: 0}})
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
 	m.NavigateTo(ScreenServerUI)

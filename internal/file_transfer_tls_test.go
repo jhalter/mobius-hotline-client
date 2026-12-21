@@ -105,7 +105,7 @@ func TestTransfersUseSessionTLS(t *testing.T) {
 			name:   "TLS download",
 			useTLS: true,
 			prepare: func(t *testing.T, m *Model, session *ServerSession) tea.Cmd {
-				txID := [4]byte{1}
+				txID := uint32(1)
 				m.taskManager.Add(&Task{ID: "tls-download", FileName: "file.bin", Status: TaskPending})
 				session.pendingDownloads[txID] = "tls-download"
 				_, cmd := m.handleDownloadReplyForSession(session, downloadReplyMsg{txID: txID, refNum: [4]byte{9, 9, 9, 9}})
@@ -137,7 +137,7 @@ func TestTransfersUseSessionTLS(t *testing.T) {
 			name:   "plain download",
 			useTLS: false,
 			prepare: func(t *testing.T, m *Model, session *ServerSession) tea.Cmd {
-				txID := [4]byte{2}
+				txID := uint32(2)
 				m.taskManager.Add(&Task{ID: "plain-download", FileName: "file.bin", Status: TaskPending})
 				session.pendingDownloads[txID] = "plain-download"
 				_, cmd := m.handleDownloadReplyForSession(session, downloadReplyMsg{txID: txID})
@@ -152,7 +152,7 @@ func TestTransfersUseSessionTLS(t *testing.T) {
 				if err := os.WriteFile(path, []byte("upload"), 0o600); err != nil {
 					t.Fatalf("write upload: %v", err)
 				}
-				txID := [4]byte{3}
+				txID := uint32(3)
 				m.taskManager.Add(&Task{ID: "tls-upload", LocalPath: path, Status: TaskPending})
 				session.pendingUploads[txID] = "tls-upload"
 				_, cmd := m.handleUploadReplyForSession(session, uploadReplyMsg{txID: txID})
@@ -167,7 +167,7 @@ func TestTransfersUseSessionTLS(t *testing.T) {
 			name:   "TLS folder download",
 			useTLS: true,
 			prepare: func(t *testing.T, m *Model, session *ServerSession) tea.Cmd {
-				txID := [4]byte{4}
+				txID := uint32(4)
 				m.taskManager.Add(&Task{ID: "tls-folder-download", FileName: "Folder", Status: TaskPending, IsFolder: true})
 				session.pendingDownloads[txID] = "tls-folder-download"
 				_, cmd := m.handleFolderDownloadReplyForSession(session, folderDownloadReplyMsg{txID: txID})
@@ -178,7 +178,7 @@ func TestTransfersUseSessionTLS(t *testing.T) {
 			name:   "TLS folder upload",
 			useTLS: true,
 			prepare: func(t *testing.T, m *Model, session *ServerSession) tea.Cmd {
-				txID := [4]byte{5}
+				txID := uint32(5)
 				m.taskManager.Add(&Task{ID: "tls-folder-upload", LocalPath: t.TempDir(), Status: TaskPending, IsFolder: true})
 				session.pendingUploads[txID] = "tls-folder-upload"
 				_, cmd := m.handleUploadReplyForSession(session, uploadReplyMsg{txID: txID})

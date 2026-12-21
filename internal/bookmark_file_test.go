@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -198,7 +199,9 @@ func TestQuickviewJoinsABookmarksServer(t *testing.T) {
 		t.Fatalf("connecting view:\n%s", view)
 	}
 	for _, msg := range runCommands(t, cmd) {
-		deliver(t, m, msg)
+		if _, spinning := msg.(spinner.TickMsg); !spinning {
+			deliver(t, m, msg)
+		}
 	}
 	if got := <-dialed; got != "mobius.trtphotl.com:5500" {
 		t.Fatalf("dialed %q", got)

@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"io"
 	"log/slog"
@@ -13,7 +14,7 @@ import (
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func newTestModel(t *testing.T) *Model {
@@ -87,7 +88,7 @@ func (c *recordingConn) transactions(t *testing.T) []hotline.Transaction {
 			t.Fatalf("recorded transaction declares %d bytes, have %d", size, len(data))
 		}
 		var transaction hotline.Transaction
-		if _, err := transaction.Write(data[:size]); err != nil {
+		if err := transaction.UnmarshalBinary(data[:size]); err != nil {
 			t.Fatalf("decode transaction: %v", err)
 		}
 		transactions = append(transactions, transaction)
@@ -104,10 +105,73 @@ func (c *recordingConn) isClosed() bool {
 
 func attachRecordingClient(m *Model, session *ServerSession) *recordingConn {
 	conn := &recordingConn{}
-	client := hotline.NewClient(m.prefs.Username, m.logger)
-	client.Connection = conn
-	session.hlClient = client
+	session.hlClient = loggedInClient(m, conn)
 	return conn
+}
+
+// testClientConns maps each client loggedInClient made to the connection it
+// was given.
+var testClientConns sync.Map
+
+// clientConn returns the connection loggedInClient gave client.
+func clientConn(client *hotline.Client) net.Conn {
+	conn, _ := testClientConns.Load(client)
+	return conn.(net.Conn)
+}
+
+// loggedInClient returns a client logged in over conn, a fake connection:
+// the handshake and login are answered from a script, and everything after
+// them goes to conn.
+func loggedInClient(m *Model, conn net.Conn) *hotline.Client {
+	client, err := hotline.NewClient(context.Background(), newLoginConn(conn), hotline.Config{
+		Username: m.prefs.Username,
+		Logger:   m.logger,
+	})
+	if err != nil {
+		panic(err)
+	}
+	testClientConns.Store(client, conn)
+	return client
+}
+
+// loginConn answers a client's handshake and login from a script, then hands
+// reads and writes to the connection it wraps.
+type loginConn struct {
+	net.Conn
+	mu          sync.Mutex
+	script      *bytes.Reader
+	loginWrites int // writes left of the handshake and the login
+}
+
+func newLoginConn(conn net.Conn) *loginConn {
+	// A client's first transaction, its login, has ID 1.
+	reply, err := hotline.Transaction{IsReply: true, ID: 1}.MarshalBinary()
+	if err != nil {
+		panic(err)
+	}
+	script := append([]byte(hotline.ServerHandshake), reply...)
+	return &loginConn{Conn: conn, script: bytes.NewReader(script), loginWrites: 2}
+}
+
+func (c *loginConn) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	if c.script.Len() > 0 {
+		defer c.mu.Unlock()
+		return c.script.Read(p)
+	}
+	c.mu.Unlock()
+	return c.Conn.Read(p)
+}
+
+func (c *loginConn) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	if c.loginWrites > 0 {
+		c.loginWrites--
+		c.mu.Unlock()
+		return len(p), nil
+	}
+	c.mu.Unlock()
+	return c.Conn.Write(p)
 }
 
 type testAddr string
@@ -119,8 +183,8 @@ func newTestSession(id string) *ServerSession {
 	return &ServerSession{
 		ID:               id,
 		screenHistory:    []Screen{ScreenServerUI},
-		pendingDownloads: make(map[[4]byte]string),
-		pendingUploads:   make(map[[4]byte]string),
+		pendingDownloads: make(map[uint32]string),
+		pendingUploads:   make(map[uint32]string),
 	}
 }
 
@@ -305,4 +369,12 @@ func runCommands(t *testing.T, cmd tea.Cmd) []tea.Msg {
 		}
 	}
 	return msgs
+}
+
+// handlerRecorder records the transaction handlers registered with it, in place of a
+// *hotline.Client.
+type handlerRecorder map[hotline.TranType]hotline.ClientHandler
+
+func (h handlerRecorder) HandleFunc(t hotline.TranType, handler hotline.ClientHandler) {
+	h[t] = handler
 }

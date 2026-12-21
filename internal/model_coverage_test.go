@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestModelCurrentScreenRoutesGlobalAndSessionScreens(t *testing.T) {
@@ -308,10 +308,10 @@ func TestModelMessageSendingUsesSinkAndRunningProgram(t *testing.T) {
 func TestSessionHandlerRegistrationAndContext(t *testing.T) {
 	m := newTestModel(t)
 	session := newTestSession("registered")
-	session.hlClient = hotline.NewClient("tester", m.logger)
-	m.registerSessionHandlers(session)
+	handlers := handlerRecorder{}
+	m.registerHandlers(handlers, session.ID)
 
-	required := [][2]byte{
+	required := []hotline.TranType{
 		hotline.TranAgreed,
 		hotline.TranChatMsg,
 		hotline.TranDownloadFile,
@@ -325,7 +325,6 @@ func TestSessionHandlerRegistrationAndContext(t *testing.T) {
 		hotline.TranGetUserNameList,
 		hotline.TranKeepAlive,
 		hotline.TranListUsers,
-		hotline.TranLogin,
 		hotline.TranNewMsg,
 		hotline.TranNewNewsCat,
 		hotline.TranNewNewsFldr,
@@ -339,7 +338,7 @@ func TestSessionHandlerRegistrationAndContext(t *testing.T) {
 		hotline.TranUserAccess,
 	}
 	for _, transactionType := range required {
-		if session.hlClient.Handlers[transactionType] == nil {
+		if handlers[transactionType] == nil {
 			t.Errorf("transaction handler %v was not registered", transactionType)
 		}
 	}
@@ -402,7 +401,7 @@ func TestConnectServerReportsLocalDialFailures(t *testing.T) {
 			if useTLS && !strings.Contains(attempt.err.Error(), "TLS connection") {
 				t.Fatalf("TLS error = %q", attempt.err)
 			}
-			if !useTLS && !strings.Contains(attempt.err.Error(), "handshake error") {
+			if !useTLS && !strings.Contains(attempt.err.Error(), "login error") {
 				t.Fatalf("plain error = %q", attempt.err)
 			}
 		})

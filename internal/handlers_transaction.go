@@ -1,16 +1,15 @@
 package internal
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
 	"time"
 
-	"github.com/jhalter/mobius/hotline"
+	tea "charm.land/bubbletea/v2"
+	"github.com/jhalter/go-hotline"
 )
 
 // ignoredErrorMessages contains error messages from servers that should be
@@ -24,8 +23,8 @@ var ignoredErrorMessages = []string{
 // an error message to the UI if one exists.
 // Returns true if an error was found, false otherwise.
 func (m *Model) checkTransactionError(ctx context.Context, t *hotline.Transaction) bool {
-	if t.ErrorCode != [4]byte{0, 0, 0, 0} {
-		errorText := hotlineText(t.GetField(hotline.FieldError).Data)
+	if t.ErrorCode != 0 {
+		errorText := hotlineText(t.Field(hotline.FieldError).Data)
 
 		// Check if this error should be ignored
 		for _, ignored := range ignoredErrorMessages {
@@ -50,13 +49,9 @@ func (m *Model) HandleKeepAlive(ctx context.Context, c *hotline.Client, t *hotli
 func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	now := time.Now().Format(time.RFC850)
 
-	msg := strings.ReplaceAll(hotlineText(t.GetField(hotline.FieldData).Data), "\r", "\n")
-	from := hotlineText(t.GetField(hotline.FieldUserName).Data)
-	userIDField := t.GetField(hotline.FieldUserID)
-	var userID [2]byte
-	if len(userIDField.Data) >= 2 {
-		copy(userID[:], userIDField.Data[:2])
-	}
+	msg := strings.ReplaceAll(hotlineText(t.Field(hotline.FieldData).Data), "\r", "\n")
+	from := hotlineText(t.Field(hotline.FieldUserName).Data)
+	userID := fieldClientID(t.Field(hotline.FieldUserID))
 
 	// Send message to Bubble Tea program to update the originating session.
 	m.send(SessionMsg{
@@ -87,7 +82,7 @@ func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t 
 		}
 
 		var fn hotline.FileNameWithInfo
-		if _, parseErr := fn.Write(f.Data); parseErr != nil {
+		if parseErr := fn.UnmarshalBinary(f.Data); parseErr != nil {
 			continue
 		}
 		files = append(files, fn)
@@ -106,7 +101,7 @@ func (m *Model) TranGetMsgs(ctx context.Context, c *hotline.Client, t *hotline.T
 		return nil, nil
 	}
 
-	messageBoardText := hotlineText(t.GetField(hotline.FieldData).Data)
+	messageBoardText := hotlineText(t.Field(hotline.FieldData).Data)
 	messageBoardText = strings.ReplaceAll(messageBoardText, "\r", "\n")
 
 	// Send message to Bubble Tea program to update UI
@@ -123,32 +118,44 @@ func (m *Model) HandleNotifyChangeUser(ctx context.Context, c *hotline.Client, t
 	return res, err
 }
 
+// fieldUint16 reads a field that holds a 16-bit value, which servers send as 2 or 4 bytes. Any
+// other length reads as 0.
+func fieldUint16(f *hotline.Field) uint16 {
+	v, err := f.DecodeUint32()
+	if err != nil {
+		return 0
+	}
+	return uint16(v)
+}
+
+// fieldClientID reads a user ID from the first two bytes of a field. A shorter field reads as 0.
+func fieldClientID(f *hotline.Field) hotline.ClientID {
+	if f == nil || len(f.Data) < 2 {
+		return 0
+	}
+	return hotline.ClientID(binary.BigEndian.Uint16(f.Data))
+}
+
 // parseNotifiedUser reads the user a change notification describes, from its
 // user ID, name, icon and flags fields.
 func parseNotifiedUser(t *hotline.Transaction) hotline.User {
 	var user hotline.User
-	if userIDField := t.GetField(hotline.FieldUserID); userIDField != nil {
-		copy(user.ID[:], userIDField.Data)
-	}
-	if nameField := t.GetField(hotline.FieldUserName); nameField != nil {
+	user.ID = fieldClientID(t.Field(hotline.FieldUserID))
+	if nameField := t.Field(hotline.FieldUserName); nameField != nil {
 		user.Name = hotlineText(nameField.Data)
 	}
-	if iconField := t.GetField(hotline.FieldUserIconID); iconField != nil {
-		user.Icon = append([]byte(nil), iconField.Data...)
+	if iconField := t.Field(hotline.FieldUserIconID); iconField != nil {
+		user.Icon = fieldUint16(iconField)
 	}
-	if flagsField := t.GetField(hotline.FieldUserFlags); flagsField != nil {
-		user.Flags = append([]byte(nil), flagsField.Data...)
+	if flagsField := t.Field(hotline.FieldUserFlags); flagsField != nil {
+		user.Flags = hotline.UserFlags(fieldUint16(flagsField))
 	}
 	return user
 }
 
 func (m *Model) HandleNotifyDeleteUser(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	sessionID := getSessionIDFromContext(ctx)
-	userIDField := t.GetField(hotline.FieldUserID)
-	var userID [2]byte
-	if userIDField != nil {
-		copy(userID[:], userIDField.Data)
-	}
+	userID := fieldClientID(t.Field(hotline.FieldUserID))
 	m.send(SessionMsg{SessionID: sessionID, Msg: userDeletedMsg{userID: userID}})
 
 	return res, err
@@ -162,8 +169,8 @@ func (m *Model) HandleGetClientInfoText(ctx context.Context, c *hotline.Client, 
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
 		Msg: userInfoMsg{
-			name: singleLineText(printableText(t.GetField(hotline.FieldUserName).Data)),
-			text: printableText(t.GetField(hotline.FieldData).Data),
+			name: singleLineText(printableText(t.Field(hotline.FieldUserName).Data)),
+			text: printableText(t.Field(hotline.FieldData).Data),
 		},
 	})
 	return nil, nil
@@ -205,11 +212,9 @@ func parseUsersWithInfo(fields []hotline.Field) ([]hotline.User, error) {
 		}
 
 		var user hotline.User
-		if _, err := user.Write(field.Data); err != nil {
+		if err := user.UnmarshalBinary(field.Data); err != nil {
 			return nil, fmt.Errorf("unable to read user data: %w", err)
 		}
-		user.Icon = append([]byte(nil), user.Icon...)
-		user.Flags = append([]byte(nil), user.Flags...)
 		user.Name = hotlineText([]byte(user.Name))
 		users = append(users, user)
 	}
@@ -222,7 +227,7 @@ func (m *Model) HandleClientChatMsg(ctx context.Context, c *hotline.Client, t *h
 		m.logger.Debug("Dropped chat message with a malformed chat ID")
 		return res, nil
 	}
-	chatText := hotlineText(t.GetField(hotline.FieldData).Data)
+	chatText := hotlineText(t.Field(hotline.FieldData).Data)
 	chatText = strings.ReplaceAll(chatText, "\r", "")
 	// Send message to Bubble Tea program to update the originating session.
 	m.send(SessionMsg{
@@ -239,7 +244,7 @@ func (m *Model) HandleClientTranUserAccess(ctx context.Context, c *hotline.Clien
 	}
 
 	var access hotline.AccessBitmap
-	accessField := t.GetField(hotline.FieldUserAccess)
+	accessField := t.Field(hotline.FieldUserAccess)
 	if accessField != nil {
 		copy(access[:], accessField.Data)
 	}
@@ -258,7 +263,7 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 
 	// A 1.5+ server sends this flag in place of an agreement for accounts
 	// that need none; the client still has to send TranAgreed.
-	if noAgreement := t.GetField(hotline.FieldNoServerAgreement).Data; len(noAgreement) > 0 && noAgreement[0] == 1 {
+	if noAgreement := t.Field(hotline.FieldNoServerAgreement).Data; len(noAgreement) > 0 && noAgreement[0] == 1 {
 		m.send(SessionMsg{
 			SessionID: getSessionIDFromContext(ctx),
 			Msg:       agreementMsg{none: true},
@@ -266,7 +271,7 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 		return res, err
 	}
 
-	agreement := hotlineText(t.GetField(hotline.FieldData).Data)
+	agreement := hotlineText(t.Field(hotline.FieldData).Data)
 	agreement = strings.ReplaceAll(agreement, "\r", "\n")
 
 	// Show the agreement for the session that received it, even if the user
@@ -279,28 +284,22 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 	return res, err
 }
 
-func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
-		return nil, errors.New("login error")
-	}
-
-	// Send a scoped message; the update loop owns session initialization.
-	m.send(serverConnectedMsg{
-		sessionID:     getSessionIDFromContext(ctx),
-		legacyLogin:   usesLegacyLogin(t),
-		serverVersion: loginServerVersion(t),
+// loginAccepted applies the server's reply to the login to a session the
+// update loop has just installed, and returns the commands that ask for the
+// user list and the banner.
+func (m *Model) loginAccepted(session *ServerSession, reply *hotline.Transaction) tea.Cmd {
+	_, connected := m.handleServerConnectedMsg(serverConnectedMsg{
+		sessionID:     session.ID,
+		legacyLogin:   usesLegacyLogin(reply),
+		serverVersion: loginServerVersion(reply),
 	})
-
-	if err := c.Send(hotline.NewTransaction(hotline.TranGetUserNameList, [2]byte{})); err != nil {
-		m.logger.Error("err", "err", err)
-	}
-	// The banner is optional decoration; servers without one reply with an
-	// error that HandleDownloadBanner ignores.
-	if err := c.Send(hotline.NewTransaction(hotline.TranDownloadBanner, [2]byte{})); err != nil {
-		m.logger.Debug("Banner request failed", "err", err)
-	}
-
-	return res, err
+	return tea.Batch(
+		connected,
+		m.sendRequest(session, "request user list", hotline.NewTransaction(hotline.TranGetUserNameList)),
+		// The banner is optional decoration; servers without one reply with
+		// an error that HandleDownloadBanner ignores.
+		m.sendRequest(session, "request banner", hotline.NewTransaction(hotline.TranDownloadBanner)),
+	)
 }
 
 // usesLegacyLogin reports whether a login reply comes from a server that
@@ -308,7 +307,7 @@ func (m *Model) HandleClientTranLogin(ctx context.Context, c *hotline.Client, t 
 // version in the reply and wait for TranAgreed before they let the user in;
 // older servers reply without one and reject TranAgreed as unknown.
 func usesLegacyLogin(t *hotline.Transaction) bool {
-	version := t.GetField(hotline.FieldVersion).Data
+	version := t.Field(hotline.FieldVersion).Data
 	switch len(version) {
 	case 0:
 		return true
@@ -322,12 +321,12 @@ func usesLegacyLogin(t *hotline.Transaction) bool {
 // checkTransferTransactionError is checkTransactionError for transfer replies:
 // a rejected request also fails the task that was waiting on it.
 func (m *Model) checkTransferTransactionError(ctx context.Context, t *hotline.Transaction) bool {
-	if t.ErrorCode == [4]byte{0, 0, 0, 0} {
+	if t.ErrorCode == 0 {
 		return false
 	}
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       transferRejectedMsg{txID: t.ID, text: hotlineText(t.GetField(hotline.FieldError).Data)},
+		Msg:       transferRejectedMsg{txID: t.ID, text: hotlineText(t.Field(hotline.FieldError).Data)},
 	})
 	return true
 }
@@ -337,7 +336,7 @@ func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *
 		return nil, nil
 	}
 
-	refNumField := t.GetField(hotline.FieldRefNum)
+	refNumField := t.Field(hotline.FieldRefNum)
 	transferSize, hasTransferSize := fieldUint32(t, hotline.FieldTransferSize)
 	itemCount, hasItemCount := fieldUint32(t, hotline.FieldFolderItemCount)
 
@@ -375,7 +374,7 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 		return nil, nil
 	}
 
-	refNumField := t.GetField(hotline.FieldRefNum)
+	refNumField := t.Field(hotline.FieldRefNum)
 	transferSize, hasTransferSize := fieldUint32(t, hotline.FieldTransferSize)
 	if refNumField == nil || len(refNumField.Data) < 4 || !hasTransferSize {
 		return nil, fmt.Errorf("missing required fields in download response")
@@ -409,7 +408,7 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 		return nil, nil
 	}
 
-	refNumField := t.GetField(hotline.FieldRefNum)
+	refNumField := t.Field(hotline.FieldRefNum)
 	if refNumField == nil || len(refNumField.Data) < 4 {
 		return nil, fmt.Errorf("missing reference number in upload response")
 	}
@@ -424,7 +423,7 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 			refNum: refNumBytes,
 		},
 	})
-	m.logger.Info("Upload transaction ID", "id", uint32Value(t.ID))
+	m.logger.Info("Upload transaction ID", "id", t.ID)
 
 	return nil, nil
 }
@@ -436,35 +435,35 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 
 	// Extract file info fields from response
 	msg := fileInfoMsg{
-		fileName: hotlineText(t.GetField(hotline.FieldFileName).Data),
+		fileName: hotlineText(t.Field(hotline.FieldFileName).Data),
 	}
 
 	// Extract type and creator strings with nil checks
-	if typeField := t.GetField(hotline.FieldFileTypeString); typeField != nil {
+	if typeField := t.Field(hotline.FieldFileTypeString); typeField != nil {
 		msg.fileTypeString = hotlineText(typeField.Data)
 	}
-	if creatorField := t.GetField(hotline.FieldFileCreatorString); creatorField != nil {
+	if creatorField := t.Field(hotline.FieldFileCreatorString); creatorField != nil {
 		msg.fileCreatorString = hotlineText(creatorField.Data)
 	}
 
 	// Extract fixed-size fields
-	fileTypeData := t.GetField(hotline.FieldFileType).Data
+	fileTypeData := t.Field(hotline.FieldFileType).Data
 	if len(fileTypeData) >= 4 {
 		copy(msg.fileType[:], fileTypeData[:4])
 	}
 
-	createDateField := t.GetField(hotline.FieldFileCreateDate)
+	createDateField := t.Field(hotline.FieldFileCreateDate)
 	if createDateField != nil && len(createDateField.Data) >= 8 {
 		copy(msg.createDate[:], createDateField.Data[:8])
 	}
 
-	modifyDateField := t.GetField(hotline.FieldFileModifyDate)
+	modifyDateField := t.Field(hotline.FieldFileModifyDate)
 	if modifyDateField != nil && len(modifyDateField.Data) >= 8 {
 		copy(msg.modifyDate[:], modifyDateField.Data[:8])
 	}
 
 	// Extract optional fields
-	commentField := t.GetField(hotline.FieldFileComment)
+	commentField := t.Field(hotline.FieldFileComment)
 	if commentField != nil && len(commentField.Data) > 0 {
 		msg.comment = hotlineText(commentField.Data)
 	}
@@ -487,7 +486,7 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 
 	// Parse category list data from transaction fields
 	for _, f := range t.Fields {
-		m.logger.Debug("News category list field", "fieldType", binary.BigEndian.Uint16(f.Type[:]), "catlist", f.Type == hotline.FieldNewsCatListData15)
+		m.logger.Debug("News category list field", "fieldType", uint16(f.Type), "catlist", f.Type == hotline.FieldNewsCatListData15)
 		if f.Type == hotline.FieldNewsCatListData15 {
 			if validateErr := validateNewsCategoryListData15(f.Data); validateErr != nil {
 				m.logger.Error("Error parsing category data", "err", validateErr)
@@ -495,14 +494,14 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 			}
 
 			var catData hotline.NewsCategoryListData15
-			_, err = catData.Write(f.Data)
+			err = catData.UnmarshalBinary(f.Data)
 			if err != nil {
 				m.logger.Error("Error parsing category data", "err", err)
 				continue
 			}
 
 			// Determine if this is a bundle or category
-			isBundle := bytes.Equal(catData.Type[:], hotline.NewsBundle[:])
+			isBundle := catData.Type == hotline.NewsBundle
 
 			categories = append(categories, newsItem{
 				name:     hotlineText([]byte(catData.Name)),
@@ -528,7 +527,7 @@ func validateNewsCategoryListData15(data []byte) error {
 	}
 
 	nameLengthOffset := 4
-	if bytes.Equal(data[:2], hotline.NewsCategory[:]) {
+	if hotline.NewsItemType(binary.BigEndian.Uint16(data[:2])) == hotline.NewsCategory {
 		// Categories include GUID(16), AddSN(4), and DeleteSN(4).
 		nameLengthOffset += 24
 		if len(data) <= nameLengthOffset {
@@ -549,92 +548,20 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 		return nil, nil
 	}
 
-	var articles []newsArticleItem
-
-	// Get the NewsArtListData field
-	artListField := t.GetField(hotline.FieldNewsArtListData)
-	if err := validateNewsArtListHeader(artListField.Data); err != nil {
-		return res, err
-	}
-
-	// Parse the NewsArtListData using the Write method
 	var artListData hotline.NewsArtListData
-	_, err = artListData.Write(artListField.Data)
-	if err != nil {
+	if err := artListData.UnmarshalBinary(t.Field(hotline.FieldNewsArtListData).Data); err != nil {
 		m.logger.Error("Error parsing article list data", "err", err)
 		return res, err
 	}
 
-	// Parse individual articles from the NewsArtList payload
-	data := artListData.NewsArtList
-	offset := 0
-	for i := 0; i < artListData.Count && offset < len(data); i++ {
-		if offset+4 > len(data) {
-			break
-		}
-
-		// Read article ID (4 bytes)
-		articleID := binary.BigEndian.Uint32(data[offset : offset+4])
-		offset += 4
-
-		// Read timestamp (8 bytes), parent ID (4 bytes), then skip flags (4 bytes) and flavor count (2 bytes)
-		if offset+18 > len(data) {
-			break
-		}
-		timestamp := [8]byte{}
-		copy(timestamp[:], data[offset:offset+8])
-		offset += 8
-
-		// Read parent ID (4 bytes)
-		parentID := binary.BigEndian.Uint32(data[offset : offset+4])
-		offset += 4
-
-		offset += 4 + 2 // skip flags + flavor count
-
-		// Read title (1 byte length + data)
-		if offset+1 > len(data) {
-			break
-		}
-		titleLen := int(data[offset])
-		offset++
-		if offset+titleLen > len(data) {
-			break
-		}
-		title := hotlineText(data[offset : offset+titleLen])
-		offset += titleLen
-
-		// Read poster (1 byte length + data)
-		if offset+1 > len(data) {
-			break
-		}
-		posterLen := int(data[offset])
-		offset++
-		if offset+posterLen > len(data) {
-			break
-		}
-		poster := hotlineText(data[offset : offset+posterLen])
-		offset += posterLen
-
-		// Skip flavor text (1 byte length + data) and article size (2 bytes)
-		if offset+1 > len(data) {
-			break
-		}
-		flavorLen := int(data[offset])
-		offset++
-		if offset+flavorLen+2 > len(data) {
-			break
-		}
-		offset += flavorLen + 2 // skip flavor + article size
-
+	articles := make([]newsArticleItem, 0, len(artListData.Articles))
+	for _, art := range artListData.Articles {
 		articles = append(articles, newsArticleItem{
-			id:          articleID,
-			title:       title,
-			poster:      poster,
-			date:        timestamp,
-			parentID:    parentID,
-			depth:       0,
-			isExpanded:  false,
-			hasChildren: false,
+			id:       art.ID,
+			title:    hotlineText([]byte(art.Title)),
+			poster:   hotlineText([]byte(art.Poster)),
+			date:     art.TimeStamp,
+			parentID: art.ParentID,
 		})
 	}
 
@@ -647,31 +574,6 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 	return res, err
 }
 
-func validateNewsArtListHeader(data []byte) error {
-	// ID(4), article count(4), name length(1), and description length(1).
-	if len(data) < 10 {
-		return fmt.Errorf("article list header is %d bytes, want at least 10", len(data))
-	}
-
-	offset := 8
-	nameSize := int(data[offset])
-	offset++
-	if nameSize > len(data)-offset {
-		return fmt.Errorf("article list name length %d exceeds remaining payload %d", nameSize, len(data)-offset)
-	}
-	offset += nameSize
-	if offset >= len(data) {
-		return fmt.Errorf("article list is missing its description length")
-	}
-
-	descriptionSize := int(data[offset])
-	offset++
-	if descriptionSize > len(data)-offset {
-		return fmt.Errorf("article list description length %d exceeds remaining payload %d", descriptionSize, len(data)-offset)
-	}
-	return nil
-}
-
 func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	if m.checkTransactionError(ctx, t) {
 		return nil, nil
@@ -679,12 +581,12 @@ func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *
 
 	// Parse article data from transaction fields
 	var article hotline.NewsArtData
-	article.Title = hotlineText(t.GetField(hotline.FieldNewsArtTitle).Data)
-	article.Poster = hotlineText(t.GetField(hotline.FieldNewsArtPoster).Data)
-	article.Data = hotlineText(t.GetField(hotline.FieldNewsArtData).Data)
+	article.Title = hotlineText(t.Field(hotline.FieldNewsArtTitle).Data)
+	article.Poster = hotlineText(t.Field(hotline.FieldNewsArtPoster).Data)
+	article.Data = hotlineText(t.Field(hotline.FieldNewsArtData).Data)
 	article.Data = strings.ReplaceAll(article.Data, "\r", "\n")
 
-	dateField := t.GetField(hotline.FieldNewsArtDate)
+	dateField := t.Field(hotline.FieldNewsArtDate)
 	if len(dateField.Data) >= 8 {
 		copy(article.Date[:], dateField.Data[:8])
 	}
@@ -742,7 +644,7 @@ func (m *Model) HandleTranAgreed(ctx context.Context, c *hotline.Client, t *hotl
 		SessionID: getSessionIDFromContext(ctx),
 		Msg:       agreedMsg{},
 	})
-	if err := c.Send(hotline.NewTransaction(hotline.TranGetUserNameList, [2]byte{})); err != nil {
+	if err := c.Send(ctx, hotline.NewTransaction(hotline.TranGetUserNameList)); err != nil {
 		m.logger.Error("err", "err", err)
 	}
 
@@ -754,7 +656,7 @@ func (m *Model) HandleTranAgreed(ctx context.Context, c *hotline.Client, t *hotl
 // 1.2.3 server's transfer size for a small file is 2 bytes, not 4. A value
 // that does not fit in 32 bits, or a field of another width, counts as absent.
 func fieldUint32(t *hotline.Transaction, fieldType hotline.FieldType) (uint32, bool) {
-	field := t.GetField(fieldType)
+	field := t.Field(fieldType)
 	if field == nil {
 		return 0, false
 	}

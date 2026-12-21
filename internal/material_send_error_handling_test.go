@@ -7,14 +7,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestMaterialChatSendFailureRestoresOriginatingScreenInput(t *testing.T) {
 	m := newTestModel(t)
 	origin := newTestSession("chat-send-origin")
 	attachRecordingClient(m, origin)
-	origin.hlClient.Connection = failingTransactionConn{}
+	origin.hlClient = loggedInClient(m, failingTransactionConn{})
 	origin.serverScreen = NewServerScreen(m)
 	other := newTestSession("chat-send-other")
 	otherConn := attachRecordingClient(m, other)
@@ -72,7 +72,7 @@ func TestMaterialChatSendSuccessPreservesTransactionAndState(t *testing.T) {
 		t.Fatalf("successful chat send produced results %#v", results)
 	}
 	transactions := conn.transactions(t)
-	if len(transactions) != 1 || transactions[0].Type != hotline.TranChatSend || string(transactions[0].GetField(hotline.FieldData).Data) != "hello" {
+	if len(transactions) != 1 || transactions[0].Type != hotline.TranChatSend || string(transactions[0].Field(hotline.FieldData).Data) != "hello" {
 		t.Fatalf("chat transactions = %#v", transactions)
 	}
 	if len(session.serverScreen.publicRoom().messages) != 0 || m.CurrentScreen() != ScreenServerUI {
@@ -84,7 +84,7 @@ func TestMaterialAgreementFailureStaysRetryableAcrossSessionSwitch(t *testing.T)
 	m := newTestModel(t)
 	origin := newTestSession("agreement-send-origin")
 	attachRecordingClient(m, origin)
-	origin.hlClient.Connection = failingTransactionConn{}
+	origin.hlClient = loggedInClient(m, failingTransactionConn{})
 	other := newTestSession("agreement-send-other")
 	otherConn := attachRecordingClient(m, other)
 	m.sessions = []*ServerSession{origin, other}
@@ -151,7 +151,7 @@ func TestMaterialAgreementFailureCanDeclineOriginatingSession(t *testing.T) {
 	m := newTestModel(t)
 	origin := newTestSession("agreement-decline-origin")
 	attachRecordingClient(m, origin)
-	origin.hlClient.Connection = failingTransactionConn{}
+	origin.hlClient = loggedInClient(m, failingTransactionConn{})
 	other := newTestSession("agreement-decline-other")
 	attachRecordingClient(m, other)
 	m.sessions = []*ServerSession{origin, other}
@@ -190,7 +190,7 @@ func TestMaterialAgreementSendSuccessPreservesTransactionAndNavigation(t *testin
 	}
 	_, _ = m.Update(result)
 	transactions := conn.transactions(t)
-	if len(transactions) != 1 || transactions[0].Type != hotline.TranAgreed || string(transactions[0].GetField(hotline.FieldUserName).Data) != m.prefs.Username {
+	if len(transactions) != 1 || transactions[0].Type != hotline.TranAgreed || string(transactions[0].Field(hotline.FieldUserName).Data) != m.prefs.Username {
 		t.Fatalf("agreement transactions = %#v", transactions)
 	}
 	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || len(m.sessions) != 1 {

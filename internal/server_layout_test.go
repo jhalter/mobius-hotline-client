@@ -1,15 +1,16 @@
 package internal
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"image/color"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // serverLayoutModel is a server screen laid out in a width × height window,
@@ -36,7 +37,7 @@ func TestServerScreenFillsTheWindowWithAlignedColumns(t *testing.T) {
 		}
 		for _, failed := range []bool{false, true} {
 			if failed {
-				session.serverScreen.restoreFailedChat(hotline.ChatID{}, "hi", "send failed")
+				session.serverScreen.restoreFailedChat(hotline.ChatID(0), "hi", "send failed")
 			}
 			lines := rows(m)
 			if len(lines) != 30 {
@@ -95,7 +96,7 @@ func TestUserPaneWidensInWideWindows(t *testing.T) {
 	}
 	m, session := serverLayoutModel(t, 120, 30)
 	name := "Halcyon (Mobius Client)"
-	session.serverScreen.SetUserList([]hotline.User{{ID: [2]byte{0, 1}, Name: name, Flags: []byte{0, 0}}})
+	session.serverScreen.SetUserList([]hotline.User{{ID: 1, Name: name, Flags: 0}})
 	if view := strings.Join(rows(m), "\n"); !strings.Contains(view, name) {
 		t.Fatalf("%q was cut short:\n%s", name, view)
 	}
@@ -133,7 +134,7 @@ func TestAdminsAreBoldRedAndOtherUsersAreNotRed(t *testing.T) {
 	for _, theme := range style.Themes {
 		t.Run(theme.Name, func(t *testing.T) {
 			useTheme(t, theme.Name)
-			_, admin := userMarker(hotline.User{Name: "boss", Flags: []byte{0, 1 << hotline.UserFlagAdmin}})
+			_, admin := userMarker(hotline.User{Name: "boss", Flags: hotline.UserFlagAdmin})
 			if !isRed(admin.GetForeground()) || !admin.GetBold() {
 				t.Fatalf("admin name is %v, bold %v", admin.GetForeground(), admin.GetBold())
 			}
@@ -142,9 +143,31 @@ func TestAdminsAreBoldRedAndOtherUsersAreNotRed(t *testing.T) {
 					t.Fatalf("nick color %v is red, the admin color", nick)
 				}
 			}
-			_, user := userMarker(hotline.User{Name: "pal", Flags: []byte{0, 0}})
+			_, user := userMarker(hotline.User{Name: "pal", Flags: 0})
 			if fg := user.GetForeground(); isRed(fg) || fg == (lipgloss.NoColor{}) {
 				t.Fatalf("user name is %v", user.GetForeground())
+			}
+		})
+	}
+}
+
+// The flag bits are the protocol's: a server sends 1 for away and 2 for admin.
+func TestUserMarkerReadsTheWireFlagBits(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		flags  uint16
+		marker string
+	}{
+		{"no flags", 0, "●"},
+		{"away", 1, "◐"},
+		{"admin", 2, "★"},
+		{"refuses private messages", 4, "●"},
+		{"refuses private chat", 8, "●"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			marker, _ := userMarker(hotline.User{Name: "pal", Flags: hotline.UserFlags(tt.flags)})
+			if !strings.Contains(marker, tt.marker) {
+				t.Fatalf("marker for flags %d = %q, want %q", tt.flags, marker, tt.marker)
 			}
 		})
 	}

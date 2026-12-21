@@ -4,18 +4,16 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/jhalter/mobius-hotline-client/internal/style"
 	"math"
-	"strings"
 	"time"
+
+	"github.com/jhalter/mobius-hotline-client/internal/style"
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/uuid"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
-
-const maxTransferTransactionIDProbes = 16
 
 var errTransferSessionDisconnected = errors.New("server session disconnected before the transfer started")
 
@@ -45,52 +43,29 @@ func (m *Model) failPendingTransfersForSession(session *ServerSession) {
 	clear(session.pendingQuickviews)
 }
 
-// transferTransactionPending reports whether a transfer request with this
-// transaction ID is waiting for the server's reply.
-func transferTransactionPending(session *ServerSession, id [4]byte) bool {
-	_, download := session.pendingDownloads[id]
-	_, upload := session.pendingUploads[id]
-	_, quickview := session.pendingQuickviews[id]
-	return download || upload || quickview
-}
-
-func reserveTransferTransaction(session *ServerSession, transaction hotline.Transaction, taskID string, upload bool) (hotline.Transaction, error) {
-	if session.pendingDownloads == nil {
-		session.pendingDownloads = make(map[[4]byte]string)
-	}
-	if session.pendingUploads == nil {
-		session.pendingUploads = make(map[[4]byte]string)
-	}
-
-	candidate := binary.BigEndian.Uint32(transaction.ID[:])
-	for range maxTransferTransactionIDProbes {
-		if transaction.ID != ([4]byte{}) && !transferTransactionPending(session, transaction.ID) {
-			if upload {
-				session.pendingUploads[transaction.ID] = taskID
-			} else {
-				session.pendingDownloads[transaction.ID] = taskID
-			}
-			return transaction, nil
+// reserveTransferTransaction gives a transfer request its ID and records
+// which task waits on its reply.
+func reserveTransferTransaction(session *ServerSession, transaction hotline.Transaction, taskID string, upload bool) hotline.Transaction {
+	transaction.ID = session.newRequestID()
+	if upload {
+		if session.pendingUploads == nil {
+			session.pendingUploads = make(map[uint32]string)
 		}
-
-		candidate++
-		if candidate == 0 {
-			candidate++
+		session.pendingUploads[transaction.ID] = taskID
+	} else {
+		if session.pendingDownloads == nil {
+			session.pendingDownloads = make(map[uint32]string)
 		}
-		binary.BigEndian.PutUint32(transaction.ID[:], candidate)
+		session.pendingDownloads[transaction.ID] = taskID
 	}
-
-	return hotline.Transaction{}, fmt.Errorf("unable to reserve a transfer transaction ID after %d attempts", maxTransferTransactionIDProbes)
+	return transaction
 }
 
 func transferServerAddress(session *ServerSession) (string, error) {
 	if session == nil || session.hlClient == nil {
 		return "", errors.New("file transfer session has no Hotline client")
 	}
-	if session.hlClient.Connection == nil {
-		return "", errors.New("file transfer session has no server connection")
-	}
-	remoteAddr := session.hlClient.Connection.RemoteAddr()
+	remoteAddr := session.hlClient.RemoteAddr()
 	if remoteAddr == nil {
 		return "", errors.New("file transfer session connection has no remote address")
 	}
@@ -279,15 +254,13 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		fields = append(fields, hotline.NewField(hotline.FieldFolderItemCount, itemCount))
 	}
 	if len(prepared.filePath) > 0 {
-		pathBytes := hotline.EncodeFilePath(strings.Join(prepared.filePath, "/"))
-		fields = append(fields, hotline.NewField(hotline.FieldFilePath, pathBytes))
+		field, err := filePathField(prepared.filePath)
+		if err != nil {
+			return m, func() tea.Msg { return errorMsg{text: err.Error()} }
+		}
+		fields = append(fields, field)
 	}
-	t := hotline.NewTransaction(tranType, [2]byte{}, fields...)
-	var err error
-	t, err = reserveTransferTransaction(session, t, task.ID, true)
-	if err != nil {
-		return m, func() tea.Msg { return errorMsg{text: err.Error()} }
-	}
+	t := reserveTransferTransaction(session, hotline.NewTransaction(tranType, fields...), task.ID, true)
 	m.taskManager.Add(task)
 
 	sessionID := session.ID

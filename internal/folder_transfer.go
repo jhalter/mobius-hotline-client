@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // Folder transfers run over one HTXF connection. After the handshake the two
@@ -29,10 +29,6 @@ import (
 // An item header is size(2) type(2) path, where type is 0 for a file and 1 for
 // a folder and path is a Hotline-encoded path relative to the transfer root.
 const (
-	folderActionSendFile   = uint16(hotline.DlFldrActionSendFile)
-	folderActionResumeFile = uint16(hotline.DlFldrActionResumeFile)
-	folderActionNextFile   = uint16(hotline.DlFldrActionNextFile)
-
 	folderItemTypeFile   = uint16(0)
 	folderItemTypeFolder = uint16(1)
 
@@ -66,16 +62,16 @@ func folderTransferHandshake(refNum [4]byte) []byte {
 	return handshake
 }
 
-func readFolderAction(r io.Reader) (uint16, error) {
+func readFolderAction(r io.Reader) (hotline.FolderAction, error) {
 	action := make([]byte, 2)
 	if _, err := io.ReadFull(r, action); err != nil {
 		return 0, err
 	}
-	return binary.BigEndian.Uint16(action), nil
+	return hotline.FolderAction(binary.BigEndian.Uint16(action)), nil
 }
 
-func writeFolderAction(w io.Writer, action uint16) error {
-	return writeFull(w, binary.BigEndian.AppendUint16(nil, action))
+func writeFolderAction(w io.Writer, action hotline.FolderAction) error {
+	return writeFull(w, action.Bytes())
 }
 
 // validateFolderItemName rejects names that could escape the folder they are
@@ -151,7 +147,7 @@ func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID
 	}()
 
 	// The handshake is followed by the request for the first item.
-	opening := binary.BigEndian.AppendUint16(folderTransferHandshake(refNum), folderActionNextFile)
+	opening := append(folderTransferHandshake(refNum), hotline.FolderActionNextFile.Bytes()...)
 	if err := writeFull(conn, opening); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, "", fmt.Errorf("handshake failed: %w", err))
@@ -195,7 +191,7 @@ func (m *Model) receiveFolderItems(conn io.ReadWriter, rootPath, taskID string, 
 				return fmt.Errorf("create folder %q failed: %w", displayPath, err)
 			}
 		case folderItemTypeFile:
-			if err := writeFolderAction(conn, folderActionSendFile); err != nil {
+			if err := writeFolderAction(conn, hotline.FolderActionSendFile); err != nil {
 				return fmt.Errorf("request %q failed: %w", displayPath, err)
 			}
 			sizeBytes := make([]byte, 4)
@@ -213,7 +209,7 @@ func (m *Model) receiveFolderItems(conn io.ReadWriter, rootPath, taskID string, 
 
 		// Ask for the next item. The server may already have hung up after
 		// sending the final one, so a failure there is not an error.
-		if err := writeFolderAction(conn, folderActionNextFile); err != nil && !last {
+		if err := writeFolderAction(conn, hotline.FolderActionNextFile); err != nil && !last {
 			return fmt.Errorf("request item after %q failed: %w", displayPath, err)
 		}
 		progress.items = index + 1
@@ -345,14 +341,14 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 	if err != nil {
 		return fmt.Errorf("read server request failed: %w", err)
 	}
-	if action != folderActionNextFile {
+	if action != hotline.FolderActionNextFile {
 		return fmt.Errorf("unexpected opening folder action %d", action)
 	}
 
 	progress := transferProgress{taskID: taskID}
 	for index, item := range items {
-		header := hotline.NewFileHeader(item.relPath, item.isDir)
-		headerBytes, err := io.ReadAll(&header)
+		header := hotline.FileHeader{Path: hotline.NewFilePath(strings.Split(item.relPath, "/")...), IsFolder: item.isDir}
+		headerBytes, err := header.MarshalBinary()
 		if err != nil {
 			return fmt.Errorf("encode header for %q: %w", item.relPath, err)
 		}
@@ -365,19 +361,19 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 		}
 
 		switch {
-		case action == folderActionNextFile:
+		case action == hotline.FolderActionNextFile:
 			// Folder created, or the server already has this file.
 		case item.isDir:
 			return fmt.Errorf("unexpected folder action %d for folder %q", action, item.relPath)
-		case action == folderActionSendFile || action == folderActionResumeFile:
-			if err := m.sendFolderFile(conn, localRoot, item, action == folderActionResumeFile, progress); err != nil {
+		case action == hotline.FolderActionSendFile || action == hotline.FolderActionResumeFile:
+			if err := m.sendFolderFile(conn, localRoot, item, action == hotline.FolderActionResumeFile, progress); err != nil {
 				return fmt.Errorf("upload %q: %w", item.relPath, err)
 			}
 			next, err := readFolderAction(conn)
 			if err != nil {
 				return fmt.Errorf("read server request after %q failed: %w", item.relPath, err)
 			}
-			if next != folderActionNextFile {
+			if next != hotline.FolderActionNextFile {
 				return fmt.Errorf("unexpected folder action %d after %q", next, item.relPath)
 			}
 		default:

@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"encoding/binary"
 	"fmt"
 	"image"
 	"strings"
@@ -14,8 +13,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // Messages sent from ServerScreen to parent
@@ -44,12 +43,12 @@ type ServerOpenAccountsMsg struct{}
 
 // ServerComposeMessageMsg signals user wants to compose a private message
 type ServerComposeMessageMsg struct {
-	TargetUserID [2]byte
+	TargetUserID hotline.ClientID
 }
 
 // ServerGetUserInfoMsg requests the server's report for the selected user.
 type ServerGetUserInfoMsg struct {
-	TargetUserID [2]byte
+	TargetUserID hotline.ClientID
 }
 
 // ServerOpenTasksMsg signals user wants to open tasks screen
@@ -478,12 +477,8 @@ func (s *ServerScreen) setFocusOnUserList(focused bool) {
 // userMarker returns the status glyph and name style for a user.
 func userMarker(u hotline.User) (string, lipgloss.Style) {
 	theme := style.CurrentTheme
-	var flags uint16
-	if len(u.Flags) >= 2 {
-		flags = binary.BigEndian.Uint16(u.Flags)
-	}
-	isAdmin := (flags & (1 << hotline.UserFlagAdmin)) != 0
-	isAway := (flags & (1 << hotline.UserFlagAway)) != 0
+	isAdmin := u.Flags.Has(hotline.UserFlagAdmin)
+	isAway := u.Flags.Has(hotline.UserFlagAway)
 
 	name := lipgloss.NewStyle().Foreground(style.NickColor(u.Name))
 	marker := lipgloss.NewStyle().Foreground(theme.Success).Render("●")
@@ -961,7 +956,7 @@ func (s *ServerScreen) AddChatMessage(text string) {
 // AddChatEntry adds an entry of the given kind to the public chat, wherever
 // the screen is. AddRoomEntry adds one to a given room.
 func (s *ServerScreen) AddChatEntry(text string, kind chatKind) {
-	s.AddRoomEntry(hotline.ChatID{}, text, kind)
+	s.AddRoomEntry(0, text, kind)
 }
 
 // appendToActiveRoom adds an entry to the room on screen and updates the

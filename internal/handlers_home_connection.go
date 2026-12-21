@@ -1,14 +1,13 @@
 package internal
 
 import (
-	"encoding/binary"
 	"fmt"
 	"net"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 func (m *Model) handleTrackerListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -27,15 +26,15 @@ func (m *Model) handleTrackerServerSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd)
 	srv := serverMsg.Server
 	serverAddr := srv.Addr()
 	useTLS := false
-	if tlsPort := binary.BigEndian.Uint16(srv.TLSPort[:]); tlsPort != 0 {
-		serverAddr = net.JoinHostPort(net.IP(srv.IPAddr[:]).String(), fmt.Sprintf("%d", tlsPort))
+	if tlsPort := srv.TLSPort; tlsPort != 0 {
+		serverAddr = net.JoinHostPort(srv.IP.String(), fmt.Sprintf("%d", tlsPort))
 		useTLS = true
 	}
 
 	// Create join server screen with tracker server details
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(
-		hotlineText(srv.Name),
+		hotlineText([]byte(srv.Name)),
 		serverAddr,
 		hotline.GuestAccount,
 		"",
@@ -209,6 +208,8 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 	loadingScreen, spinnerCmd := NewConnectingScreen(displayName, request.username, request.useTLS, m)
 	loadingCmd := m.showConnectAttemptScreen(attemptID, loadingScreen, spinnerCmd)
 
+	request.reached = func() { m.send(serverReachedMsg{attemptID: attemptID}) }
+
 	// Connect to server asynchronously
 	dial := m.resolvedDialContext()
 	connectCmd := func() tea.Msg {
@@ -218,6 +219,16 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 	}
 
 	return tea.Batch(loadingCmd, connectCmd)
+}
+
+// handleServerReachedMsg checks off the first step of the attempt's
+// connecting screen.
+func (m *Model) handleServerReachedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	reached := msg.(serverReachedMsg)
+	if m.connectAttempts[reached.attemptID] != nil && m.loadingScreen != nil && m.loadingScreen.attemptID == reached.attemptID {
+		m.loadingScreen.CompleteStep()
+	}
+	return m, nil
 }
 
 func maxSessionsError() error {
@@ -273,8 +284,9 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 		return m, m.showOrDeferGlobalModal(ModalTypeError, "Connection Error", errorText, []string{"OK"})
 	}
 
-	// Commands only construct connected sessions. The update loop owns adding the
-	// session and selecting it.
+	// Commands only construct logged-in sessions. The update loop owns adding
+	// the session and selecting it.
+	m.endConnectAttempt(attemptMsg.attemptID)
 	m.sessions = append(m.sessions, attemptMsg.session)
 	// A background attempt joins in a tab of its own, unless there is no
 	// other session to show.
@@ -282,15 +294,11 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 		m.activeSessionIndex = len(m.sessions) - 1
 	}
 
-	// Connection succeeded - keep loading screen until serverConnectedMsg
-	// arrives, with the first step checked off. The attempt stays tracked so
-	// the loading screen can still be cancelled, or time out, while the
-	// server considers the login.
-	if m.loadingScreen != nil && !attempt.background {
-		m.loadingScreen.CompleteStep()
-	}
-	attempt.sessionID = attemptMsg.session.ID
+	// The login reply is applied before the read loop starts, so the session
+	// is connected before anything the server sent after the reply, such as
+	// the agreement, is handled.
 	return m, tea.Batch(
+		m.loginAccepted(attemptMsg.session, attemptMsg.session.hlClient.LoginReply()),
 		m.waitForSessionDisconnect(
 			attemptMsg.session.ID,
 			attemptMsg.session.hlClient,

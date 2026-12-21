@@ -173,7 +173,6 @@ func (m *Model) removeSession(index int) {
 	// Clean up transfers before disconnecting so pending tasks always reach a
 	// terminal state even when no protocol reply can arrive.
 	session := m.sessions[index]
-	m.endConnectAttemptForSession(session.ID)
 	m.failPendingTransfersForSession(session)
 	// Closing can block (a TLS close writes to the server), so Update hands
 	// the connection to a command; see closePendingConnections.

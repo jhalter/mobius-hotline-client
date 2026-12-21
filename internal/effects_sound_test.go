@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestSoundEventsUseExactMappings(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSoundEventsUseExactMappings(t *testing.T) {
 			event: SoundUserJoin,
 			run: func(m *Model) {
 				session := soundTestSession(m, "join")
-				_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userChangedMsg{user: hotline.User{ID: [2]byte{0, 1}, Name: "Alice"}}})
+				_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userChangedMsg{user: hotline.User{ID: 1, Name: "Alice"}}})
 			},
 		},
 		{
@@ -36,8 +36,8 @@ func TestSoundEventsUseExactMappings(t *testing.T) {
 			event: SoundUserLeave,
 			run: func(m *Model) {
 				session := soundTestSession(m, "leave")
-				session.userList = []hotline.User{{ID: [2]byte{0, 1}, Name: "Alice"}}
-				_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userDeletedMsg{userID: [2]byte{0, 1}}})
+				session.userList = []hotline.User{{ID: 1, Name: "Alice"}}
+				_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userDeletedMsg{userID: 1}})
 			},
 		},
 		{
@@ -112,9 +112,9 @@ func TestSoundAndBellSkipMissingInactiveAndFailedPaths(t *testing.T) {
 	m.activeSessionIndex = 1
 	_, _ = m.handleServerConnectedMsg(serverConnectedMsg{sessionID: inactive.ID})
 
-	active.userList = []hotline.User{{ID: [2]byte{0, 1}, Name: "Same"}}
-	_, _ = m.handleSessionMsg(SessionMsg{SessionID: active.ID, Msg: userChangedMsg{user: hotline.User{ID: [2]byte{0, 1}, Name: "Same"}}})
-	_, _ = m.handleSessionMsg(SessionMsg{SessionID: active.ID, Msg: userDeletedMsg{userID: [2]byte{9, 9}}})
+	active.userList = []hotline.User{{ID: 1, Name: "Same"}}
+	_, _ = m.handleSessionMsg(SessionMsg{SessionID: active.ID, Msg: userChangedMsg{user: hotline.User{ID: 1, Name: "Same"}}})
+	_, _ = m.handleSessionMsg(SessionMsg{SessionID: active.ID, Msg: userDeletedMsg{userID: 2313}})
 
 	m.taskManager.Add(&Task{ID: "failed", Status: TaskActive})
 	_, _ = m.handleTaskStatusMsg(taskStatusMsg{taskID: "failed", status: TaskFailed, err: errors.New("disk full")})
@@ -135,7 +135,7 @@ func TestBellRingsOnlyForEnabledChat(t *testing.T) {
 	m.prefs.EnableBell = true
 
 	_, _ = m.handleChatMsgfunc(chatMsg{text: "Alice: enabled"})
-	_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userChangedMsg{user: hotline.User{ID: [2]byte{0, 1}, Name: "Alice"}}})
+	_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userChangedMsg{user: hotline.User{ID: 1, Name: "Alice"}}})
 	_, _ = m.handleServerMsgMsg(serverMsgMsg{from: "Alice", text: "private", time: "now"})
 	_, _ = m.handleErrorMsg(errorMsg{text: "boom"})
 	_, _ = m.handleNewNewsMsg(newNewsMsg{})
@@ -184,7 +184,7 @@ func TestSoundAndBellOutputsAreNilSafe(t *testing.T) {
 	session.serverScreen = NewServerScreen(m)
 
 	_, _ = m.handleChatMsgfunc(chatMsg{text: "Alice: hello"})
-	_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userChangedMsg{user: hotline.User{ID: [2]byte{0, 1}, Name: "Alice"}}})
+	_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userChangedMsg{user: hotline.User{ID: 1, Name: "Alice"}}})
 	_, _ = m.handleServerMsgMsg(serverMsgMsg{from: "Alice", text: "private", time: "now"})
 	_, _ = m.handleErrorMsg(errorMsg{text: "boom"})
 	_, _ = m.handleNewNewsMsg(newNewsMsg{})

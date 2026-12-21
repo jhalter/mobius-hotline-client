@@ -278,7 +278,7 @@ func TestEveryThemeRendersTheServerScreen(t *testing.T) {
 func TestComposeTitleSitsAtTheTopAndCounterNearsTheLimit(t *testing.T) {
 	m := newTestModel(t)
 	m.width, m.height = 90, 24
-	screen, _ := NewComposeMessageScreen([2]byte{0, 1}, "Halcyon", "", m)
+	screen, _ := NewComposeMessageScreen(1, "Halcyon", "", m)
 	lines := strings.Split(ansi.Strip(screen.View().Content), "\n")
 	for i, line := range lines {
 		if strings.Contains(line, "╭") {
@@ -308,14 +308,14 @@ func TestComposeTitleSitsAtTheTopAndCounterNearsTheLimit(t *testing.T) {
 		t.Fatalf("counter at the limit is not in the error color: %q", screen.charCounter())
 	}
 
-	if untitled, _ := NewComposeMessageScreen([2]byte{0, 1}, "", "", m); untitled.title() != "New Message" {
+	if untitled, _ := NewComposeMessageScreen(1, "", "", m); untitled.title() != "New Message" {
 		t.Fatalf("title without a name = %q", untitled.title())
 	}
 }
 
 func TestComposeCounterFollowsTyping(t *testing.T) {
 	m := newTestModel(t)
-	screen, _ := NewComposeMessageScreen([2]byte{0, 1}, "Halcyon", "", m)
+	screen, _ := NewComposeMessageScreen(1, "Halcyon", "", m)
 	_, _ = screen.Update(tea.PasteMsg{Content: strings.Repeat("x", 950)})
 	if screen.message != strings.Repeat("x", 950) || !strings.Contains(ansi.Strip(screen.charCounter()), "950/1000") {
 		t.Fatalf("message %d long, counter %q", len(screen.message), ansi.Strip(screen.charCounter()))

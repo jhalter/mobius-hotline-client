@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // ServerScreen message handlers
@@ -20,12 +20,12 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	t := hotline.NewTransaction(hotline.TranChatSend, [2]byte{},
+	t := hotline.NewTransaction(hotline.TranChatSend,
 		hotline.NewField(hotline.FieldData, []byte(msg.Text)),
 	)
 	chatID := msg.ChatID
-	if chatID != (hotline.ChatID{}) {
-		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldChatID, chatID[:]))
+	if chatID != 0 {
+		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldChatID, chatID.Bytes()))
 	}
 	sessionID := session.ID
 	text := msg.Text
@@ -53,8 +53,8 @@ func (m *Model) handleServerGetUserInfoMsg(msg ServerGetUserInfoMsg) tea.Cmd {
 	if session == nil || !session.userAccess.IsSet(hotline.AccessGetClientInfo) {
 		return nil
 	}
-	t := hotline.NewTransaction(hotline.TranGetClientInfoText, [2]byte{},
-		hotline.NewField(hotline.FieldUserID, msg.TargetUserID[:]),
+	t := hotline.NewTransaction(hotline.TranGetClientInfoText,
+		hotline.NewField(hotline.FieldUserID, msg.TargetUserID.Bytes()),
 	)
 	return m.sendRequest(session, "request user info", t)
 }
@@ -94,7 +94,7 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 	// Build transaction fields
 	fields := []hotline.Field{
 		hotline.NewField(hotline.FieldData, []byte(msg.Text)),
-		hotline.NewField(hotline.FieldUserID, msg.TargetID[:]),
+		hotline.NewField(hotline.FieldUserID, msg.TargetID.Bytes()),
 	}
 
 	// Add quoted message if replying
@@ -102,7 +102,7 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 		fields = append(fields, hotline.NewField(hotline.FieldQuotingMsg, []byte(msg.QuoteText)))
 	}
 
-	t := hotline.NewTransaction(hotline.TranSendInstantMsg, [2]byte{}, fields...)
+	t := hotline.NewTransaction(hotline.TranSendInstantMsg, fields...)
 	sessionID := session.ID
 	to := msg.TargetName
 	sendCmd := m.queueSend(session, outboundTransaction{

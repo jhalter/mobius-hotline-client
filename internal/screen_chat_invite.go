@@ -4,8 +4,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // Messages sent from ChatInviteScreen to parent
@@ -13,7 +13,7 @@ import (
 // ChatInviteSelectedMsg asks to invite a user into a private chat.
 type ChatInviteSelectedMsg struct {
 	ChatID hotline.ChatID
-	UserID [2]byte
+	UserID hotline.ClientID
 	Name   string
 }
 

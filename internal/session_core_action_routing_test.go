@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 type sessionCoreActionCase struct {
@@ -85,7 +85,7 @@ func TestSessionCoreActionsOnlyMutateActiveSession(t *testing.T) {
 	active.filesScreen = NewFilesScreen(m)
 	inactive.filesScreen.SetFilePath([]string{"inactive"})
 	active.filesScreen.SetFilePath([]string{"active"})
-	targetID := [2]byte{0, 7}
+	targetID := hotline.ClientID(7)
 	active.userList = []hotline.User{{ID: targetID, Name: "Active User"}}
 
 	m.sessions = []*ServerSession{inactive, active}

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -18,7 +18,7 @@ func (m *Model) handleChatMsgfunc(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
-	if msg.chatID != (hotline.ChatID{}) {
+	if msg.chatID != 0 {
 		return m.reducePrivateChatMessage(session, msg)
 	}
 	kind := m.addChatMessage(session, msg.text)
@@ -32,7 +32,7 @@ func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
 	// it only helps for a mention that isn't on screen; the bell is what
 	// reaches a window in the background.
 	onScreen := session == m.activeSession() && m.visibleScreen() == ScreenServerUI &&
-		session.serverScreen != nil && session.serverScreen.ActiveChatID() == hotline.ChatID{}
+		session.serverScreen != nil && session.serverScreen.ActiveChatID() == 0
 	var cmd tea.Cmd
 	if mention && !onScreen {
 		speaker, _ := splitChatSpeaker(msg.text)
@@ -119,7 +119,7 @@ func (m *Model) addSystemMessage(session *ServerSession, icon, text string) {
 	if session.serverScreen == nil {
 		return
 	}
-	session.serverScreen.AddRoomEntry(hotline.ChatID{}, icon+" "+text, chatSystem)
+	session.serverScreen.AddRoomEntry(0, icon+" "+text, chatSystem)
 }
 
 // handleSessionMsg applies transaction results to their originating session on
@@ -574,8 +574,6 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	session.legacyLogin = serverConnected.legacyLogin
 	session.serverVersion = serverConnected.serverVersion
 	isActive := session == m.activeSession()
-	// The server accepted the login; the connection attempt is complete.
-	m.endConnectAttemptForSession(session.ID)
 
 	// Pop loading screen if it's active
 	if isActive && m.CurrentScreen() == ScreenLoading {

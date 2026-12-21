@@ -2,15 +2,14 @@ package internal
 
 import (
 	"bytes"
-	"encoding/binary"
 	"slices"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // Messages sent from FilesScreen to parent
@@ -276,7 +275,7 @@ func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
 			name:     string(f.Name),
 			label:    hotlineText(f.Name),
 			isFolder: bytes.Equal(f.Type[:], []byte("fldr")),
-			size:     binary.BigEndian.Uint32(f.FileSize[:]),
+			size:     f.Size,
 			fileType: f.Type,
 			creator:  f.Creator,
 		}

@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func (m *Model) handleNewNewsMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -112,9 +112,7 @@ func (m *Model) handleNewsNavigateToCategoryMsg(msg NewsNavigateToCategoryMsg) t
 		return nil
 	}
 	pathBytes := encodeNewsPath(msg.Path)
-	return m.sendRequest(session, "request news articles", hotline.NewTransaction(
-		hotline.TranGetNewsArtNameList,
-		[2]byte{},
+	return m.sendRequest(session, "request news articles", hotline.NewTransaction(hotline.TranGetNewsArtNameList,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
 	))
 }
@@ -129,7 +127,7 @@ func (m *Model) handleNewsNavigateToBundleMsg(msg NewsNavigateToBundleMsg) tea.C
 		pathBytes := encodeNewsPath(msg.Path)
 		fields = append(fields, hotline.NewField(hotline.FieldNewsPath, pathBytes))
 	}
-	return m.sendRequest(session, "request news categories", hotline.NewTransaction(hotline.TranGetNewsCatNameList, [2]byte{}, fields...))
+	return m.sendRequest(session, "request news categories", hotline.NewTransaction(hotline.TranGetNewsCatNameList, fields...))
 }
 
 func (m *Model) handleNewsRequestArticleMsg(msg NewsRequestArticleMsg) tea.Cmd {
@@ -142,9 +140,7 @@ func (m *Model) handleNewsRequestArticleMsg(msg NewsRequestArticleMsg) tea.Cmd {
 	articleIDBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(articleIDBytes, msg.ArticleID)
 
-	return m.sendRequest(session, "request article data", hotline.NewTransaction(
-		hotline.TranGetNewsArtData,
-		[2]byte{},
+	return m.sendRequest(session, "request article data", hotline.NewTransaction(hotline.TranGetNewsArtData,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
 		hotline.NewField(hotline.FieldNewsArtID, articleIDBytes),
 	))
@@ -208,9 +204,7 @@ func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) tea.Cmd {
 	parentIDBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(parentIDBytes, msg.ParentID)
 
-	t := hotline.NewTransaction(
-		hotline.TranPostNewsArt,
-		[2]byte{},
+	t := hotline.NewTransaction(hotline.TranPostNewsArt,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
 		hotline.NewField(hotline.FieldNewsArtID, parentIDBytes),
 		hotline.NewField(hotline.FieldNewsArtTitle, []byte(msg.Subject)),
@@ -225,9 +219,7 @@ func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) tea.Cmd {
 	return m.queueSend(session,
 		outboundTransaction{tran: t, action: "post news article"},
 		outboundTransaction{
-			tran: hotline.NewTransaction(
-				hotline.TranGetNewsArtNameList,
-				[2]byte{},
+			tran: hotline.NewTransaction(hotline.TranGetNewsArtNameList,
 				hotline.NewField(hotline.FieldNewsPath, refetchPathBytes),
 			),
 			action: "refetch news articles",
@@ -243,9 +235,7 @@ func (m *Model) handleNewsBundleCreatedMsg(msg NewsBundleCreatedMsg) tea.Cmd {
 	// Create bundle at current location
 	pathBytes := encodeNewsPath(msg.Path)
 
-	t := hotline.NewTransaction(
-		hotline.TranNewNewsFldr,
-		[2]byte{},
+	t := hotline.NewTransaction(hotline.TranNewNewsFldr,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
 		hotline.NewField(hotline.FieldFileName, []byte(msg.Name)),
 	)
@@ -267,9 +257,7 @@ func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) tea.Cmd
 	// Create category at current location
 	pathBytes := encodeNewsPath(msg.Path)
 
-	t := hotline.NewTransaction(
-		hotline.TranNewNewsCat,
-		[2]byte{},
+	t := hotline.NewTransaction(hotline.TranNewNewsCat,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
 		hotline.NewField(hotline.FieldNewsCatName, []byte(msg.Name)),
 	)
@@ -286,9 +274,7 @@ func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) tea.Cmd
 // refetchNewsCategories requests the categories at the news screen's path.
 func (m *Model) refetchNewsCategories(session *ServerSession) outboundTransaction {
 	return outboundTransaction{
-		tran: hotline.NewTransaction(
-			hotline.TranGetNewsCatNameList,
-			[2]byte{},
+		tran: hotline.NewTransaction(hotline.TranGetNewsCatNameList,
 			hotline.NewField(hotline.FieldNewsPath, encodeNewsPath(session.newsScreen.GetPath())),
 		),
 		action: "refetch news categories",
@@ -301,9 +287,7 @@ func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) tea.Cmd {
 		return nil
 	}
 	// Create and send the transaction
-	t := hotline.NewTransaction(
-		hotline.TranOldPostNews,
-		[2]byte{},
+	t := hotline.NewTransaction(hotline.TranOldPostNews,
 		hotline.NewField(hotline.FieldData, []byte(msg.Content)),
 	)
 
@@ -312,7 +296,7 @@ func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) tea.Cmd {
 	// Post, then refresh the message board content.
 	return m.queueSend(session,
 		outboundTransaction{tran: t, action: "post news"},
-		outboundTransaction{tran: hotline.NewTransaction(hotline.TranGetMsgs, [2]byte{}), action: "refresh message board"},
+		outboundTransaction{tran: hotline.NewTransaction(hotline.TranGetMsgs), action: "refresh message board"},
 	)
 }
 func (m *Model) handleServerOpenNewsMsg() tea.Cmd {
@@ -322,7 +306,7 @@ func (m *Model) handleServerOpenNewsMsg() tea.Cmd {
 	}
 	// Request threaded news - create fresh screen (handler will initialize when response arrives)
 	session.newsScreen = NewNewsScreen(m)
-	return m.sendRequest(session, "request news categories", hotline.NewTransaction(hotline.TranGetNewsCatNameList, [2]byte{}))
+	return m.sendRequest(session, "request news categories", hotline.NewTransaction(hotline.TranGetNewsCatNameList))
 }
 
 func (m *Model) handleServerOpenMessageBoardMsg() tea.Cmd {
@@ -331,7 +315,7 @@ func (m *Model) handleServerOpenMessageBoardMsg() tea.Cmd {
 		return nil
 	}
 	// Request messageboard
-	return m.sendRequest(session, "request message board", hotline.NewTransaction(hotline.TranGetMsgs, [2]byte{}))
+	return m.sendRequest(session, "request message board", hotline.NewTransaction(hotline.TranGetMsgs))
 }
 
 // MessageBoardScreen message handlers

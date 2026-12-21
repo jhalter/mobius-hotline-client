@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestGetUserInfoRoundTrip(t *testing.T) {
@@ -18,14 +18,15 @@ func TestGetUserInfoRoundTrip(t *testing.T) {
 	origin.serverScreen = NewServerScreen(m)
 	m.sessions = append(m.sessions, newTestSession("other"))
 	conn := attachRecordingClient(m, origin)
-	m.registerSessionHandlers(origin)
+	handlers := handlerRecorder{}
+	m.registerHandlers(handlers, origin.ID)
 
 	var access hotline.AccessBitmap
 	access.Set(hotline.AccessGetClientInfo)
-	target := [2]byte{1, 42}
+	target := hotline.ClientID(298)
 	_, _ = m.Update(SessionMsg{origin.ID, userAccessMsg{access: access}})
 	_, _ = m.Update(SessionMsg{origin.ID, userListMsg{users: []hotline.User{
-		{ID: [2]byte{0, 1}, Name: "Alice"}, {ID: target, Name: "Bob"},
+		{ID: 1, Name: "Alice"}, {ID: target, Name: "Bob"},
 	}}})
 	_, _ = m.Update(specialKey(tea.KeyTab))
 	_, _ = m.Update(specialKey(tea.KeyDown))
@@ -35,16 +36,16 @@ func TestGetUserInfoRoundTrip(t *testing.T) {
 	runOutbox(t, m, origin, send)
 	requests := conn.transactions(t)
 	if len(requests) != 1 || requests[0].Type != hotline.TranGetClientInfoText ||
-		!bytes.Equal(requests[0].GetField(hotline.FieldUserID).Data, target[:]) {
+		!bytes.Equal(requests[0].Field(hotline.FieldUserID).Data, target.Bytes()) {
 		t.Fatalf("unexpected user info request: %#v", requests)
 	}
 
 	m.switchToSession(1)
-	reply := &hotline.Transaction{ID: requests[0].ID, IsReply: 1, Fields: []hotline.Field{
+	reply := &hotline.Transaction{Type: hotline.TranGetClientInfoText, ID: requests[0].ID, IsReply: true, Fields: []hotline.Field{
 		hotline.NewField(hotline.FieldUserName, []byte("Bob\x1b[0m")),
 		hotline.NewField(hotline.FieldData, []byte("Name: Ren\x8e\rAccount: bob\r\n\x1b[31mDownloads\x1b[0m\r")),
 	}}
-	if err := origin.hlClient.HandleTransaction(t.Context(), reply); err != nil {
+	if _, err := handlers[hotline.TranGetClientInfoText](t.Context(), origin.hlClient, reply); err != nil {
 		t.Fatal(err)
 	}
 	msg := onlyMessage(t, collector.all())

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestScopedSessionErrorQueuesOnOriginAndRejectsStaleActions(t *testing.T) {
@@ -132,12 +132,12 @@ func TestScopedUserListMutatesOnlyOrigin(t *testing.T) {
 	m, origin, other, _, _ := newTwoSessionNotificationModel(t)
 	origin.serverScreen = NewServerScreen(m)
 	other.serverScreen = NewServerScreen(m)
-	otherUsers := []hotline.User{{ID: [2]byte{0, 9}, Name: "Other"}}
+	otherUsers := []hotline.User{{ID: 9, Name: "Other"}}
 	other.userList = append([]hotline.User(nil), otherUsers...)
 	other.serverScreen.SetUserList(otherUsers)
 	_ = m.switchToSession(1)
 
-	want := []hotline.User{{ID: [2]byte{0, 7}, Name: "Origin"}}
+	want := []hotline.User{{ID: 7, Name: "Origin"}}
 	_, _ = m.Update(SessionMsg{SessionID: origin.ID, Msg: userListMsg{users: want}})
 	if !reflect.DeepEqual(origin.userList, want) || !reflect.DeepEqual(origin.serverScreen.userList, want) ||
 		!reflect.DeepEqual(other.userList, otherUsers) || !reflect.DeepEqual(other.serverScreen.userList, otherUsers) ||

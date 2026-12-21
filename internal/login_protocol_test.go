@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestUsesLegacyLogin(t *testing.T) {
@@ -34,34 +34,35 @@ func TestUsesLegacyLogin(t *testing.T) {
 
 func TestLoginReplyReportsServerLoginFlow(t *testing.T) {
 	for _, legacy := range []bool{true, false} {
-		m, collector := newProtocolTestModel(t)
-		session := newTestSession("login-flow")
-		attachRecordingClient(m, session)
-		ctx := context.WithValue(context.Background(), sessionIDKey, session.ID)
+		m, _ := newProtocolTestModel(t)
+		session := activateTestSessionScreen(m, "login-flow", ScreenLoading)
+		conn := attachRecordingClient(m, session)
 		reply := &hotline.Transaction{}
 		if !legacy {
 			reply.Fields = []hotline.Field{hotline.NewField(hotline.FieldVersion, []byte{0x00, 0xbe})}
 		}
 
-		if _, err := m.HandleClientTranLogin(ctx, session.hlClient, reply); err != nil {
-			t.Fatalf("HandleClientTranLogin() error = %v", err)
-		}
-		got := onlyMessage(t, collector.all()).(serverConnectedMsg)
-		if got.legacyLogin != legacy {
-			t.Fatalf("legacyLogin = %v, want %v", got.legacyLogin, legacy)
+		runOutbox(t, m, session, m.loginAccepted(session, reply))
+		if session.legacyLogin != legacy {
+			t.Fatalf("legacyLogin = %v, want %v", session.legacyLogin, legacy)
 		}
 		wantVersion := uint16(190)
 		if legacy {
 			wantVersion = legacyServerVersion
 		}
-		if got.serverVersion != wantVersion {
-			t.Fatalf("serverVersion = %d, want %d", got.serverVersion, wantVersion)
+		if session.serverVersion != wantVersion {
+			t.Fatalf("serverVersion = %d, want %d", session.serverVersion, wantVersion)
+		}
+		want := []hotline.TranType{hotline.TranGetUserNameList, hotline.TranDownloadBanner}
+		if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, want) {
+			t.Fatalf("requests after login = %v, want %v", got, want)
+		}
+		if m.CurrentScreen() != ScreenServerUI {
+			t.Fatalf("screen = %v, want the server screen", m.CurrentScreen())
 		}
 	}
 }
 
-// A 1.2.3 server rejects TranAgreed as an unknown transaction, so agreeing
-// to its agreement must finish locally.
 func TestLegacyServerAgreementCompletesWithoutTranAgreed(t *testing.T) {
 	m := newTestModel(t)
 	session := newTestSession("legacy-agreement")

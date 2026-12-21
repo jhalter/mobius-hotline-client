@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
@@ -16,8 +15,8 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // Messages sent from AccountsScreen to parent
@@ -349,14 +348,14 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 			}
 
 			var subField hotline.Field
-			if _, err := subField.Write(scanner.Bytes()); err != nil {
+			if err := subField.UnmarshalBinary(scanner.Bytes()); err != nil {
 				m.logger.Error("Error reading sub-field", "err", err)
 				break
 			}
 
 			switch subField.Type {
 			case hotline.FieldUserLogin:
-				acct.login = string(hotline.EncodeString(subField.Data))
+				acct.login = string(hotline.Obfuscate(subField.Data))
 			case hotline.FieldUserName:
 				acct.name = hotlineText(subField.Data)
 			case hotline.FieldUserAccess:
@@ -383,7 +382,7 @@ func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg
 	// Build sub-fields
 	subFields := []hotline.Field{
 		hotline.NewField(hotline.FieldUserLogin,
-			hotline.EncodeString([]byte(msg.Login))),
+			hotline.Obfuscate([]byte(msg.Login))),
 		hotline.NewField(hotline.FieldUserName, []byte(msg.Name)),
 		hotline.NewField(hotline.FieldUserAccess, msg.AccessBits[:]),
 	}
@@ -408,14 +407,12 @@ func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg
 	fieldData = append(fieldData, subFieldCount...)
 
 	for _, field := range subFields {
-		b, _ := io.ReadAll(&field)
+		b, _ := field.MarshalBinary()
 		fieldData = append(fieldData, b...)
 	}
 
 	return m.queueSend(session, outboundTransaction{
-		tran: hotline.NewTransaction(
-			hotline.TranUpdateUser,
-			[2]byte{},
+		tran: hotline.NewTransaction(hotline.TranUpdateUser,
 			hotline.NewField(hotline.FieldData, fieldData),
 		),
 		action: "update account",
@@ -431,10 +428,8 @@ func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg
 // deleteAccount queues the deletion of the account on the session's server.
 func (m *Model) deleteAccount(session *ServerSession, login string) tea.Cmd {
 	return m.queueSend(session, outboundTransaction{
-		tran: hotline.NewTransaction(
-			hotline.TranDeleteUser,
-			[2]byte{},
-			hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte(login))),
+		tran: hotline.NewTransaction(hotline.TranDeleteUser,
+			hotline.NewField(hotline.FieldUserLogin, hotline.Obfuscate([]byte(login))),
 		),
 		action: "delete account",
 		result: func(err error) tea.Msg {

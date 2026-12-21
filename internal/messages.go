@@ -2,7 +2,7 @@ package internal
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // Internal message types for BubbleTea communication
@@ -73,7 +73,7 @@ type errorMsg struct {
 
 type serverMsgMsg struct {
 	from   string
-	userID [2]byte
+	userID hotline.ClientID
 	text   string
 	time   string
 }
@@ -81,7 +81,7 @@ type serverMsgMsg struct {
 // PrivateMessage represents a pending private message in the stack
 type PrivateMessage struct {
 	From   string
-	UserID [2]byte
+	UserID hotline.ClientID
 	Text   string
 	Time   string
 }
@@ -114,6 +114,12 @@ type serverConnectedMsg struct {
 	serverVersion uint16
 }
 
+// serverReachedMsg reports that a connection attempt reached its server and
+// is logging in.
+type serverReachedMsg struct {
+	attemptID uint64
+}
+
 // serverConnectionAttemptMsg is sent after joinServer() completes (success or failure)
 type serverConnectionAttemptMsg struct {
 	// attemptID is the connection attempt the result belongs to; results
@@ -131,7 +137,7 @@ type userChangedMsg struct {
 
 // userDeletedMsg carries a parsed user removal from a connection worker.
 type userDeletedMsg struct {
-	userID [2]byte
+	userID hotline.ClientID
 }
 
 // userAccessMsg carries permissions parsed by a connection worker.
@@ -143,7 +149,7 @@ type userAccessMsg struct {
 type agreedMsg struct{}
 
 type filesMsg struct {
-	txID  [4]byte // the file list request this answers
+	txID  uint32 // the file list request this answers
 	files []hotline.FileNameWithInfo
 }
 
@@ -168,7 +174,7 @@ type taskStatusMsg struct {
 type transferRequestResultMsg struct {
 	sessionID string
 	taskID    string
-	txID      [4]byte
+	txID      uint32
 	upload    bool
 	err       error
 }
@@ -187,14 +193,14 @@ type fileUploadPreparedMsg struct {
 }
 
 type downloadReplyMsg struct {
-	txID         [4]byte
+	txID         uint32
 	refNum       [4]byte
 	transferSize uint32
 	fileSize     uint32
 }
 
 type folderDownloadReplyMsg struct {
-	txID         [4]byte
+	txID         uint32
 	refNum       [4]byte
 	transferSize uint32
 	itemCount    uint16
@@ -203,12 +209,12 @@ type folderDownloadReplyMsg struct {
 // transferRejectedMsg reports that the server answered a transfer request with
 // an error, so the pending task can be failed instead of waiting forever.
 type transferRejectedMsg struct {
-	txID [4]byte
+	txID uint32
 	text string
 }
 
 type uploadReplyMsg struct {
-	txID   [4]byte
+	txID   uint32
 	refNum [4]byte
 }
 
@@ -282,14 +288,14 @@ type selectedAccountData struct {
 }
 
 type accessBitInfo struct {
-	bit  int
+	bit  hotline.Access
 	name string
 }
 
 // chatCreatedMsg reports the server's reply to our invitation to a new
 // private chat: the chat's ID and our own user record as the server knows it.
 type chatCreatedMsg struct {
-	txID   [4]byte
+	txID   uint32
 	chatID hotline.ChatID
 	self   hotline.User
 }
@@ -298,13 +304,13 @@ type chatCreatedMsg struct {
 type chatInviteMsg struct {
 	chatID   hotline.ChatID
 	fromName string
-	fromID   [2]byte
+	fromID   hotline.ClientID
 }
 
 // chatJoinedMsg is the server's reply to joining a private chat. The reply
 // does not name the chat; txID identifies the join request it answers.
 type chatJoinedMsg struct {
-	txID    [4]byte
+	txID    uint32
 	subject string
 	members []hotline.User
 }
@@ -312,7 +318,7 @@ type chatJoinedMsg struct {
 // chatRequestFailedMsg reports that the server refused a request to start
 // or join a private chat, so its pending entry can be dropped.
 type chatRequestFailedMsg struct {
-	txID [4]byte
+	txID uint32
 }
 
 // chatMemberChangedMsg reports a user who joined a private chat, or whose
@@ -325,7 +331,7 @@ type chatMemberChangedMsg struct {
 // chatMemberLeftMsg reports a user who left a private chat.
 type chatMemberLeftMsg struct {
 	chatID hotline.ChatID
-	userID [2]byte
+	userID hotline.ClientID
 }
 
 // chatSubjectMsg reports a private chat's new subject.

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestKeepAliveIsANoOp(t *testing.T) {
@@ -55,10 +55,6 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 			_, err := m.HandleClientTranShowAgreement(ctx, nil, tx)
 			return err
 		}},
-		{name: "login", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
-			_, err := m.HandleClientTranLogin(ctx, nil, tx)
-			return err
-		}, wantErr: true},
 		{name: "upload", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
 			_, err := m.HandleUploadFile(ctx, nil, tx)
 			return err
@@ -140,7 +136,7 @@ func TestFileListHandlerParsesValidAndSkipsUnrelatedRecords(t *testing.T) {
 		t.Fatalf("HandleGetFileNameList() error = %v", err)
 	}
 	got := onlyScopedMessage(t, collector.all(), "file-list-origin").(filesMsg)
-	if len(got.files) != 1 || string(got.files[0].Name) != "readme.txt" || got.files[0].Type != ([4]byte{'T', 'E', 'X', 'T'}) || binary.BigEndian.Uint32(got.files[0].FileSize[:]) != 8192 {
+	if len(got.files) != 1 || string(got.files[0].Name) != "readme.txt" || got.files[0].Type != ([4]byte{'T', 'E', 'X', 'T'}) || got.files[0].Size != 8192 {
 		t.Fatalf("files = %#v", got.files)
 	}
 }
@@ -152,7 +148,7 @@ func TestNotificationHandlersAcceptMissingAndTruncatedFields(t *testing.T) {
 			hotline.NewField(hotline.FieldData, []byte("hello")),
 			hotline.NewField(hotline.FieldUserID, []byte{7}),
 		}})
-		if got := onlyMessage(t, collector.all()).(SessionMsg).Msg.(serverMsgMsg).userID; got != ([2]byte{}) {
+		if got := onlyMessage(t, collector.all()).(SessionMsg).Msg.(serverMsgMsg).userID; got != 0 {
 			t.Fatalf("truncated server-message user ID = %v, want zero", got)
 		}
 	})
@@ -165,7 +161,7 @@ func TestNotificationHandlersAcceptMissingAndTruncatedFields(t *testing.T) {
 		}})
 		got := onlyMessage(t, collector.all()).(SessionMsg)
 		user := got.Msg.(userChangedMsg).user
-		if got.SessionID != "session-short" || user.ID != ([2]byte{7, 0}) || user.Name != "" || len(user.Icon) != 0 || len(user.Flags) != 0 {
+		if got.SessionID != "session-short" || user.ID != 0 || user.Name != "" || user.Icon != 0 || user.Flags != 0 {
 			t.Fatalf("changed-user message = %#v", got)
 		}
 	})
@@ -174,7 +170,7 @@ func TestNotificationHandlersAcceptMissingAndTruncatedFields(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
 		_, _ = m.HandleNotifyDeleteUser(context.Background(), nil, &hotline.Transaction{})
 		got := onlyMessage(t, collector.all()).(SessionMsg)
-		if got.Msg.(userDeletedMsg).userID != ([2]byte{}) {
+		if got.Msg.(userDeletedMsg).userID != 0 {
 			t.Fatalf("missing deleted-user ID = %#v", got)
 		}
 	})
@@ -257,8 +253,10 @@ func TestNewsCategoryHandlerSkipsMalformedRecords(t *testing.T) {
 	}
 }
 
-func TestNewsArticleListStopsCleanlyAtEveryTruncatedRecordBoundary(t *testing.T) {
+// A list whose record is cut short anywhere is refused whole: nothing reaches the news screen.
+func TestNewsArticleListRejectsEveryTruncatedRecordBoundary(t *testing.T) {
 	validPrefix := make([]byte, 22)
+	validPrefix[21] = 1 // one flavor, so the record goes on past the poster
 	truncatedTitle := append(append([]byte(nil), validPrefix...), 4, 'x')
 	validTitle := append(append([]byte(nil), validPrefix...), 1, 'T')
 	truncatedPoster := append(append([]byte(nil), validTitle...), 3, 'A')
@@ -290,11 +288,11 @@ func TestNewsArticleListStopsCleanlyAtEveryTruncatedRecordBoundary(t *testing.T)
 			tx := &hotline.Transaction{Fields: []hotline.Field{
 				hotline.NewField(hotline.FieldNewsArtListData, payload),
 			}}
-			if _, err := m.HandleGetNewsArtNameList(ctx, nil, tx); err != nil {
-				t.Fatalf("HandleGetNewsArtNameList() error = %v", err)
+			if _, err := m.HandleGetNewsArtNameList(ctx, nil, tx); err == nil {
+				t.Fatal("HandleGetNewsArtNameList() accepted a truncated record")
 			}
-			if got := onlyScopedMessage(t, collector.all(), "truncated-article-origin").(newsArticlesMsg); len(got.articles) != 0 {
-				t.Fatalf("truncated record produced articles: %#v", got.articles)
+			if got := collector.all(); len(got) != 0 {
+				t.Fatalf("truncated record sent messages: %#v", got)
 			}
 		})
 	}
@@ -322,10 +320,6 @@ func TestLoginAndAgreedHandlersTolerateUserRefreshWriteFailure(t *testing.T) {
 		handle  func(*Model, context.Context, *hotline.Client) error
 		wantMsg any
 	}{
-		{name: "login", handle: func(m *Model, ctx context.Context, client *hotline.Client) error {
-			_, err := m.HandleClientTranLogin(ctx, client, &hotline.Transaction{})
-			return err
-		}, wantMsg: serverConnectedMsg{}},
 		{name: "agreed", handle: func(m *Model, ctx context.Context, client *hotline.Client) error {
 			_, err := m.HandleTranAgreed(ctx, client, &hotline.Transaction{})
 			return err
@@ -335,8 +329,7 @@ func TestLoginAndAgreedHandlersTolerateUserRefreshWriteFailure(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, collector := newProtocolTestModel(t)
-			client := hotline.NewClient("tester", m.logger)
-			client.Connection = failingTransactionConn{}
+			client := loggedInClient(m, failingTransactionConn{})
 			ctx := context.WithValue(context.Background(), sessionIDKey, "write-failure")
 			if err := tt.handle(m, ctx, client); err != nil {
 				t.Fatalf("handler propagated refresh write failure: %v", err)
@@ -366,7 +359,7 @@ func FuzzNewsCategoryListParserDoesNotPanic(f *testing.F) {
 
 func transactionError(text string) *hotline.Transaction {
 	return &hotline.Transaction{
-		ErrorCode: [4]byte{0, 0, 0, 1},
+		ErrorCode: 1,
 		Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldError, []byte(text)),
 		},

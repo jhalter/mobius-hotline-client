@@ -1,11 +1,12 @@
 package internal
 
 import (
-	"charm.land/lipgloss/v2"
 	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"charm.land/lipgloss/v2"
 
 	"charm.land/bubbles/v2/progress"
 	"charm.land/bubbles/v2/spinner"

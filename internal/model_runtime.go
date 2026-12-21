@@ -25,9 +25,9 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(agreementMsg{}, m.handleAgreementMsg)
 	m.registerHandler(serverConnectedMsg{}, m.handleServerConnectedMsg)
 	m.registerHandler(serverConnectionAttemptMsg{}, m.handleServerConnectionAttemptMsg)
+	m.registerHandler(serverReachedMsg{}, m.handleServerReachedMsg)
 	m.registerHandler(trackerListMsg{}, m.handleTrackerListMsg)
 	m.registerHandler(trackerFetchResultMsg{}, m.handleTrackerFetchResultMsg)
-	m.registerHandler(connectAttemptTimedOutMsg{}, m.handleConnectAttemptTimedOutMsg)
 	m.registerHandler(clockTickMsg{}, m.handleClockTick)
 	m.registerHandler(toastFadeMsg{}, m.handleToastFade)
 	m.registerHandler(toastFrameMsg{}, m.handleToastFrame)
@@ -111,7 +111,7 @@ func (m *Model) closePendingConnections() tea.Cmd {
 	m.connectionsToClose = nil
 	return func() tea.Msg {
 		for _, client := range clients {
-			_ = client.Disconnect()
+			_ = client.Close()
 		}
 		return nil
 	}

@@ -1,15 +1,15 @@
 package internal
 
 import (
-	"encoding/binary"
 	"errors"
+	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestAccountListHandlerOpensAndRefreshesScreen(t *testing.T) {
@@ -135,9 +135,7 @@ func TestAccountSaveDeleteCommandsReportWriteErrors(t *testing.T) {
 	m := newTestModel(t)
 	session := newTestSession("accounts")
 	wantErr := errors.New("account connection closed")
-	client := hotline.NewClient(m.prefs.Username, m.logger)
-	client.Connection = &handlerWriteErrorConn{err: wantErr}
-	session.hlClient = client
+	session.hlClient = loggedInClient(m, &handlerWriteErrorConn{err: wantErr})
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
 
@@ -146,11 +144,14 @@ func TestAccountSaveDeleteCommandsReportWriteErrors(t *testing.T) {
 	if got := runOutboxAs[errorMsg](t, m, session, cmd); !strings.Contains(got.text, wantErr.Error()) {
 		t.Fatalf("save error = %q", got.text)
 	}
+	// A failed write disconnects the client, so each command gets a connection of its own.
 	m.PushScreen(ScreenAccountEdit)
+	session.hlClient = loggedInClient(m, &handlerWriteErrorConn{err: wantErr})
 	_, cmd = m.handleAccountsDeleteMsg(AccountsDeleteMsg{Login: "alice"})
 	if got := runOutboxAs[errorMsg](t, m, session, cmd); !strings.Contains(got.text, wantErr.Error()) {
 		t.Fatalf("delete error = %q", got.text)
 	}
+	session.hlClient = loggedInClient(m, &handlerWriteErrorConn{err: wantErr})
 	if got := runOutboxAs[errorMsg](t, m, session, m.refreshAccountList()); !strings.Contains(got.text, wantErr.Error()) {
 		t.Fatalf("refresh error = %q", got.text)
 	}
@@ -166,7 +167,7 @@ func TestDownloadReplyHandlerCoversMissingAndActiveTasks(t *testing.T) {
 	attachRecordingClient(m, session)
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
-	missingID := [4]byte{1}
+	missingID := uint32(1)
 	session.pendingDownloads[missingID] = "missing-task"
 	_, cmd := m.handleDownloadReplyMsg(downloadReplyMsg{txID: missingID})
 	if cmd != nil {
@@ -176,7 +177,7 @@ func TestDownloadReplyHandlerCoversMissingAndActiveTasks(t *testing.T) {
 		t.Fatal("missing download task remained pending")
 	}
 
-	txID := [4]byte{2}
+	txID := uint32(2)
 	task := &Task{ID: "download-task", FileName: "archive.bin", Status: TaskPending}
 	m.taskManager.Add(task)
 	session.pendingDownloads[txID] = task.ID
@@ -200,11 +201,11 @@ func TestUploadReplyHandlerCoversPendingEdgesAndActiveTask(t *testing.T) {
 	attachRecordingClient(m, session)
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
-	if _, cmd := m.handleUploadReplyMsg(uploadReplyMsg{txID: [4]byte{1}}); cmd != nil {
+	if _, cmd := m.handleUploadReplyMsg(uploadReplyMsg{txID: 1}); cmd != nil {
 		t.Fatal("unknown upload reply returned a command")
 	}
 
-	missingID := [4]byte{2}
+	missingID := uint32(2)
 	session.pendingUploads[missingID] = "missing-task"
 	if _, cmd := m.handleUploadReplyMsg(uploadReplyMsg{txID: missingID}); cmd != nil {
 		t.Fatal("upload reply returned a command for a missing task")
@@ -213,7 +214,7 @@ func TestUploadReplyHandlerCoversPendingEdgesAndActiveTask(t *testing.T) {
 		t.Fatal("missing upload task remained pending")
 	}
 
-	txID := [4]byte{3}
+	txID := uint32(3)
 	task := &Task{ID: "upload-task", LocalPath: "/tmp/local.bin", Status: TaskPending}
 	m.taskManager.Add(task)
 	session.pendingUploads[txID] = task.ID
@@ -230,9 +231,9 @@ func TestUploadReplyHandlerCoversPendingEdgesAndActiveTask(t *testing.T) {
 func TestTrackerAndBookmarkHandlersBuildJoinForms(t *testing.T) {
 	m := newTestModel(t)
 	m.PushScreen(ScreenLoading)
-	server := hotline.ServerRecord{Name: []byte("Tracked")}
-	server.IPAddr = [4]byte{127, 0, 0, 1}
-	binary.BigEndian.PutUint16(server.Port[:], 5500)
+	server := hotline.ServerRecord{Name: "Tracked"}
+	server.IP = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	server.Port = 5500
 	_, cmd := m.handleTrackerListMsg(trackerListMsg{servers: []hotline.ServerRecord{server}})
 	if cmd != nil || m.CurrentScreen() != ScreenTracker || m.trackerScreen == nil || len(m.trackerScreen.list.Items()) != 1 {
 		t.Fatalf("tracker list transition: cmd=%v screen=%v model=%p", cmd, m.CurrentScreen(), m.trackerScreen)
@@ -245,7 +246,7 @@ func TestTrackerAndBookmarkHandlersBuildJoinForms(t *testing.T) {
 		t.Fatalf("tracker join form = %#v", m.joinServerScreen)
 	}
 	tlsServer := server
-	binary.BigEndian.PutUint16(tlsServer.TLSPort[:], 5501)
+	tlsServer.TLSPort = 5501
 	_, cmd = m.handleTrackerServerSelectedMsg(TrackerServerSelectedMsg{Server: tlsServer})
 	if cmd == nil || m.joinServerScreen.server != "127.0.0.1:5501" || !m.joinServerScreen.useTLS {
 		t.Fatalf("TLS tracker join form = %#v", m.joinServerScreen)
@@ -298,7 +299,7 @@ func TestComposeMessageHandlersSendAndRestorePrivateMessageStack(t *testing.T) {
 
 	session := newTestSession("messages")
 	conn := attachRecordingClient(m, session)
-	targetID := [2]byte{0, 7}
+	targetID := hotline.ClientID(7)
 	session.userList = []hotline.User{{ID: targetID, Name: "Alice"}}
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
@@ -325,12 +326,12 @@ func TestComposeMessageHandlersSendAndRestorePrivateMessageStack(t *testing.T) {
 		t.Fatalf("compose send returned to %v", m.CurrentScreen())
 	}
 	transactions := conn.transactions(t)
-	if len(transactions) != 1 || transactions[0].Type != hotline.TranSendInstantMsg || string(transactions[0].GetField(hotline.FieldData).Data) != "Hello" || string(transactions[0].GetField(hotline.FieldQuotingMsg).Data) != "Earlier" {
+	if len(transactions) != 1 || transactions[0].Type != hotline.TranSendInstantMsg || string(transactions[0].Field(hotline.FieldData).Data) != "Hello" || string(transactions[0].Field(hotline.FieldQuotingMsg).Data) != "Earlier" {
 		t.Fatalf("private-message transaction = %#v", transactions)
 	}
 
 	m.PushScreen(ScreenComposeMessage)
-	session.privateMessages = []PrivateMessage{{From: "Bob", UserID: [2]byte{0, 8}, Text: "Waiting"}}
+	session.privateMessages = []PrivateMessage{{From: "Bob", UserID: 8, Text: "Waiting"}}
 	cmd = m.handleComposeMessageSentMsg(ComposeMessageSentMsg{TargetID: targetID, Text: "Second"})
 	if cmd == nil || m.CurrentScreen() != ScreenModal || m.modalScreen == nil || m.modalScreen.modalType != ModalTypePrivateMessage {
 		t.Fatal("pending private message was not restored after send")
@@ -423,12 +424,12 @@ func TestReducerTaskTransferAndSessionSideEffects(t *testing.T) {
 	session.serverScreen = NewServerScreen(m)
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
-	joined := hotline.User{ID: [2]byte{0, 3}, Name: "New User", Flags: []byte{0, 0}}
+	joined := hotline.User{ID: 3, Name: "New User", Flags: 0}
 	_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userChangedMsg{user: joined}})
 	if len(session.userList) != 1 || len(session.serverScreen.userList) != 1 || session.userList[0].Name != "New User" {
 		t.Fatalf("joined user reducer = %#v", session.userList)
 	}
-	_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userDeletedMsg{userID: [2]byte{9, 9}}})
+	_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: userDeletedMsg{userID: 2313}})
 	if len(session.userList) != 1 {
 		t.Fatal("unknown user deletion changed the user list")
 	}
@@ -438,7 +439,7 @@ func TestReducerTaskTransferAndSessionSideEffects(t *testing.T) {
 		t.Fatalf("agreement reducer navigated to %v", m.CurrentScreen())
 	}
 
-	uploadID := [4]byte{4}
+	uploadID := uint32(4)
 	session.pendingUploads[uploadID] = "upload-failure"
 	uploadTask := &Task{ID: "upload-failure", Status: TaskPending}
 	m.taskManager.Add(uploadTask)

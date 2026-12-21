@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestFilesScreenUpdateRoutesMessages(t *testing.T) {
@@ -105,7 +105,7 @@ func TestServerScreenUpdateRoutesMessages(t *testing.T) {
 	m := newTestModel(t)
 	session := newTestSession("one")
 	conn := attachRecordingClient(m, session)
-	session.userList = []hotline.User{{ID: [2]byte{0, 1}, Name: "Alice"}}
+	session.userList = []hotline.User{{ID: 1, Name: "Alice"}}
 	m.sessions = []*ServerSession{session}
 	m.activeSessionIndex = 0
 	m.NavigateTo(ScreenServerUI)
@@ -130,7 +130,7 @@ func TestServerScreenUpdateRoutesMessages(t *testing.T) {
 		t.Fatalf("server transaction types = %v", got)
 	}
 
-	_, cmd := m.Update(ServerComposeMessageMsg{TargetUserID: [2]byte{0, 1}})
+	_, cmd := m.Update(ServerComposeMessageMsg{TargetUserID: 1})
 	if cmd == nil || session.composeMessageScreen == nil || m.CurrentScreen() != ScreenComposeMessage {
 		t.Fatal("compose message did not open compose screen")
 	}
@@ -152,7 +152,7 @@ func TestServerScreenUpdateRoutesMessages(t *testing.T) {
 func TestServerScreenScrollAndBoundaryKeys(t *testing.T) {
 	m := newTestModel(t)
 	screen := NewServerScreen(m)
-	screen.SetUserList([]hotline.User{{Name: "Alice", Flags: []byte{0, 0}}})
+	screen.SetUserList([]hotline.User{{Name: "Alice", Flags: 0}})
 	for i := 0; i < 30; i++ {
 		screen.AddChatMessage("line")
 	}

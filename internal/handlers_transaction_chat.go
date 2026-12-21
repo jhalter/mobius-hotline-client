@@ -3,7 +3,7 @@ package internal
 import (
 	"context"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // Transaction callbacks for private chat. Like the other callbacks, they
@@ -14,7 +14,7 @@ import (
 // is the public chat (Frogblast sends zeros for it); ok is false when the
 // field holds something that isn't a chat ID at all.
 func transactionChatID(t *hotline.Transaction) (id hotline.ChatID, ok bool) {
-	field := t.GetField(hotline.FieldChatID)
+	field := t.Field(hotline.FieldChatID)
 	if field == nil || field.Data == nil {
 		return id, true
 	}
@@ -25,8 +25,8 @@ func transactionChatID(t *hotline.Transaction) (id hotline.ChatID, ok bool) {
 // is false when it is missing, malformed or the public chat's zero ID.
 func privateChatID(t *hotline.Transaction) (hotline.ChatID, bool) {
 	id, ok := transactionChatID(t)
-	if !ok || id == (hotline.ChatID{}) {
-		return hotline.ChatID{}, false
+	if !ok || id == 0 {
+		return 0, false
 	}
 	return id, true
 }
@@ -61,7 +61,7 @@ func (m *Model) HandleInviteNewChat(ctx context.Context, c *hotline.Client, t *h
 // server's reply to our own invitation into an existing chat, which share
 // a transaction type.
 func (m *Model) HandleInviteToChat(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
-	if t.IsReply == 1 {
+	if t.IsReply {
 		m.checkTransactionError(ctx, t)
 		return nil, nil
 	}
@@ -72,11 +72,9 @@ func (m *Model) HandleInviteToChat(ctx context.Context, c *hotline.Client, t *ho
 	}
 	invite := chatInviteMsg{
 		chatID:   chatID,
-		fromName: singleLineText(hotlineText(t.GetField(hotline.FieldUserName).Data)),
+		fromName: singleLineText(hotlineText(t.Field(hotline.FieldUserName).Data)),
 	}
-	if field := t.GetField(hotline.FieldUserID); field != nil {
-		copy(invite.fromID[:], field.Data)
-	}
+	invite.fromID = fieldClientID(t.Field(hotline.FieldUserID))
 	m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: invite})
 	return nil, nil
 }
@@ -99,7 +97,7 @@ func (m *Model) HandleJoinChat(ctx context.Context, c *hotline.Client, t *hotlin
 	}
 	m.send(SessionMsg{SessionID: sessionID, Msg: chatJoinedMsg{
 		txID:    t.ID,
-		subject: chatSubjectText(t.GetField(hotline.FieldChatSubject).Data),
+		subject: chatSubjectText(t.Field(hotline.FieldChatSubject).Data),
 		members: members,
 	}})
 	return nil, nil
@@ -126,9 +124,7 @@ func (m *Model) HandleNotifyChatDeleteUser(ctx context.Context, c *hotline.Clien
 		return nil, nil
 	}
 	left := chatMemberLeftMsg{chatID: chatID}
-	if field := t.GetField(hotline.FieldUserID); field != nil {
-		copy(left.userID[:], field.Data)
-	}
+	left.userID = fieldClientID(t.Field(hotline.FieldUserID))
 	m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: left})
 	return nil, nil
 }
@@ -141,7 +137,7 @@ func (m *Model) HandleNotifyChatSubject(ctx context.Context, c *hotline.Client, 
 	}
 	m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: chatSubjectMsg{
 		chatID:  chatID,
-		subject: chatSubjectText(t.GetField(hotline.FieldChatSubject).Data),
+		subject: chatSubjectText(t.Field(hotline.FieldChatSubject).Data),
 	}})
 	return nil, nil
 }

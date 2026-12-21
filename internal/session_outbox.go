@@ -1,12 +1,12 @@
 package internal
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // defaultSessionWriteTimeout bounds how long one transaction may take to
@@ -110,7 +110,7 @@ func writeOutbox(client *hotline.Client, batch []outboundTransaction, timeout ti
 				// it ends the session's read loop, which reports the
 				// disconnect.
 				if client != nil {
-					_ = client.Disconnect()
+					_ = client.Close()
 				}
 			}
 		}
@@ -126,11 +126,10 @@ func writeOutbox(client *hotline.Client, batch []outboundTransaction, timeout ti
 
 // writeTransaction sends t, failing if the write takes longer than timeout.
 func writeTransaction(client *hotline.Client, t hotline.Transaction, timeout time.Duration) error {
-	if client == nil || client.Connection == nil {
-		return errors.New("not connected")
+	if client == nil {
+		return hotline.ErrClosed
 	}
-	conn := client.Connection
-	_ = conn.SetWriteDeadline(time.Now().Add(timeout))
-	defer func() { _ = conn.SetWriteDeadline(time.Time{}) }()
-	return client.Send(t)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return client.Send(ctx, t)
 }

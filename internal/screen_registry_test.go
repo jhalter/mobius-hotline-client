@@ -196,7 +196,7 @@ func TestScreenRegistryResizeVisitsEveryAllocatedScreen(t *testing.T) {
 	session.filesScreen = NewFilesScreen(m)
 	session.accountsScreen = NewAccountsScreen(nil, session.userAccess, m)
 	session.accountEditScreen, _ = NewAccountEditScreen(nil, session.userAccess, m)
-	session.composeMessageScreen, _ = NewComposeMessageScreen([2]byte{}, "Alice", "", m)
+	session.composeMessageScreen, _ = NewComposeMessageScreen(0, "Alice", "", m)
 	m.sessions = []*ServerSession{session}
 
 	m.resizeAllScreens(141, 53)

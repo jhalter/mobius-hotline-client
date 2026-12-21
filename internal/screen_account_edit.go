@@ -7,8 +7,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // AccountEditCancelledMsg signals user cancelled account editing
@@ -45,7 +45,7 @@ type AccountEditScreen struct {
 	// accessBitsByCategory, one slice per MultiSelect. Each MultiSelect
 	// overwrites its bound slice with only its own selections, so the
 	// categories must not share one.
-	selectedPerms [][]int
+	selectedPerms [][]hotline.Access
 
 	// UI state
 	form       *huh.Form
@@ -56,7 +56,7 @@ type AccountEditScreen struct {
 }
 
 // buildAccountForm creates a huh form for Login, Name, Password fields and permissions MultiSelects
-func buildAccountForm(login, name, password *string, selectedPerms [][]int, accessBits hotline.AccessBitmap) *huh.Form {
+func buildAccountForm(login, name, password *string, selectedPerms [][]hotline.Access, accessBits hotline.AccessBitmap) *huh.Form {
 	fields := []huh.Field{
 		huh.NewInput().
 			Key("login").
@@ -77,7 +77,7 @@ func buildAccountForm(login, name, password *string, selectedPerms [][]int, acce
 
 	// Add a MultiSelect for each permission category
 	for i, category := range accessBitsByCategory {
-		var permOptions []huh.Option[int]
+		var permOptions []huh.Option[hotline.Access]
 		for _, bit := range category.bits {
 			opt := huh.NewOption(bit.name, bit.bit)
 			if accessBits.IsSet(bit.bit) {
@@ -92,7 +92,7 @@ func buildAccountForm(login, name, password *string, selectedPerms [][]int, acce
 		}
 
 		fields = append(fields,
-			huh.NewMultiSelect[int]().
+			huh.NewMultiSelect[hotline.Access]().
 				Key("perms_"+category.category).
 				Title(category.category).
 				Options(permOptions...).
@@ -160,9 +160,9 @@ func NewAccountEditScreen(account *accountItem, userAccess hotline.AccessBitmap,
 	}
 
 	// Initialize selectedPerms from accessBits
-	screen.selectedPerms = make([][]int, len(accessBitsByCategory))
+	screen.selectedPerms = make([][]hotline.Access, len(accessBitsByCategory))
 	for i, category := range accessBitsByCategory {
-		screen.selectedPerms[i] = []int{}
+		screen.selectedPerms[i] = []hotline.Access{}
 		for _, bit := range category.bits {
 			if accessBits.IsSet(bit.bit) {
 				screen.selectedPerms[i] = append(screen.selectedPerms[i], bit.bit)

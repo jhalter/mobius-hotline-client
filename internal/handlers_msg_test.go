@@ -11,7 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestIncomingMessagesBuildSessionScreens(t *testing.T) {
@@ -22,7 +22,7 @@ func TestIncomingMessagesBuildSessionScreens(t *testing.T) {
 	session.serverScreen = NewServerScreen(m)
 	m.NavigateTo(ScreenServerUI)
 
-	users := []hotline.User{{ID: [2]byte{0, 1}, Name: "Alice", Flags: []byte{0, 0}}}
+	users := []hotline.User{{ID: 1, Name: "Alice", Flags: 0}}
 	_, _ = m.Update(userListMsg{users: users})
 	if len(session.userList) != 1 || len(session.serverScreen.userList) != 1 {
 		t.Fatal("user list did not reach session and server screen")
@@ -91,8 +91,8 @@ func TestErrorAgreementAndPrivateMessageModals(t *testing.T) {
 		m.sessions = []*ServerSession{session}
 		m.activeSessionIndex = 0
 
-		_, _ = m.Update(serverMsgMsg{from: "Alice", userID: [2]byte{0, 1}, text: "First", time: "now"})
-		_, _ = m.Update(serverMsgMsg{from: "Bob", userID: [2]byte{0, 2}, text: "Second", time: "later"})
+		_, _ = m.Update(serverMsgMsg{from: "Alice", userID: 1, text: "First", time: "now"})
+		_, _ = m.Update(serverMsgMsg{from: "Bob", userID: 2, text: "Second", time: "later"})
 		if len(session.privateMessages) != 2 || m.CurrentScreen() != ScreenModal || !strings.Contains(m.modalScreen.GetTitle(), "1 of 2") {
 			t.Fatalf("private message state = %#v, title = %q", session.privateMessages, m.modalScreen.GetTitle())
 		}
@@ -124,7 +124,7 @@ func TestAgreementAndDisconnectModalActions(t *testing.T) {
 		}
 		_ = cmd()
 		transactions := conn.transactions(t)
-		if len(transactions) != 1 || transactions[0].Type != hotline.TranAgreed || string(transactions[0].GetField(hotline.FieldUserName).Data) != "tester" {
+		if len(transactions) != 1 || transactions[0].Type != hotline.TranAgreed || string(transactions[0].Field(hotline.FieldUserName).Data) != "tester" {
 			t.Fatalf("agreement transactions = %#v", transactions)
 		}
 	})
@@ -516,7 +516,7 @@ func transactionTypes(transactions []hotline.Transaction) []hotline.TranType {
 }
 
 func uint32Field(transaction hotline.Transaction, fieldType hotline.FieldType) uint32 {
-	return binary.BigEndian.Uint32(transaction.GetField(fieldType).Data)
+	return binary.BigEndian.Uint32(transaction.Field(fieldType).Data)
 }
 
 func TestSettingsSavedWithBlankDownloadDirKeepsDefault(t *testing.T) {

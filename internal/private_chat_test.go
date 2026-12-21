@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,15 +11,15 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 var (
-	testChat      = hotline.ChatID{0, 0, 0, 7}
-	otherTestChat = hotline.ChatID{0, 0, 0, 9}
-	aliceID       = [2]byte{0, 1}
-	bobID         = [2]byte{0, 2}
-	selfID        = [2]byte{0, 9}
+	testChat      = hotline.ChatID(7)
+	otherTestChat = hotline.ChatID(9)
+	aliceID       = hotline.ClientID(1)
+	bobID         = hotline.ClientID(2)
+	selfID        = hotline.ClientID(9)
 )
 
 // newPrivateChatTestModel is a model showing a server where we, "me", may
@@ -32,9 +31,9 @@ func newPrivateChatTestModel(t *testing.T) (*Model, *ServerSession, *recordingCo
 	session.loginName = "me"
 	session.loginIcon = []byte{0, 1}
 	session.userList = []hotline.User{
-		{ID: aliceID, Name: "alice", Flags: []byte{0, 0}},
-		{ID: bobID, Name: "bob", Flags: []byte{0, 0}},
-		{ID: selfID, Name: "me", Flags: []byte{0, 0}},
+		{ID: aliceID, Name: "alice", Flags: 0},
+		{ID: bobID, Name: "bob", Flags: 0},
+		{ID: selfID, Name: "me", Flags: 0},
 	}
 	session.serverScreen.SetUserList(session.userList)
 	var access hotline.AccessBitmap
@@ -122,7 +121,7 @@ func sentOfType(t *testing.T, conn *recordingConn, typ hotline.TranType) []hotli
 // userWithInfo encodes a user as servers send it in a user list.
 func userWithInfo(t *testing.T, u hotline.User) []byte {
 	t.Helper()
-	b, err := io.ReadAll(&u)
+	b, err := u.MarshalBinary()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +131,8 @@ func userWithInfo(t *testing.T, u hotline.User) []byte {
 // joinTestChat puts the session in testChat with alice, as joining does.
 func joinTestChat(t *testing.T, m *Model, session *ServerSession) {
 	t.Helper()
-	txID := [4]byte{1, 2, 3, 4}
-	session.pendingChatJoins = map[[4]byte]hotline.ChatID{txID: testChat}
+	txID := uint32(16909060)
+	session.pendingChatJoins = map[uint32]hotline.ChatID{txID: testChat}
 	_ = deliverChat(m, session, chatJoinedMsg{txID: txID, members: []hotline.User{
 		{ID: aliceID, Name: "alice"},
 		{ID: selfID, Name: "me"},
@@ -179,7 +178,7 @@ func TestChatTransactionsAreParsedAndRoutedByChatID(t *testing.T) {
 	}{
 		{"public", nil, []tea.Msg{chatMsg{text: "  alice:  hi"}}},
 		{"frogblast public", []byte{0, 0, 0, 0}, []tea.Msg{chatMsg{text: "  alice:  hi"}}},
-		{"private", testChat[:], []tea.Msg{chatMsg{text: "  alice:  hi", chatID: testChat}}},
+		{"private", testChat.Bytes(), []tea.Msg{chatMsg{text: "  alice:  hi", chatID: testChat}}},
 		{"malformed", []byte{0, 7}, nil},
 	} {
 		if got := run(m.HandleClientChatMsg, chatLine(test.id)); !reflect.DeepEqual(got, test.want) {
@@ -188,17 +187,17 @@ func TestChatTransactionsAreParsedAndRoutedByChatID(t *testing.T) {
 	}
 
 	got := run(m.HandleNotifyChatDeleteUser, &hotline.Transaction{Fields: []hotline.Field{
-		hotline.NewField(hotline.FieldChatID, testChat[:]),
-		hotline.NewField(hotline.FieldUserID, aliceID[:]),
+		hotline.NewField(hotline.FieldChatID, testChat.Bytes()),
+		hotline.NewField(hotline.FieldUserID, aliceID.Bytes()),
 	}})
 	if want := []tea.Msg{chatMemberLeftMsg{chatID: testChat, userID: aliceID}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("chat delete user: got %#v, want %#v", got, want)
 	}
 
 	invite := &hotline.Transaction{Fields: []hotline.Field{
-		hotline.NewField(hotline.FieldChatID, testChat[:]),
+		hotline.NewField(hotline.FieldChatID, testChat.Bytes()),
 		hotline.NewField(hotline.FieldUserName, []byte("ali\nce")),
-		hotline.NewField(hotline.FieldUserID, aliceID[:]),
+		hotline.NewField(hotline.FieldUserID, aliceID.Bytes()),
 	}}
 	got = run(m.HandleInviteToChat, invite)
 	if want := []tea.Msg{chatInviteMsg{chatID: testChat, fromName: "ali ce", fromID: aliceID}}; !reflect.DeepEqual(got, want) {
@@ -206,20 +205,20 @@ func TestChatTransactionsAreParsedAndRoutedByChatID(t *testing.T) {
 	}
 	// Our own invitation's reply shares the type: it is not an invitation.
 	reply := *invite
-	reply.IsReply = 1
+	reply.IsReply = true
 	if got := run(m.HandleInviteToChat, &reply); len(got) != 0 {
 		t.Errorf("invitation reply emitted %#v", got)
 	}
-	reply.ErrorCode = [4]byte{0, 0, 0, 1}
+	reply.ErrorCode = 1
 	reply.Fields = []hotline.Field{hotline.NewField(hotline.FieldError, []byte("no"))}
 	if got := run(m.HandleInviteToChat, &reply); len(got) != 1 || got[0] != (errorMsg{text: "no"}) {
 		t.Errorf("refused invitation reply emitted %#v", got)
 	}
 
-	created := &hotline.Transaction{ID: [4]byte{9}, Fields: []hotline.Field{
-		hotline.NewField(hotline.FieldChatID, testChat[:]),
+	created := &hotline.Transaction{ID: 9, Fields: []hotline.Field{
+		hotline.NewField(hotline.FieldChatID, testChat.Bytes()),
 		hotline.NewField(hotline.FieldUserName, []byte("me")),
-		hotline.NewField(hotline.FieldUserID, selfID[:]),
+		hotline.NewField(hotline.FieldUserID, selfID.Bytes()),
 		hotline.NewField(hotline.FieldUserIconID, []byte{0, 1}),
 		hotline.NewField(hotline.FieldUserFlags, []byte{0, 0}),
 	}}
@@ -235,10 +234,10 @@ func TestChatTransactionsAreParsedAndRoutedByChatID(t *testing.T) {
 		t.Errorf("new chat reply without an ID emitted %#v", got)
 	}
 
-	join := &hotline.Transaction{ID: [4]byte{8}, Fields: []hotline.Field{
+	join := &hotline.Transaction{ID: 8, Fields: []hotline.Field{
 		hotline.NewField(hotline.FieldChatSubject, []byte("Macs\r\x1b[2J")),
-		hotline.NewField(hotline.FieldUsernameWithInfo, userWithInfo(t, hotline.User{ID: aliceID, Icon: []byte{0, 1}, Flags: []byte{0, 0}, Name: "alice"})),
-		hotline.NewField(hotline.FieldUsernameWithInfo, userWithInfo(t, hotline.User{ID: selfID, Icon: []byte{0, 1}, Flags: []byte{0, 0}, Name: "me"})),
+		hotline.NewField(hotline.FieldUsernameWithInfo, userWithInfo(t, hotline.User{ID: aliceID, Icon: 1, Flags: 0, Name: "alice"})),
+		hotline.NewField(hotline.FieldUsernameWithInfo, userWithInfo(t, hotline.User{ID: selfID, Icon: 1, Flags: 0, Name: "me"})),
 	}}
 	got = run(m.HandleJoinChat, join)
 	joined, ok := got[0].(chatJoinedMsg)
@@ -254,7 +253,7 @@ func TestChatTransactionsAreParsedAndRoutedByChatID(t *testing.T) {
 	}
 
 	got = run(m.HandleNotifyChatSubject, &hotline.Transaction{Fields: []hotline.Field{
-		hotline.NewField(hotline.FieldChatID, testChat[:]),
+		hotline.NewField(hotline.FieldChatID, testChat.Bytes()),
 		hotline.NewField(hotline.FieldChatSubject, []byte("new\nsubject")),
 	}})
 	if want := []tea.Msg{chatSubjectMsg{chatID: testChat, subject: "new subject"}}; !reflect.DeepEqual(got, want) {
@@ -262,9 +261,9 @@ func TestChatTransactionsAreParsedAndRoutedByChatID(t *testing.T) {
 	}
 
 	got = run(m.HandleNotifyChatChangeUser, &hotline.Transaction{Fields: []hotline.Field{
-		hotline.NewField(hotline.FieldChatID, testChat[:]),
+		hotline.NewField(hotline.FieldChatID, testChat.Bytes()),
 		hotline.NewField(hotline.FieldUserName, []byte("bob")),
-		hotline.NewField(hotline.FieldUserID, bobID[:]),
+		hotline.NewField(hotline.FieldUserID, bobID.Bytes()),
 	}})
 	if c, ok := got[0].(chatMemberChangedMsg); len(got) != 1 || !ok || c.chatID != testChat || c.user.Name != "bob" {
 		t.Errorf("chat change user emitted %#v", got)
@@ -310,7 +309,7 @@ func TestStartingAPrivateChatOpensItsRoom(t *testing.T) {
 	_, cmd := m.Update(ServerStartPrivateChatMsg{TargetUserID: aliceID})
 	runOutbox(t, m, session, cmd)
 	sent := sentOfType(t, conn, hotline.TranInviteNewChat)
-	if len(sent) != 1 || !bytes.Equal(sent[0].GetField(hotline.FieldUserID).Data, aliceID[:]) {
+	if len(sent) != 1 || !bytes.Equal(sent[0].Field(hotline.FieldUserID).Data, aliceID.Bytes()) {
 		t.Fatalf("sent %#v, want one new chat invitation for alice", sent)
 	}
 	if session.findPrivateChat(testChat) != nil {
@@ -337,7 +336,7 @@ func TestStartingAPrivateChatOpensItsRoom(t *testing.T) {
 	}
 
 	// A reply that answers nothing we asked opens nothing.
-	_ = deliverChat(m, session, chatCreatedMsg{txID: [4]byte{6, 6}, chatID: otherTestChat})
+	_ = deliverChat(m, session, chatCreatedMsg{txID: 1542, chatID: otherTestChat})
 	if session.findPrivateChat(otherTestChat) != nil {
 		t.Fatal("an unrequested chat was opened")
 	}
@@ -345,11 +344,11 @@ func TestStartingAPrivateChatOpensItsRoom(t *testing.T) {
 
 func TestRefusedChatRequestsDropTheirPendingEntries(t *testing.T) {
 	m, session, _ := newPrivateChatTestModel(t)
-	session.pendingChatInvites = map[[4]byte]string{{1}: "alice"}
-	session.pendingChatJoins = map[[4]byte]hotline.ChatID{{2}: testChat}
+	session.pendingChatInvites = map[uint32]string{1: "alice"}
+	session.pendingChatJoins = map[uint32]hotline.ChatID{2: testChat}
 
-	_ = deliverChat(m, session, chatRequestFailedMsg{txID: [4]byte{1}})
-	_ = deliverChat(m, session, chatRequestFailedMsg{txID: [4]byte{2}})
+	_ = deliverChat(m, session, chatRequestFailedMsg{txID: 1})
+	_ = deliverChat(m, session, chatRequestFailedMsg{txID: 2})
 
 	if len(session.pendingChatInvites) != 0 || len(session.pendingChatJoins) != 0 {
 		t.Fatalf("pending = %v, %v", session.pendingChatInvites, session.pendingChatJoins)
@@ -390,7 +389,7 @@ func TestInvitationsAreJoinedOrDeclinedFromTheModal(t *testing.T) {
 	_, cmd := m.Update(modalButtonMessage(m, ModalTypeChatInvite, "Join", session.ID))
 	runOutbox(t, m, session, cmd)
 	joins := sentOfType(t, conn, hotline.TranJoinChat)
-	if len(joins) != 1 || !bytes.Equal(joins[0].GetField(hotline.FieldChatID).Data, testChat[:]) {
+	if len(joins) != 1 || !bytes.Equal(joins[0].Field(hotline.FieldChatID).Data, testChat.Bytes()) {
 		t.Fatalf("sent joins %#v", joins)
 	}
 	if session.pendingChatJoins[joins[0].ID] != testChat {
@@ -405,7 +404,7 @@ func TestInvitationsAreJoinedOrDeclinedFromTheModal(t *testing.T) {
 	_, cmd = m.Update(modalCancelMessage(m, session.ID))
 	runOutbox(t, m, session, cmd)
 	rejects := sentOfType(t, conn, hotline.TranRejectChatInvite)
-	if len(rejects) != 1 || !bytes.Equal(rejects[0].GetField(hotline.FieldChatID).Data, otherTestChat[:]) {
+	if len(rejects) != 1 || !bytes.Equal(rejects[0].Field(hotline.FieldChatID).Data, otherTestChat.Bytes()) {
 		t.Fatalf("sent rejections %#v", rejects)
 	}
 	if m.CurrentScreen() != ScreenServerUI || len(session.chatInvites) != 0 {
@@ -479,7 +478,7 @@ func TestInvitationQueueIsBounded(t *testing.T) {
 	m, session, conn := newPrivateChatTestModel(t)
 	var cmds []tea.Cmd
 	for i := range maxPendingChatInvite + 3 {
-		cmds = append(cmds, deliverChat(m, session, chatInviteMsg{chatID: hotline.ChatID{1, 0, 0, byte(i)}, fromName: "spam"}))
+		cmds = append(cmds, deliverChat(m, session, chatInviteMsg{chatID: hotline.ChatID(1<<24 | i), fromName: "spam"}))
 	}
 	runOutbox(t, m, session, tea.Batch(cmds...))
 	if len(session.chatInvites) != maxPendingChatInvite {
@@ -548,7 +547,7 @@ func TestSendingInAPrivateRoomCarriesItsChatID(t *testing.T) {
 	_, cmd = m.Update(send)
 	runOutbox(t, m, session, cmd)
 	sent := sentOfType(t, conn, hotline.TranChatSend)
-	if len(sent) != 1 || !bytes.Equal(sent[0].GetField(hotline.FieldChatID).Data, testChat[:]) {
+	if len(sent) != 1 || !bytes.Equal(sent[0].Field(hotline.FieldChatID).Data, testChat.Bytes()) {
 		t.Fatalf("sent %#v", sent)
 	}
 
@@ -559,7 +558,7 @@ func TestSendingInAPrivateRoomCarriesItsChatID(t *testing.T) {
 	_, cmd = m.Update(runCommandAs[ServerSendChatMsg](t, cmd))
 	runOutbox(t, m, session, cmd)
 	sent = sentOfType(t, conn, hotline.TranChatSend)
-	if len(sent) != 2 || sent[1].GetField(hotline.FieldChatID).Data != nil {
+	if len(sent) != 2 || sent[1].Field(hotline.FieldChatID).Data != nil {
 		t.Fatalf("public send = %#v", sent[1])
 	}
 }
@@ -703,7 +702,7 @@ func TestLeavingAChatAsksThenLeaves(t *testing.T) {
 	if session.findPrivateChat(testChat) != nil || len(session.serverScreen.rooms) != 1 || session.serverScreen.activeRoom != 0 {
 		t.Fatal("chat still open after leaving")
 	}
-	if leaves := sentOfType(t, conn, hotline.TranLeaveChat); len(leaves) != 1 || !bytes.Equal(leaves[0].GetField(hotline.FieldChatID).Data, testChat[:]) {
+	if leaves := sentOfType(t, conn, hotline.TranLeaveChat); len(leaves) != 1 || !bytes.Equal(leaves[0].Field(hotline.FieldChatID).Data, testChat.Bytes()) {
 		t.Fatalf("sent %#v", leaves)
 	}
 	if m.CurrentScreen() != ScreenServerUI {
@@ -769,8 +768,8 @@ func TestInvitePickerAndSubjectFormSendTheirRequests(t *testing.T) {
 	_, cmd = m.Update(runCommandAs[ChatInviteSelectedMsg](t, cmd))
 	runOutbox(t, m, session, cmd)
 	invites := sentOfType(t, conn, hotline.TranInviteToChat)
-	if len(invites) != 1 || !bytes.Equal(invites[0].GetField(hotline.FieldUserID).Data, bobID[:]) ||
-		!bytes.Equal(invites[0].GetField(hotline.FieldChatID).Data, testChat[:]) {
+	if len(invites) != 1 || !bytes.Equal(invites[0].Field(hotline.FieldUserID).Data, bobID.Bytes()) ||
+		!bytes.Equal(invites[0].Field(hotline.FieldChatID).Data, testChat.Bytes()) {
 		t.Fatalf("sent %#v", invites)
 	}
 	if m.CurrentScreen() != ScreenServerUI {
@@ -784,7 +783,7 @@ func TestInvitePickerAndSubjectFormSendTheirRequests(t *testing.T) {
 	_, cmd = m.Update(ChatSubjectSetMsg{ChatID: testChat, Subject: "Macs"})
 	runOutbox(t, m, session, cmd)
 	subjects := sentOfType(t, conn, hotline.TranSetChatSubject)
-	if len(subjects) != 1 || string(subjects[0].GetField(hotline.FieldChatSubject).Data) != "Macs" {
+	if len(subjects) != 1 || string(subjects[0].Field(hotline.FieldChatSubject).Data) != "Macs" {
 		t.Fatalf("sent %#v", subjects)
 	}
 	if m.CurrentScreen() != ScreenServerUI {
@@ -838,8 +837,8 @@ func TestRefusalIsSentAtLoginAndWithTheAgreement(t *testing.T) {
 		t.Fatalf("sent %d user info updates, want 1", len(infos))
 	}
 	info := infos[0]
-	if string(info.GetField(hotline.FieldUserName).Data) != "me" || !bytes.Equal(info.GetField(hotline.FieldUserIconID).Data, []byte{0, 1}) ||
-		!bytes.Equal(info.GetField(hotline.FieldOptions).Data, []byte{0, 2}) {
+	if string(info.Field(hotline.FieldUserName).Data) != "me" || !bytes.Equal(info.Field(hotline.FieldUserIconID).Data, []byte{0, 1}) ||
+		!bytes.Equal(info.Field(hotline.FieldOptions).Data, []byte{0, 2}) {
 		t.Fatalf("user info = %#v", info.Fields)
 	}
 
@@ -850,7 +849,7 @@ func TestRefusalIsSentAtLoginAndWithTheAgreement(t *testing.T) {
 	_, cmd = m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", session.ID))
 	runOutbox(t, m, session, cmd)
 	agreed := sentOfType(t, conn, hotline.TranAgreed)
-	if len(agreed) != 1 || !bytes.Equal(agreed[0].GetField(hotline.FieldOptions).Data, []byte{0, 2}) {
+	if len(agreed) != 1 || !bytes.Equal(agreed[0].Field(hotline.FieldOptions).Data, []byte{0, 2}) {
 		t.Fatalf("agreement = %#v", agreed)
 	}
 }
@@ -884,8 +883,8 @@ func TestChangingTheRefusalTellsConnectedServers(t *testing.T) {
 		t.Fatal("setting not applied")
 	}
 	infos := sentOfType(t, conn, hotline.TranSetClientUserInfo)
-	if len(infos) != 1 || string(infos[0].GetField(hotline.FieldUserName).Data) != "me" ||
-		!bytes.Equal(infos[0].GetField(hotline.FieldOptions).Data, []byte{0, 2}) {
+	if len(infos) != 1 || string(infos[0].Field(hotline.FieldUserName).Data) != "me" ||
+		!bytes.Equal(infos[0].Field(hotline.FieldOptions).Data, []byte{0, 2}) {
 		t.Fatalf("sent %#v", infos)
 	}
 
@@ -897,7 +896,7 @@ func TestChangingTheRefusalTellsConnectedServers(t *testing.T) {
 
 	save(false)
 	infos = sentOfType(t, conn, hotline.TranSetClientUserInfo)
-	if len(infos) != 2 || !bytes.Equal(infos[1].GetField(hotline.FieldOptions).Data, []byte{0, 0}) {
+	if len(infos) != 2 || !bytes.Equal(infos[1].Field(hotline.FieldOptions).Data, []byte{0, 0}) {
 		t.Fatalf("sent %#v after allowing chats again", infos)
 	}
 }
@@ -1081,15 +1080,15 @@ func TestPrivateChatActionsNeedTheirChat(t *testing.T) {
 func TestPrivateChatLimitsHoldAgainstAFloodingServer(t *testing.T) {
 	m, session, conn := newPrivateChatTestModel(t)
 	for i := range maxPrivateChats {
-		session.privateChats = append(session.privateChats, &privateChat{id: hotline.ChatID{2, 0, 0, byte(i)}})
+		session.privateChats = append(session.privateChats, &privateChat{id: hotline.ChatID(2<<24 | i)})
 	}
-	session.pendingChatInvites = map[[4]byte]string{{1}: "alice"}
-	session.pendingChatJoins = map[[4]byte]hotline.ChatID{{2}: testChat}
+	session.pendingChatInvites = map[uint32]string{1: "alice"}
+	session.pendingChatJoins = map[uint32]hotline.ChatID{2: testChat}
 
 	var cmds []tea.Cmd
-	cmds = append(cmds, deliverChat(m, session, chatCreatedMsg{txID: [4]byte{1}, chatID: otherTestChat}))
-	cmds = append(cmds, deliverChat(m, session, chatJoinedMsg{txID: [4]byte{2}}))
-	cmds = append(cmds, deliverChat(m, session, chatInviteMsg{chatID: hotline.ChatID{3}}))
+	cmds = append(cmds, deliverChat(m, session, chatCreatedMsg{txID: 1, chatID: otherTestChat}))
+	cmds = append(cmds, deliverChat(m, session, chatJoinedMsg{txID: 2}))
+	cmds = append(cmds, deliverChat(m, session, chatInviteMsg{chatID: hotline.ChatID(3)}))
 	runSends(t, m, session, tea.Batch(cmds...))
 
 	if len(session.privateChats) != maxPrivateChats || len(session.chatInvites) != 0 {
@@ -1113,7 +1112,7 @@ func TestChatNoticesForUnknownChatsAreIgnored(t *testing.T) {
 		chatSubjectMsg{chatID: otherTestChat, subject: "x"},
 		chatSubjectMsg{chatID: testChat, subject: ""}, // unchanged
 		chatMemberLeftMsg{chatID: testChat, userID: bobID},
-		chatJoinedMsg{txID: [4]byte{7, 7}}, // never asked for
+		chatJoinedMsg{txID: 1799}, // never asked for
 	} {
 		_ = deliverChat(m, session, msg)
 	}
@@ -1185,8 +1184,8 @@ func TestRemovingRoomsKeepsTheRightOneOnScreen(t *testing.T) {
 	if screen.ActiveChatID() != otherTestChat {
 		t.Fatalf("room shown = %v", screen.ActiveChatID())
 	}
-	screen.RemoveRoom(hotline.ChatID{})           // never the public chat
-	screen.RemoveRoom(hotline.ChatID{5, 5, 5, 5}) // not there
+	screen.RemoveRoom(hotline.ChatID(0))        // never the public chat
+	screen.RemoveRoom(hotline.ChatID(84215045)) // not there
 	if len(screen.rooms) != 2 {
 		t.Fatalf("rooms = %d", len(screen.rooms))
 	}
@@ -1194,7 +1193,7 @@ func TestRemovingRoomsKeepsTheRightOneOnScreen(t *testing.T) {
 	if i := screen.AddPrivateRoom(otherTestChat, "renamed", []hotline.User{{Name: "x"}}); screen.rooms[i].label != "renamed" || len(screen.rooms) != 2 {
 		t.Fatalf("re-adding made %d rooms, label %q", len(screen.rooms), screen.rooms[i].label)
 	}
-	if screen.AddRoomEntry(hotline.ChatID{5}, "x", chatPlain) {
+	if screen.AddRoomEntry(hotline.ChatID(5), "x", chatPlain) {
 		t.Fatal("added to a room that is not there")
 	}
 	screen.activeRoom = 99

@@ -11,6 +11,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
@@ -18,7 +19,7 @@ import (
 
 // ComposeMessageSentMsg signals user sent a private message
 type ComposeMessageSentMsg struct {
-	TargetID   [2]byte
+	TargetID   hotline.ClientID
 	TargetName string
 	Text       string
 	QuoteText  string
@@ -35,7 +36,7 @@ type ComposeMessageScreen struct {
 	keys          composeKeyMap
 	width, height int
 
-	targetID   [2]byte
+	targetID   hotline.ClientID
 	targetName string
 	quoteText  string
 	message    string // the text so far, kept up to date by the form
@@ -72,7 +73,7 @@ const (
 )
 
 // NewComposeMessageScreen creates a new compose message screen
-func NewComposeMessageScreen(targetID [2]byte, targetName string, quoteText string, m *Model) (*ComposeMessageScreen, tea.Cmd) {
+func NewComposeMessageScreen(targetID hotline.ClientID, targetName string, quoteText string, m *Model) (*ComposeMessageScreen, tea.Cmd) {
 	// The message is the form's only field, so enter submits it, which
 	// sends the message.
 	keys := composeKeyMap{

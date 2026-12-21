@@ -1,14 +1,15 @@
 package internal
 
 import (
-	"github.com/charmbracelet/x/ansi"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestNewsArticlePostScreenConstructorKeysSizingAndView(t *testing.T) {
@@ -123,7 +124,7 @@ func TestNewsAndComposeFormsRejectBlankRequiredValues(t *testing.T) {
 		{
 			name: "private message",
 			newForm: func(m *Model) *huh.Form {
-				screen, _ := NewComposeMessageScreen([2]byte{}, "Alice", "", m)
+				screen, _ := NewComposeMessageScreen(0, "Alice", "", m)
 				return screen.form
 			},
 			fieldKey: "message",
@@ -357,7 +358,7 @@ func TestLegacyNewsPostScreenCompletesCancelsAndSizes(t *testing.T) {
 
 func TestComposeMessageScreenCompletesCancelsSizesAndViewsQuote(t *testing.T) {
 	m := newTestModel(t)
-	targetID := [2]byte{0x12, 0x34}
+	targetID := hotline.ClientID(4660)
 	screen, initCmd := NewComposeMessageScreen(targetID, "Alice", "Earlier message", m)
 	if initCmd == nil || screen.Init() == nil {
 		t.Fatal("compose form did not return initialization commands")

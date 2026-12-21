@@ -8,15 +8,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // Messages sent from ServerScreen to parent about private chats.
 
 // ServerStartPrivateChatMsg asks to start a private chat with a user.
 type ServerStartPrivateChatMsg struct {
-	TargetUserID [2]byte
+	TargetUserID hotline.ClientID
 }
 
 // ServerLeavePrivateChatMsg asks to leave a private chat.
@@ -61,7 +61,7 @@ type chatRoom struct {
 
 // isPrivate reports whether the room is a private chat.
 func (r *chatRoom) isPrivate() bool {
-	return r.id != hotline.ChatID{}
+	return r.id != 0
 }
 
 // roomRegion is the column span of one room's tab in the room strip.

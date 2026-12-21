@@ -2,7 +2,6 @@ package internal
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"time"
 
@@ -10,8 +9,8 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 // Messages sent from TrackerScreen to parent
@@ -109,19 +108,19 @@ type trackerItem struct {
 	server hotline.ServerRecord
 }
 
-func (i trackerItem) FilterValue() string { return hotlineText(i.server.Name) }
+func (i trackerItem) FilterValue() string { return hotlineText([]byte(i.server.Name)) }
 
 // Cells renders the server as a table row: name, users, description.
 func (i trackerItem) Cells() []string {
-	name := hotlineText(i.server.Name)
-	if i.server.TLSPort != [2]byte{0, 0} {
+	name := hotlineText([]byte(i.server.Name))
+	if i.server.TLSPort != 0 {
 		name = "🔒 " + name
 	}
 	users := "–"
-	if numUsers := binary.BigEndian.Uint16(i.server.NumUsers[:]); numUsers > 0 {
+	if numUsers := i.server.NumUsers; numUsers > 0 {
 		users = lipgloss.NewStyle().Foreground(style.CurrentTheme.Success).Render("●") + fmt.Sprintf(" %d", numUsers)
 	}
-	return []string{name, users, hotlineText(i.server.Description)}
+	return []string{name, users, hotlineText([]byte(i.server.Description))}
 }
 
 // newTrackerDelegate creates a column delegate for tracker list items
@@ -168,7 +167,7 @@ func fetchTrackerListWithContext(parent context.Context, tracker string, dialCon
 			return errorMsg{text: fmt.Sprintf("Error setting connection deadline:\n%v", err)}
 		}
 
-		listing, err := hotline.GetListing(conn)
+		listing, err := hotline.TrackerListing(conn)
 		if err != nil {
 			return errorMsg{text: fmt.Sprintf("Error fetching tracker results:\n%v", err)}
 		}

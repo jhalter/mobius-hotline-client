@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"encoding/binary"
 	"os"
 	"reflect"
 	"strings"
@@ -10,7 +9,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestBookmarkScreenItemsKeysAndDeletion(t *testing.T) {
@@ -133,8 +132,8 @@ func TestBookmarkScreenFilteringSizingViewAndCancellation(t *testing.T) {
 
 func TestTrackerScreenItemsKeysFilteringAndView(t *testing.T) {
 	m := newTestModel(t)
-	server := hotline.ServerRecord{Name: []byte("Secure Place"), Description: []byte("A friendly server"), TLSPort: [2]byte{0x15, 0x7d}}
-	binary.BigEndian.PutUint16(server.NumUsers[:], 7)
+	server := hotline.ServerRecord{Name: "Secure Place", Description: "A friendly server", TLSPort: 5501}
+	server.NumUsers = 7
 	screen := NewTrackerScreen([]hotline.ServerRecord{server}, m)
 
 	item, ok := screen.list.Items()[0].(trackerItem)
@@ -146,7 +145,7 @@ func TestTrackerScreenItemsKeysFilteringAndView(t *testing.T) {
 		ansi.Strip(cells[1]) != "● 7" || cells[2] != "A friendly server" {
 		t.Fatalf("tracker presentation = %q / %q", item.FilterValue(), cells)
 	}
-	plain := trackerItem{server: hotline.ServerRecord{Name: []byte("Plain")}}
+	plain := trackerItem{server: hotline.ServerRecord{Name: "Plain"}}
 	if cells := plain.Cells(); cells[0] != "Plain" || cells[1] != "–" {
 		t.Fatalf("plain tracker cells = %q", cells)
 	}

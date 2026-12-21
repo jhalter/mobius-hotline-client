@@ -2,13 +2,14 @@ package internal
 
 import (
 	"bytes"
-	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestAccountItemPresentation(t *testing.T) {
@@ -62,7 +63,7 @@ func TestAccountEditScreenConstructorsAndPermissions(t *testing.T) {
 			t.Fatalf("editable account keys = enter %v, delete %v", screen.keys.Enter.Enabled(), screen.keys.Delete.Enabled())
 		}
 		selected := screen.selectedAccessBits()
-		for _, want := range []int{hotline.AccessDownloadFile, hotline.AccessReadChat} {
+		for _, want := range []hotline.Access{hotline.AccessDownloadFile, hotline.AccessReadChat} {
 			if !selected.IsSet(want) {
 				t.Fatalf("selected permissions %v omitted %d", screen.selectedPerms, want)
 			}
@@ -99,7 +100,7 @@ func TestAccountEditScreenActionsAndUpdates(t *testing.T) {
 	screen.editedLogin = "new-login"
 	screen.editedName = "New Name"
 	screen.editedPassword = "secret"
-	screen.selectedPerms[0] = []int{hotline.AccessReadChat, hotline.AccessDownloadFile}
+	screen.selectedPerms[0] = []hotline.Access{hotline.AccessReadChat, hotline.AccessDownloadFile}
 
 	_, cmd := screen.handleKeys(specialKey(tea.KeyEnter))
 	saved := runCommandAs[AccountsSaveMsg](t, cmd)
@@ -158,7 +159,7 @@ func TestAccountScreenHelpAndFormBuilders(t *testing.T) {
 	}
 
 	login, name, password := "login", "name", "password"
-	selected := make([][]int, len(accessBitsByCategory))
+	selected := make([][]hotline.Access, len(accessBitsByCategory))
 	access := hotline.AccessBitmap{}
 	access.Set(hotline.AccessUploadFile)
 	form := buildAccountForm(&login, &name, &password, selected, access)
@@ -293,8 +294,8 @@ func TestAccountCommandsSerializeTransactions(t *testing.T) {
 			if len(transactions) != 1 || transactions[0].Type != hotline.TranUpdateUser {
 				t.Fatalf("transactions = %#v", transactions)
 			}
-			data := transactions[0].GetField(hotline.FieldData).Data
-			if !bytes.Contains(data, hotline.EncodeString([]byte(tc.message.Login))) || !bytes.Contains(data, []byte(tc.message.Name)) {
+			data := transactions[0].Field(hotline.FieldData).Data
+			if !bytes.Contains(data, hotline.Obfuscate([]byte(tc.message.Login))) || !bytes.Contains(data, []byte(tc.message.Name)) {
 				t.Fatalf("account payload omitted login or name: %x", data)
 			}
 			containsPassword := bytes.Contains(data, tc.wantPasswordData)
@@ -315,7 +316,7 @@ func TestAccountCommandsSerializeTransactions(t *testing.T) {
 	if len(transactions) != 1 || transactions[0].Type != hotline.TranDeleteUser {
 		t.Fatalf("delete transactions = %#v", transactions)
 	}
-	if got := string(hotline.EncodeString(transactions[0].GetField(hotline.FieldUserLogin).Data)); got != "obsolete" {
+	if got := string(hotline.Obfuscate(transactions[0].Field(hotline.FieldUserLogin).Data)); got != "obsolete" {
 		t.Fatalf("delete login = %q", got)
 	}
 }
@@ -534,7 +535,7 @@ func TestSettingsScreenHelpAndFormBuilder(t *testing.T) {
 // focus, which used to drop every other category's permissions on save.
 func TestAccountEditScreenKeepsPermissionsOfUnvisitedCategories(t *testing.T) {
 	m := newTestModel(t)
-	want := []int{hotline.AccessDownloadFile, hotline.AccessReadChat, hotline.AccessCreateUser, hotline.AccessNewsReadArt}
+	want := []hotline.Access{hotline.AccessDownloadFile, hotline.AccessReadChat, hotline.AccessCreateUser, hotline.AccessNewsReadArt}
 	accountAccess := hotline.AccessBitmap{}
 	for _, bit := range want {
 		accountAccess.Set(bit)

@@ -2,13 +2,12 @@ package internal
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // handleFilesQuickviewMsg opens a preview of a file and asks the server for
@@ -27,22 +26,21 @@ func (m *Model) handleFilesQuickviewMsg(msg FilesQuickviewMsg) tea.Cmd {
 		return m.pushToast(toastInfo, fmt.Sprintf("Too large to preview: pictures up to %s", formatBytes(maxQuickviewImageBytes)))
 	}
 
-	t := hotline.NewTransaction(
-		hotline.TranDownloadFile,
-		[2]byte{},
+	t := hotline.NewTransaction(hotline.TranDownloadFile,
 		hotline.NewField(hotline.FieldFileName, []byte(msg.FileName)),
 		hotline.NewField(hotline.FieldFileTransferOptions, quickviewTransferOption),
 	)
 	if len(msg.FilePath) > 0 {
-		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(strings.Join(msg.FilePath, "/"))))
+		field, err := filePathField(msg.FilePath)
+		if err != nil {
+			return m.pushToast(toastError, err.Error())
+		}
+		t.Fields = append(t.Fields, field)
 	}
 
 	session.quickviewSeq++
 	seq := session.quickviewSeq
-	t, err := reserveQuickviewTransaction(session, t, quickviewRequest{seq: seq, kind: kind})
-	if err != nil {
-		return func() tea.Msg { return errorMsg{text: err.Error()} }
-	}
+	t = reserveQuickviewTransaction(session, t, quickviewRequest{seq: seq, kind: kind})
 
 	m.closeQuickview(session)
 	label := msg.Label
@@ -74,29 +72,19 @@ type quickviewRequest struct {
 
 // quickviewRequestFailedMsg reports that a preview request could not be sent.
 type quickviewRequestFailedMsg struct {
-	txID [4]byte
+	txID uint32
 	err  error
 }
 
-// reserveQuickviewTransaction gives a preview request a transaction ID no
-// other transfer is waiting on, and records it.
-func reserveQuickviewTransaction(session *ServerSession, t hotline.Transaction, request quickviewRequest) (hotline.Transaction, error) {
+// reserveQuickviewTransaction gives a preview request its ID and records
+// the preview waiting on its reply.
+func reserveQuickviewTransaction(session *ServerSession, t hotline.Transaction, request quickviewRequest) hotline.Transaction {
 	if session.pendingQuickviews == nil {
-		session.pendingQuickviews = make(map[[4]byte]quickviewRequest)
+		session.pendingQuickviews = make(map[uint32]quickviewRequest)
 	}
-	candidate := binary.BigEndian.Uint32(t.ID[:])
-	for range maxTransferTransactionIDProbes {
-		if t.ID != ([4]byte{}) && !transferTransactionPending(session, t.ID) {
-			session.pendingQuickviews[t.ID] = request
-			return t, nil
-		}
-		candidate++
-		if candidate == 0 {
-			candidate++
-		}
-		binary.BigEndian.PutUint32(t.ID[:], candidate)
-	}
-	return hotline.Transaction{}, fmt.Errorf("unable to reserve a transfer transaction ID after %d attempts", maxTransferTransactionIDProbes)
+	t.ID = session.newRequestID()
+	session.pendingQuickviews[t.ID] = request
+	return t
 }
 
 // reduceQuickviewReply starts downloading a preview once the server has

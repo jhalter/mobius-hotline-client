@@ -3,12 +3,11 @@ package internal
 import (
 	"context"
 	"encoding/binary"
-	"io"
 	"reflect"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestNotifyChangeUserEmitsScopedMessageBeforeMutation(t *testing.T) {
@@ -68,7 +67,7 @@ func TestTransactionErrorsAreEmittedUnlessIgnored(t *testing.T) {
 			collector := &messageCollector{}
 			m.messageSink = collector.send
 			tx := &hotline.Transaction{
-				ErrorCode: [4]byte{0, 0, 0, 1},
+				ErrorCode: 1,
 				Fields: []hotline.Field{
 					hotline.NewField(hotline.FieldError, []byte(tt.message)),
 				},
@@ -115,7 +114,7 @@ func TestHandleDownloadFileEmitsParsedReply(t *testing.T) {
 	binary.BigEndian.PutUint32(transferSize, 1234)
 	binary.BigEndian.PutUint32(fileSize, 1000)
 	tx := &hotline.Transaction{
-		ID: [4]byte{1, 2, 3, 4},
+		ID: 16909060,
 		Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldRefNum, []byte{5, 6, 7, 8}),
 			hotline.NewField(hotline.FieldTransferSize, transferSize),
@@ -226,7 +225,7 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 			t.Fatalf("server message session = %q", scoped.SessionID)
 		}
 		got := scoped.Msg.(serverMsgMsg)
-		if got.from != "Alice" || got.userID != ([2]byte{0, 7}) || got.text != "hello\nworld" || got.time == "" {
+		if got.from != "Alice" || got.userID != 7 || got.text != "hello\nworld" || got.time == "" {
 			t.Fatalf("serverMsgMsg = %#v", got)
 		}
 	})
@@ -273,7 +272,7 @@ func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 			t.Fatalf("HandleNotifyDeleteUser() error = %v", err)
 		}
 		got := onlyMessage(t, collector.all()).(SessionMsg)
-		if got.SessionID != "session-9" || got.Msg.(userDeletedMsg).userID != ([2]byte{0, 9}) {
+		if got.SessionID != "session-9" || got.Msg.(userDeletedMsg).userID != 9 {
 			t.Fatalf("SessionMsg = %#v", got)
 		}
 	})
@@ -387,7 +386,7 @@ func TestNewsListHandlersEmitValidEmptyLists(t *testing.T) {
 	t.Run("bundle", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)
 		ctx := context.WithValue(context.Background(), sessionIDKey, "bundle-list-session")
-		data := []byte{hotline.NewsBundle[0], hotline.NewsBundle[1], 0, 0, 7}
+		data := []byte{0, byte(hotline.NewsBundle), 0, 0, 7}
 		data = append(data, []byte("General")...)
 		tx := &hotline.Transaction{Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldNewsCatListData15, data),
@@ -444,7 +443,6 @@ func TestLoginAndAgreementCallbacksEmitScopedStateAndRefreshUsers(t *testing.T) 
 		wantMsg tea.Msg
 		wantTx  []hotline.TranType
 	}{
-		{name: "login", handler: (*Model).HandleClientTranLogin, wantMsg: serverConnectedMsg{sessionID: "session-1"}, wantTx: []hotline.TranType{hotline.TranGetUserNameList, hotline.TranDownloadBanner}},
 		{name: "agreed", handler: (*Model).HandleTranAgreed, wantMsg: SessionMsg{SessionID: "session-1", Msg: agreedMsg{}}, wantTx: []hotline.TranType{hotline.TranGetUserNameList}},
 	}
 
@@ -472,7 +470,7 @@ func TestLoginAndAgreementCallbacksEmitScopedStateAndRefreshUsers(t *testing.T) 
 func TestNewsCategoryParserHandlesCategoryRecords(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
 	ctx := context.WithValue(context.Background(), sessionIDKey, "category-list-session")
-	data := []byte{hotline.NewsCategory[0], hotline.NewsCategory[1], 0, 0}
+	data := []byte{0, byte(hotline.NewsCategory), 0, 0}
 	data = append(data, make([]byte, 24)...)
 	data = append(data, byte(len("General")))
 	data = append(data, []byte("General")...)
@@ -493,7 +491,7 @@ func TestHandleUploadFileEmitsParsedReply(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
 	session := newTestSession("upload-origin")
 	tx := &hotline.Transaction{
-		ID: [4]byte{1, 2, 3, 4},
+		ID: 16909060,
 		Fields: []hotline.Field{
 			hotline.NewField(hotline.FieldRefNum, []byte{5, 6, 7, 8}),
 		},
@@ -516,13 +514,13 @@ func TestHandleUploadFileEmitsParsedReply(t *testing.T) {
 func TestHandleListUsersParsesAccountFields(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
 	ctx := context.WithValue(context.Background(), sessionIDKey, "account-list-session")
-	login := hotline.NewField(hotline.FieldUserLogin, hotline.EncodeString([]byte("guest")))
+	login := hotline.NewField(hotline.FieldUserLogin, hotline.Obfuscate([]byte("guest")))
 	name := hotline.NewField(hotline.FieldUserName, []byte("Guest User"))
 	access := hotline.NewField(hotline.FieldUserAccess, []byte{1, 2, 3, 4, 5, 6, 7, 8})
 	password := hotline.NewField(hotline.FieldUserPassword, []byte{1})
 	payload := []byte{0, 4}
 	for _, field := range []*hotline.Field{&login, &name, &access, &password} {
-		encoded, err := io.ReadAll(field)
+		encoded, err := field.MarshalBinary()
 		if err != nil {
 			t.Fatalf("encode account field: %v", err)
 		}
@@ -580,7 +578,7 @@ func TestUserListParserEmitsValidRecords(t *testing.T) {
 	if !ok {
 		t.Fatalf("emitted %T, want userListMsg", messages[0])
 	}
-	if len(got.users) != 1 || got.users[0].Name != "Alice" || got.users[0].ID != ([2]byte{0, 7}) {
+	if len(got.users) != 1 || got.users[0].Name != "Alice" || got.users[0].ID != 7 {
 		t.Fatalf("users = %#v", got.users)
 	}
 }
@@ -621,7 +619,7 @@ func TestNewsArticleListRejectsIncompleteHeader(t *testing.T) {
 	}
 }
 
-func TestValidateNewsArtListHeader(t *testing.T) {
+func TestNewsArticleListRejectsMalformedLists(t *testing.T) {
 	tests := []struct {
 		name string
 		data []byte
@@ -631,14 +629,23 @@ func TestValidateNewsArtListHeader(t *testing.T) {
 		{name: "truncated name", data: []byte{0, 0, 0, 1, 0, 0, 0, 0, 3, 'a'}, err: true},
 		{name: "missing description length", data: []byte{0, 0, 0, 1, 0, 0, 0, 0, 1, 'a'}, err: true},
 		{name: "truncated description", data: []byte{0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 'a'}, err: true},
+		{name: "count larger than the entries present", data: []byte{0, 0, 0, 1, 0, 0, 0, 1, 0, 0}, err: true},
+		{name: "entry cut short", data: []byte{0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 7}, err: true},
 		{name: "valid empty list", data: []byte{0, 0, 0, 1, 0, 0, 0, 0, 0, 0}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateNewsArtListHeader(tt.data)
+			m := newTestModel(t)
+			collector := &messageCollector{}
+			m.messageSink = collector.send
+			tx := &hotline.Transaction{Fields: []hotline.Field{hotline.NewField(hotline.FieldNewsArtListData, tt.data)}}
+			_, err := m.HandleGetNewsArtNameList(context.Background(), nil, tx)
 			if (err != nil) != tt.err {
-				t.Fatalf("validateNewsArtListHeader() error = %v, want error %v", err, tt.err)
+				t.Fatalf("HandleGetNewsArtNameList() error = %v, want error %v", err, tt.err)
+			}
+			if tt.err && len(collector.all()) != 0 {
+				t.Fatalf("a malformed list sent %d messages to the screen, want none", len(collector.all()))
 			}
 		})
 	}

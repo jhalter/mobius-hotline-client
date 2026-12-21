@@ -10,7 +10,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
+	"github.com/jhalter/go-hotline/hotlinetest"
 )
 
 // silentServer accepts connections and never replies. It returns the address
@@ -84,41 +85,117 @@ func TestConnectServerLogsInAndClearsTheConnectDeadline(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		if _, err := io.ReadFull(conn, make([]byte, len(hotline.ClientHandshake))); err != nil {
-			return
-		}
-		if _, err := conn.Write(hotline.ServerHandshake); err != nil {
-			return
-		}
-		raw, err := readTransaction(conn)
+		login, err := hotlinetest.ServeLogin(conn)
 		if err != nil {
 			return
 		}
-		var login hotline.Transaction
-		if _, err := login.Write(raw); err == nil {
-			loginReceived <- login.Type
-		}
+		loginReceived <- login.Type
 		_, _ = io.Copy(io.Discard, conn)
 	}()
 
 	m := newTestModel(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	attempt := m.connectServer(ctx, testConnectRequest(listener.Addr().String(), false), defaultDialContext)
+	request := testConnectRequest(listener.Addr().String(), false)
+	reached := false
+	request.reached = func() { reached = true }
+	attempt := m.connectServer(ctx, request, defaultDialContext)
 	if attempt.err != nil || attempt.session == nil {
 		t.Fatalf("connect = %#v", attempt)
+	}
+	if !reached {
+		t.Error("the attempt did not report reaching the server")
 	}
 	defer attempt.session.Disconnect()
 	if got := <-loginReceived; got != hotline.TranLogin {
 		t.Fatalf("server received %v, want a login", got)
 	}
+	// Keepalives are sent only when the connection goes quiet, which the
+	// session can tell only if its connection notes traffic.
+	attempt.session.lastTraffic.Store(0)
 
 	// The connect deadline must not outlive the attempt: once it has passed,
 	// the session's connection still works.
 	<-ctx.Done()
 	time.Sleep(20 * time.Millisecond)
-	if err := writeTransaction(attempt.session.hlClient, hotline.NewTransaction(hotline.TranKeepAlive, [2]byte{}), time.Second); err != nil {
+	if err := writeTransaction(attempt.session.hlClient, hotline.NewTransaction(hotline.TranKeepAlive), time.Second); err != nil {
 		t.Fatalf("write after the connect deadline passed: %v", err)
+	}
+	if attempt.session.lastTraffic.Load() == 0 {
+		t.Error("the session's connection does not note traffic")
+	}
+}
+
+// loginServer accepts one connection, answers the handshake and reads the
+// login, then calls reply with the login.
+func loginServer(t *testing.T, reply func(net.Conn, *hotline.Transaction)) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		if _, err := io.ReadFull(conn, make([]byte, len(hotline.ClientHandshake))); err != nil {
+			return
+		}
+		if _, err := conn.Write([]byte(hotline.ServerHandshake)); err != nil {
+			return
+		}
+		login, err := hotline.ReadTransaction(conn)
+		if err != nil {
+			return
+		}
+		reply(conn, login)
+	}()
+	return listener.Addr().String()
+}
+
+func TestConnectServerTimesOutWhenTheLoginGetsNoReply(t *testing.T) {
+	m := newTestModel(t)
+	addr := loginServer(t, func(net.Conn, *hotline.Transaction) {})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	attempt := m.connectServer(ctx, testConnectRequest(addr, false), defaultDialContext)
+	if attempt.session != nil || attempt.err == nil || !strings.Contains(attempt.err.Error(), "timed out") {
+		t.Fatalf("connect = %#v, want a timeout", attempt)
+	}
+}
+
+func TestConnectServerReportsARefusedLogin(t *testing.T) {
+	m := newTestModel(t)
+	addr := loginServer(t, func(conn net.Conn, login *hotline.Transaction) {
+		reply, _ := hotline.Transaction{IsReply: true, ID: login.ID, ErrorCode: 1, Fields: []hotline.Field{
+			hotline.NewField(hotline.FieldError, []byte("Incorrect login.\x1b[2J")),
+		}}.MarshalBinary()
+		_, _ = conn.Write(reply)
+	})
+
+	attempt := m.connectServer(t.Context(), testConnectRequest(addr, false), defaultDialContext)
+	if attempt.session != nil || attempt.err == nil || attempt.err.Error() != "login refused: Incorrect login." {
+		t.Fatalf("connect = %#v, want the server's refusal", attempt)
+	}
+}
+
+func TestReachingTheServerChecksOffTheFirstStep(t *testing.T) {
+	m := newTestModel(t)
+	attemptID, _ := m.startConnectAttempt()
+	screen, cmd := NewConnectingScreen("Spot", "tester", false, m)
+	m.showConnectAttemptScreen(attemptID, screen, cmd)
+
+	_, _ = m.Update(serverReachedMsg{attemptID: attemptID + 1})
+	if screen.steps[0].done {
+		t.Fatal("another attempt checked off this one's step")
+	}
+	_, _ = m.Update(serverReachedMsg{attemptID: attemptID})
+	if !screen.steps[0].done || screen.steps[1].done {
+		t.Fatalf("steps = %#v, want only the first checked off", screen.steps)
 	}
 }
 
@@ -158,66 +235,6 @@ func TestCancellingTheLoadingScreenDropsALateConnection(t *testing.T) {
 	_, _ = m.Update(serverConnectionAttemptMsg{attemptID: attemptID, err: errors.New("refused")})
 	if m.CurrentScreen() != ScreenHome {
 		t.Fatalf("late failure showed %v", m.CurrentScreen())
-	}
-}
-
-func TestCancellingTheLoadingScreenWhileTheLoginIsPendingDisconnects(t *testing.T) {
-	m := newTestModel(t)
-	attemptID := startTestConnect(m)
-	session := newTestSession("pending-login")
-	conn := attachRecordingClient(m, session)
-	_, _ = m.Update(serverConnectionAttemptMsg{attemptID: attemptID, session: session})
-	if len(m.sessions) != 1 || m.CurrentScreen() != ScreenLoading {
-		t.Fatalf("after connecting: sessions=%d screen=%v", len(m.sessions), m.CurrentScreen())
-	}
-
-	_, cancelCmd := m.Update(LoadingCancelledMsg{})
-	if conn.isClosed() {
-		t.Fatal("Update closed the connection itself")
-	}
-	runCommands(t, cancelCmd)
-	if len(m.sessions) != 0 || !conn.isClosed() || m.CurrentScreen() != ScreenHome {
-		t.Fatalf("after cancelling: sessions=%d closed=%v screen=%v", len(m.sessions), conn.isClosed(), m.CurrentScreen())
-	}
-
-	// The read loop ending reports the disconnect; it must not show an error.
-	_, cmd := m.Update(disconnectSessionMsg{sessionID: session.ID})
-	if cmd != nil {
-		t.Fatal("disconnect of a cancelled session returned a command")
-	}
-}
-
-func TestLoginThatGetsNoReplyTimesOut(t *testing.T) {
-	m := newTestModel(t)
-	attemptID := startTestConnect(m)
-	session := newTestSession("silent-login")
-	conn := attachRecordingClient(m, session)
-	_, _ = m.Update(serverConnectionAttemptMsg{attemptID: attemptID, session: session})
-
-	_, timeoutCmd := m.Update(connectAttemptTimedOutMsg{attemptID: attemptID})
-	runCommands(t, timeoutCmd)
-	if len(m.sessions) != 0 || !conn.isClosed() {
-		t.Fatalf("after the login timed out: sessions=%d closed=%v", len(m.sessions), conn.isClosed())
-	}
-	if m.CurrentScreen() != ScreenModal || m.modalScreen == nil || !strings.Contains(m.modalScreen.content, "did not respond") {
-		t.Fatalf("login timeout showed screen %v modal %#v", m.CurrentScreen(), m.modalScreen)
-	}
-	if countScreen(m.screenHistory, ScreenLoading) != 0 {
-		t.Fatalf("login timeout left the loading screen: %v", m.screenHistory)
-	}
-}
-
-func TestConnectTimeoutLeavesALoggedInSessionAlone(t *testing.T) {
-	m := newTestModel(t)
-	attemptID := startTestConnect(m)
-	session := newTestSession("logged-in")
-	attachRecordingClient(m, session)
-	_, _ = m.Update(serverConnectionAttemptMsg{attemptID: attemptID, session: session})
-	_, _ = m.Update(serverConnectedMsg{sessionID: session.ID})
-
-	_, _ = m.Update(connectAttemptTimedOutMsg{attemptID: attemptID})
-	if len(m.sessions) != 1 || m.CurrentScreen() != ScreenServerUI {
-		t.Fatalf("timeout after login: sessions=%d screen=%v", len(m.sessions), m.CurrentScreen())
 	}
 }
 

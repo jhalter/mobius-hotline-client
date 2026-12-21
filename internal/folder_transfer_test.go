@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
-	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,21 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline/hotlinetest"
 )
-
-// newMobiusFolderTransfer builds the server-side state the Mobius folder
-// handlers need, so these tests exercise the client against the real server
-// implementation of the protocol.
-func newMobiusFolderTransfer(transferType hotline.FileTransferType, itemCount int) *hotline.FileTransfer {
-	cc := &hotline.ClientConn{
-		Server:                &hotline.Server{FileTransferMgr: hotline.NewMemFileTransferMgr()},
-		ClientFileTransferMgr: hotline.NewClientFileTransferMgr(),
-	}
-	transfer := cc.NewFileTransfer(transferType, "", nil, nil, make([]byte, 4))
-	transfer.FolderItemCount = itemCount
-	return transfer
-}
 
 func readFolderHandshake(conn net.Conn, refNum [4]byte) error {
 	handshake := make([]byte, 16)
@@ -76,7 +62,8 @@ func testItemHeader(itemType uint16, segments ...string) []byte {
 	return append(binary.BigEndian.AppendUint16(nil, uint16(len(body))), body...)
 }
 
-func TestFolderDownloadFromMobiusServer(t *testing.T) {
+// TestFolderDownloadFromServer runs the client against the reference folder download server.
+func TestFolderDownloadFromServer(t *testing.T) {
 	serverRoot := filepath.Join(t.TempDir(), "Shared")
 	writeTestFiles(t, serverRoot, map[string]string{
 		"readme.txt":          "top level",
@@ -87,20 +74,17 @@ func TestFolderDownloadFromMobiusServer(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(serverRoot, "hollow"), 0o755); err != nil {
 		t.Fatalf("mkdir hollow: %v", err)
 	}
-	itemCountBytes, err := hotline.CalcItemCount(&hotline.OSFileStore{}, serverRoot)
+	itemCount, err := hotlinetest.FolderItemCount(serverRoot)
 	if err != nil {
-		t.Fatalf("CalcItemCount: %v", err)
+		t.Fatalf("FolderItemCount: %v", err)
 	}
-	itemCount := int(binary.BigEndian.Uint16(itemCountBytes))
 	refNum := [4]byte{9, 8, 7, 6}
-	transfer := newMobiusFolderTransfer(hotline.FolderDownload, itemCount)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
 		if err := readFolderHandshake(conn, refNum); err != nil {
 			return err
 		}
-		return hotline.DownloadFolderHandler(conn, serverRoot, transfer, &hotline.OSFileStore{}, logger, true)
+		return hotlinetest.ServeFolderDownload(conn, serverRoot)
 	})
 
 	m := newTestModel(t)
@@ -239,7 +223,8 @@ func TestScanUploadFolderOrdersParentsFirstAndSkipsHiddenEntries(t *testing.T) {
 	}
 }
 
-func TestFolderUploadToMobiusServer(t *testing.T) {
+// TestFolderUploadToServer runs the client against the reference folder upload server.
+func TestFolderUploadToServer(t *testing.T) {
 	localRoot := filepath.Join(t.TempDir(), "Album")
 	writeTestFiles(t, localRoot, map[string]string{
 		"cover.txt":         "cover art",
@@ -267,14 +252,12 @@ func TestFolderUploadToMobiusServer(t *testing.T) {
 		t.Fatalf("scanUploadFolder() error = %v", err)
 	}
 	refNum := [4]byte{1, 2, 3, 4}
-	transfer := newMobiusFolderTransfer(hotline.FolderUpload, len(items))
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
 		if err := readFolderHandshake(conn, refNum); err != nil {
 			return err
 		}
-		return hotline.UploadFolderHandler(conn, serverRoot, transfer, &hotline.OSFileStore{}, logger, false)
+		return hotlinetest.ReceiveFolderUpload(conn, serverRoot, len(items))
 	})
 
 	m := newTestModel(t)

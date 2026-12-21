@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 type scopedCallback func(context.Context, *hotline.Client, *hotline.Transaction) ([]hotline.Transaction, error)
@@ -199,7 +199,7 @@ func TestScopedTransactionErrorSurvivesTabSwitch(t *testing.T) {
 	m.messageSink = collector.send
 	callback := m.makeSessionHandler(origin.ID, m.HandleGetFileNameList)
 	tx := &hotline.Transaction{
-		ErrorCode: [4]byte{0, 0, 0, 1},
+		ErrorCode: 1,
 		Fields:    []hotline.Field{hotline.NewField(hotline.FieldError, []byte("origin request failed"))},
 	}
 

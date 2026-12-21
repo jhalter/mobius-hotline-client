@@ -3,7 +3,7 @@ package internal
 import (
 	"testing"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func TestSessionReplaceScreenInitializesEmptyHistory(t *testing.T) {
@@ -33,7 +33,7 @@ func TestSessionResizeAllScreensUpdatesEveryConstructedScreen(t *testing.T) {
 	session.accountEditScreen, _ = NewAccountEditScreen(nil, hotline.AccessBitmap{}, m)
 	session.filesScreen = NewFilesScreen(m)
 	session.messageBoardScreen = NewMessageBoardScreen("Board", m)
-	session.composeMessageScreen, _ = NewComposeMessageScreen([2]byte{}, "Alice", "", m)
+	session.composeMessageScreen, _ = NewComposeMessageScreen(0, "Alice", "", m)
 
 	session.resizeAllScreens(123, 57)
 	for name, size := range map[string][2]int{

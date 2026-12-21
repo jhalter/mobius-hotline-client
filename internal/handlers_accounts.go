@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func (m *Model) handleAccountListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -49,7 +49,7 @@ func (m *Model) handleServerOpenAccountsMsg() tea.Cmd {
 		return nil
 	}
 	// Request user accounts list
-	return m.sendRequest(session, "request account list", hotline.NewTransaction(hotline.TranListUsers, [2]byte{}))
+	return m.sendRequest(session, "request account list", hotline.NewTransaction(hotline.TranListUsers))
 }
 
 // AccountsScreen message handlers
@@ -116,7 +116,7 @@ func (m *Model) refreshAccountList() tea.Cmd {
 		return nil
 	}
 	return m.queueSend(session, outboundTransaction{
-		tran:   hotline.NewTransaction(hotline.TranListUsers, [2]byte{}),
+		tran:   hotline.NewTransaction(hotline.TranListUsers),
 		action: "refresh account list",
 		result: func(err error) tea.Msg {
 			if err != nil {

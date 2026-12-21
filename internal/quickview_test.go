@@ -18,7 +18,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func typeCode(s string) [4]byte {
@@ -255,7 +255,7 @@ func openTestQuickview(t *testing.T, m *Model, session *ServerSession, file hotl
 func testFile(name, code string, size uint32) hotline.FileNameWithInfo {
 	f := hotline.FileNameWithInfo{Name: []byte(name)}
 	f.Type = typeCode(code)
-	binary.BigEndian.PutUint32(f.FileSize[:], size)
+	f.Size = size
 	return f
 }
 
@@ -275,9 +275,9 @@ func TestQuickviewShowsTextWithoutSavingIt(t *testing.T) {
 
 	request := openTestQuickview(t, m, session, testFile("Read Me", "TEXT", uint32(len(text))))
 	if request.Type != hotline.TranDownloadFile ||
-		string(request.GetField(hotline.FieldFileName).Data) != "Read Me" ||
-		!bytes.Equal(request.GetField(hotline.FieldFilePath).Data, hotline.EncodeFilePath("Docs")) ||
-		!bytes.Equal(request.GetField(hotline.FieldFileTransferOptions).Data, []byte{0, 2}) {
+		string(request.Field(hotline.FieldFileName).Data) != "Read Me" ||
+		!bytes.Equal(request.Field(hotline.FieldFilePath).Data, mustFilePath(t, "Docs")) ||
+		!bytes.Equal(request.Field(hotline.FieldFileTransferOptions).Data, []byte{0, 2}) {
 		t.Fatalf("preview request = %#v", request)
 	}
 	if m.visibleScreen() != ScreenQuickview || session.quickviewScreen == nil || !session.quickviewScreen.loading {
@@ -365,7 +365,7 @@ func TestQuickviewShowsTheServersRefusal(t *testing.T) {
 	m, session := newServerUITestModel(t)
 	request := openTestQuickview(t, m, session, testFile("secret.txt", "TEXT", 10))
 
-	reply := &hotline.Transaction{ID: request.ID, ErrorCode: [4]byte{0, 0, 0, 1}, Fields: []hotline.Field{
+	reply := &hotline.Transaction{ID: request.ID, ErrorCode: 1, Fields: []hotline.Field{
 		hotline.NewField(hotline.FieldError, []byte("You are not allowed to download files.")),
 	}}
 	collector := &messageCollector{}
@@ -466,10 +466,10 @@ func TestRejectedFileDownloadFailsItsTask(t *testing.T) {
 	m.messageSink = collector.send
 	task := &Task{ID: "rejected-task", Status: TaskPending}
 	m.taskManager.Add(task)
-	txID := [4]byte{0, 0, 0, 7}
+	txID := uint32(7)
 	session.pendingDownloads[txID] = task.ID
 
-	reply := &hotline.Transaction{ID: txID, ErrorCode: [4]byte{0, 0, 0, 1}, Fields: []hotline.Field{
+	reply := &hotline.Transaction{ID: txID, ErrorCode: 1, Fields: []hotline.Field{
 		hotline.NewField(hotline.FieldError, []byte("File not found.")),
 	}}
 	if _, err := m.makeSessionHandler(session.ID, m.HandleDownloadFile)(context.Background(), nil, reply); err != nil {

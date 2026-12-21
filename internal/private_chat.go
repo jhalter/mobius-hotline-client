@@ -3,7 +3,7 @@ package internal
 import (
 	"strings"
 
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 // Limits on what a server can make the client hold. A hostile server could
@@ -25,7 +25,7 @@ type privateChat struct {
 type chatInvite struct {
 	chatID   hotline.ChatID
 	fromName string
-	fromID   [2]byte
+	fromID   hotline.ClientID
 }
 
 // findPrivateChat returns the private chat with the given ID, or nil.
@@ -93,7 +93,7 @@ func (s *ServerSession) roomLabel(chat *privateChat) string {
 }
 
 // memberIndex returns the index of the member with the given ID, or -1.
-func (c *privateChat) memberIndex(id [2]byte) int {
+func (c *privateChat) memberIndex(id hotline.ClientID) int {
 	for i, member := range c.members {
 		if member.ID == id {
 			return i

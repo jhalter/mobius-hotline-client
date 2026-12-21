@@ -4,15 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
 	"github.com/google/uuid"
+	"github.com/jhalter/go-hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/jhalter/mobius/hotline"
 )
 
 func (m *Model) handleFilesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -144,13 +143,18 @@ func (m *Model) handleServerOpenFilesMsg() tea.Cmd {
 // so the files screen moves there when the list arrives. The top folder is
 // asked for without a path: some servers refuse a path with an empty name.
 func (m *Model) requestFileList(session *ServerSession, path []string) tea.Cmd {
-	t := hotline.NewTransaction(hotline.TranGetFileNameList, [2]byte{})
+	t := hotline.NewTransaction(hotline.TranGetFileNameList)
 	if len(path) > 0 {
-		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(strings.Join(path, "/"))))
+		field, err := filePathField(path)
+		if err != nil {
+			return func() tea.Msg { return errorMsg{text: err.Error()} }
+		}
+		t.Fields = append(t.Fields, field)
 	}
 	if session.pendingFileLists == nil {
-		session.pendingFileLists = make(map[[4]byte][]string)
+		session.pendingFileLists = make(map[uint32][]string)
 	}
+	t.ID = session.newRequestID()
 	session.pendingFileLists[t.ID] = append([]string(nil), path...)
 	return m.sendRequest(session, "request file list", t)
 }
@@ -178,21 +182,18 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 	if msg.IsFolder {
 		tranType = hotline.TranDownloadFldr
 	}
-	t := hotline.NewTransaction(
-		tranType,
-		[2]byte{},
+	t := hotline.NewTransaction(tranType,
 		hotline.NewField(hotline.FieldFileName, []byte(msg.FileName)),
 	)
 	if len(filePath) > 0 {
-		pathStr := strings.Join(filePath, "/")
-		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(pathStr)))
+		field, err := filePathField(filePath)
+		if err != nil {
+			return func() tea.Msg { return errorMsg{text: err.Error()} }
+		}
+		t.Fields = append(t.Fields, field)
 	}
 
-	var err error
-	t, err = reserveTransferTransaction(session, t, task.ID, false)
-	if err != nil {
-		return func() tea.Msg { return errorMsg{text: err.Error()} }
-	}
+	t = reserveTransferTransaction(session, t, task.ID, false)
 	m.taskManager.Add(task)
 	sessionID := session.ID
 	taskID := task.ID
@@ -219,16 +220,17 @@ func (m *Model) handleFilesGetInfoMsg(msg FilesGetInfoMsg) tea.Cmd {
 		return nil
 	}
 	// Create transaction with file name
-	t := hotline.NewTransaction(
-		hotline.TranGetFileInfo,
-		[2]byte{},
+	t := hotline.NewTransaction(hotline.TranGetFileInfo,
 		hotline.NewField(hotline.FieldFileName, []byte(msg.FileName)),
 	)
 
 	// Add file path if in subdirectory
 	if len(msg.FilePath) > 0 {
-		pathStr := strings.Join(msg.FilePath, "/")
-		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldFilePath, hotline.EncodeFilePath(pathStr)))
+		field, err := filePathField(msg.FilePath)
+		if err != nil {
+			return func() tea.Msg { return errorMsg{text: err.Error()} }
+		}
+		t.Fields = append(t.Fields, field)
 	}
 
 	return m.sendRequest(session, "request file info", t)

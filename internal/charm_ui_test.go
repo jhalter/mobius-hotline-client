@@ -21,7 +21,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jhalter/mobius/hotline"
+	"github.com/jhalter/go-hotline"
 )
 
 func newServerUITestModel(t *testing.T) (*Model, *ServerSession) {
@@ -39,8 +39,8 @@ func newServerUITestModel(t *testing.T) (*Model, *ServerSession) {
 	m.activeSessionIndex = 0
 	m.NavigateTo(ScreenServerUI)
 	session.serverScreen.SetUserList([]hotline.User{
-		{ID: [2]byte{0, 1}, Name: "alice", Flags: []byte{0, 0}},
-		{ID: [2]byte{0, 2}, Name: "bob", Flags: []byte{0, 0}},
+		{ID: 1, Name: "alice", Flags: 0},
+		{ID: 2, Name: "bob", Flags: 0},
 	})
 	return m, session
 }
@@ -357,7 +357,7 @@ func TestDownloadBannerReplyIgnoresErrorsAndForwardsRefNum(t *testing.T) {
 	m, collector := newProtocolTestModel(t)
 	ctx := context.WithValue(context.Background(), sessionIDKey, "s")
 
-	_, _ = m.HandleDownloadBanner(ctx, nil, &hotline.Transaction{ErrorCode: [4]byte{0, 0, 0, 1}})
+	_, _ = m.HandleDownloadBanner(ctx, nil, &hotline.Transaction{ErrorCode: 1})
 	if len(collector.all()) != 0 {
 		t.Fatal("banner error produced a message")
 	}
