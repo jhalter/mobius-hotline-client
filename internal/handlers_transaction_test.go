@@ -147,6 +147,68 @@ func TestHandleDownloadFileEmitsParsedReply(t *testing.T) {
 	}
 }
 
+// Servers before 1.5, such as 1.2.3, send no file size and send integers
+// in 2 bytes when they fit, which Quickview's small transfers always do.
+func TestHandleDownloadRepliesFromOldServers(t *testing.T) {
+	t.Run("file", func(t *testing.T) {
+		m := newTestModel(t)
+		collector := &messageCollector{}
+		m.messageSink = collector.send
+		tx := &hotline.Transaction{Fields: []hotline.Field{
+			hotline.NewField(hotline.FieldRefNum, []byte{5, 6, 7, 8}),
+			hotline.NewField(hotline.FieldTransferSize, []byte{0x01, 0x2c}),
+		}}
+		if _, err := m.HandleDownloadFile(context.Background(), nil, tx); err != nil {
+			t.Fatalf("HandleDownloadFile() error = %v", err)
+		}
+		got := collector.all()[0].(SessionMsg).Msg.(downloadReplyMsg)
+		if got.refNum != ([4]byte{5, 6, 7, 8}) || got.transferSize != 300 || got.fileSize != 300 {
+			t.Fatalf("downloadReplyMsg = %#v, want transfer and file size 300", got)
+		}
+	})
+	t.Run("folder", func(t *testing.T) {
+		m := newTestModel(t)
+		collector := &messageCollector{}
+		m.messageSink = collector.send
+		tx := &hotline.Transaction{Fields: []hotline.Field{
+			hotline.NewField(hotline.FieldRefNum, []byte{5, 6, 7, 8}),
+			hotline.NewField(hotline.FieldTransferSize, []byte{0x01, 0x2c}),
+			hotline.NewField(hotline.FieldFolderItemCount, []byte{0x00, 0x03}),
+		}}
+		if _, err := m.HandleDownloadFolder(context.Background(), nil, tx); err != nil {
+			t.Fatalf("HandleDownloadFolder() error = %v", err)
+		}
+		got := collector.all()[0].(SessionMsg).Msg.(folderDownloadReplyMsg)
+		if got.transferSize != 300 || got.itemCount != 3 {
+			t.Fatalf("folderDownloadReplyMsg = %#v, want transfer size 300 and 3 items", got)
+		}
+	})
+}
+
+func TestFieldUint32Widths(t *testing.T) {
+	for _, tc := range []struct {
+		data []byte
+		want uint32
+		ok   bool
+	}{
+		{[]byte{7}, 7, true},
+		{[]byte{0x01, 0x2c}, 300, true},
+		{[]byte{0, 1, 0, 0}, 65536, true},
+		{[]byte{0, 0, 0, 0, 0, 1, 0, 0}, 65536, true},
+		{[]byte{0, 0, 0, 1, 0, 0, 0, 0}, 0, false},
+		{[]byte{0, 0, 1}, 0, false},
+	} {
+		tx := &hotline.Transaction{Fields: []hotline.Field{hotline.NewField(hotline.FieldTransferSize, tc.data)}}
+		got, ok := fieldUint32(tx, hotline.FieldTransferSize)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("fieldUint32(% x) = %d, %v; want %d, %v", tc.data, got, ok, tc.want, tc.ok)
+		}
+	}
+	if _, ok := fieldUint32(&hotline.Transaction{}, hotline.FieldTransferSize); ok {
+		t.Error("fieldUint32 found a field that is absent")
+	}
+}
+
 func TestSimpleTransactionHandlersEmitParsedMessages(t *testing.T) {
 	t.Run("server message", func(t *testing.T) {
 		m, collector := newProtocolTestModel(t)

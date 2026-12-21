@@ -76,15 +76,15 @@ func (m *Model) HandleDownloadBanner(ctx context.Context, c *hotline.Client, t *
 		return nil, nil
 	}
 	refNumField := t.GetField(hotline.FieldRefNum)
-	sizeField := t.GetField(hotline.FieldTransferSize)
-	if refNumField == nil || sizeField == nil || len(refNumField.Data) < 4 || len(sizeField.Data) < 4 {
+	transferSize, hasTransferSize := fieldUint32(t, hotline.FieldTransferSize)
+	if refNumField == nil || len(refNumField.Data) < 4 || !hasTransferSize {
 		return nil, nil
 	}
 	var refNum [4]byte
 	copy(refNum[:], refNumField.Data)
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       bannerReplyMsg{refNum: refNum, transferSize: binary.BigEndian.Uint32(sizeField.Data)},
+		Msg:       bannerReplyMsg{refNum: refNum, transferSize: transferSize},
 	})
 	return nil, nil
 }

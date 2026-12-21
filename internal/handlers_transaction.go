@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -337,12 +338,10 @@ func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *
 	}
 
 	refNumField := t.GetField(hotline.FieldRefNum)
-	transferSizeField := t.GetField(hotline.FieldTransferSize)
-	itemCountField := t.GetField(hotline.FieldFolderItemCount)
+	transferSize, hasTransferSize := fieldUint32(t, hotline.FieldTransferSize)
+	itemCount, hasItemCount := fieldUint32(t, hotline.FieldFolderItemCount)
 
-	if refNumField == nil || len(refNumField.Data) < 4 ||
-		transferSizeField == nil || len(transferSizeField.Data) < 4 ||
-		itemCountField == nil || len(itemCountField.Data) < 2 {
+	if refNumField == nil || len(refNumField.Data) < 4 || !hasTransferSize || !hasItemCount || itemCount > math.MaxUint16 {
 		return nil, fmt.Errorf("missing required fields in folder download response")
 	}
 
@@ -354,8 +353,8 @@ func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *
 		Msg: folderDownloadReplyMsg{
 			txID:         t.ID,
 			refNum:       refNumBytes,
-			transferSize: binary.BigEndian.Uint32(transferSizeField.Data),
-			itemCount:    binary.BigEndian.Uint16(itemCountField.Data),
+			transferSize: transferSize,
+			itemCount:    uint16(itemCount),
 		},
 	})
 
@@ -377,17 +376,17 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 	}
 
 	refNumField := t.GetField(hotline.FieldRefNum)
-	transferSizeField := t.GetField(hotline.FieldTransferSize)
-	fileSizeField := t.GetField(hotline.FieldFileSize)
-
-	if refNumField == nil || len(refNumField.Data) < 4 ||
-		transferSizeField == nil || len(transferSizeField.Data) < 4 ||
-		fileSizeField == nil || len(fileSizeField.Data) < 4 {
+	transferSize, hasTransferSize := fieldUint32(t, hotline.FieldTransferSize)
+	if refNumField == nil || len(refNumField.Data) < 4 || !hasTransferSize {
 		return nil, fmt.Errorf("missing required fields in download response")
 	}
 
-	transferSize := binary.BigEndian.Uint32(transferSizeField.Data)
-	fileSize := binary.BigEndian.Uint32(fileSizeField.Data)
+	// Servers before 1.5, such as 1.2.3, send no file size; the transfer
+	// size stands in for it, as in other clients.
+	fileSize, hasFileSize := fieldUint32(t, hotline.FieldFileSize)
+	if !hasFileSize {
+		fileSize = transferSize
+	}
 
 	var refNumBytes [4]byte
 	copy(refNumBytes[:], refNumField.Data)
@@ -470,11 +469,7 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 		msg.comment = hotlineText(commentField.Data)
 	}
 
-	fileSizeField := t.GetField(hotline.FieldFileSize)
-	if fileSizeField != nil && len(fileSizeField.Data) >= 4 {
-		msg.fileSize = binary.BigEndian.Uint32(fileSizeField.Data)
-		msg.hasFileSize = true
-	}
+	msg.fileSize, msg.hasFileSize = fieldUint32(t, hotline.FieldFileSize)
 
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
@@ -752,4 +747,30 @@ func (m *Model) HandleTranAgreed(ctx context.Context, c *hotline.Client, t *hotl
 	}
 
 	return res, err
+}
+
+// fieldUint32 reads an integer field of t. Hotline integers are as wide as
+// their value needs: official servers send 2 bytes when the value fits, so a
+// 1.2.3 server's transfer size for a small file is 2 bytes, not 4. A value
+// that does not fit in 32 bits, or a field of another width, counts as absent.
+func fieldUint32(t *hotline.Transaction, fieldType hotline.FieldType) (uint32, bool) {
+	field := t.GetField(fieldType)
+	if field == nil {
+		return 0, false
+	}
+	switch data := field.Data; len(data) {
+	case 1:
+		return uint32(data[0]), true
+	case 2:
+		return uint32(binary.BigEndian.Uint16(data)), true
+	case 4:
+		return binary.BigEndian.Uint32(data), true
+	case 8:
+		value := binary.BigEndian.Uint64(data)
+		if value > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(value), true
+	}
+	return 0, false
 }
