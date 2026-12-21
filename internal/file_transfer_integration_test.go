@@ -258,6 +258,49 @@ func TestPerformFileTransferRenamesAroundExistingResourceSidecar(t *testing.T) {
 	}
 }
 
+// A download with an empty resource fork, as Mobius and Hotline Server 1.9 send for a file
+// without one, saves the data fork alone, with no AppleDouble sidecar.
+func TestPerformFileTransferSavesNoEmptyResourceFork(t *testing.T) {
+	dataFork := []byte("hotline payload")
+	refNum := [4]byte{0x12, 0x34, 0x56, 0x78}
+
+	serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
+		if _, err := io.ReadFull(conn, make([]byte, 16)); err != nil {
+			return err
+		}
+		ffoHeader := make([]byte, 24)
+		binary.BigEndian.PutUint16(ffoHeader[22:24], 3)
+		if _, err := conn.Write(ffoHeader); err != nil {
+			return err
+		}
+		if err := writeTestFork(conn, "INFO", []byte("metadata")); err != nil {
+			return err
+		}
+		if err := writeTestFork(conn, "DATA", dataFork); err != nil {
+			return err
+		}
+		return writeTestFork(conn, "MACR", nil)
+	})
+
+	m := newTestModel(t)
+	m.nativeResourceForks = false
+	m.messageSink = (&messageCollector{}).send
+	downloadDir := t.TempDir()
+	msg := m.performFileTransfer(serverAddr, downloadDir, "download-1", "archive.bin", refNum, 1234)
+	if status := msg.(taskStatusMsg); status.status != TaskCompleted || status.err != nil {
+		t.Fatalf("download status = %#v, want completed", status)
+	}
+	assertServerDone(t, serverDone)
+
+	gotData, err := os.ReadFile(filepath.Join(downloadDir, "archive.bin"))
+	if err != nil || !bytes.Equal(gotData, dataFork) {
+		t.Fatalf("downloaded data = %q, %v; want %q", gotData, err, dataFork)
+	}
+	if _, err := os.Stat(filepath.Join(downloadDir, "._archive.bin")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("AppleDouble sidecar: Stat err = %v, want none written", err)
+	}
+}
+
 func TestPerformFileUploadSendsDataAndResourceForks(t *testing.T) {
 	var received []byte
 	serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {

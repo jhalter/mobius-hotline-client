@@ -450,6 +450,12 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 		}
 		m.logger.Info("Resource fork", "size", resForkSize)
 
+		// An empty resource fork is no resource fork: save nothing for it.
+		if resForkSize == 0 {
+			downloadComplete = true
+			return int64(dataForkSize), nil
+		}
+
 		// Save the resource fork on the file itself where the platform has
 		// one, and in an AppleDouble sidecar elsewhere.
 		resourcePath = appleDoubleSidecarPath(localPath)
@@ -494,7 +500,6 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 		m.logger.Info("Resource fork saved", "path", resourcePath)
 	}
 
-	downloadComplete = true
 	downloadComplete = true
 	return int64(dataForkSize), nil
 }

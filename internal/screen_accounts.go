@@ -341,15 +341,20 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 
 		fieldCount := int(binary.BigEndian.Uint16(field.Data[0:2]))
 
-		// Read each sub-field
+		// Read each sub-field. A record that ends early, or holds a field that cannot be read,
+		// is skipped rather than listed with what was read of it.
+		complete := true
 		for j := 0; j < fieldCount; j++ {
 			if !scanner.Scan() {
+				m.logger.Warn("Skipping truncated account data", "fields", fieldCount, "read", j, "err", scanner.Err())
+				complete = false
 				break
 			}
 
 			var subField hotline.Field
 			if err := subField.UnmarshalBinary(scanner.Bytes()); err != nil {
 				m.logger.Error("Error reading sub-field", "err", err)
+				complete = false
 				break
 			}
 
@@ -365,6 +370,9 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 			case hotline.FieldUserPassword:
 				acct.hasPass = len(subField.Data) > 0
 			}
+		}
+		if !complete {
+			continue
 		}
 
 		accounts = append(accounts, acct)

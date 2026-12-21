@@ -543,6 +543,43 @@ func TestHandleListUsersParsesAccountFields(t *testing.T) {
 	}
 }
 
+// An account record that ends before its fields do is left out of the list, not shown with the
+// fields read before the end.
+func TestHandleListUsersSkipsTruncatedAccounts(t *testing.T) {
+	m, collector := newProtocolTestModel(t)
+	ctx := context.WithValue(context.Background(), sessionIDKey, "account-list-session")
+	record := func(count uint16, fields ...hotline.Field) []byte {
+		payload := binary.BigEndian.AppendUint16(nil, count)
+		for _, field := range fields {
+			encoded, err := field.MarshalBinary()
+			if err != nil {
+				t.Fatalf("encode account field: %v", err)
+			}
+			payload = append(payload, encoded...)
+		}
+		return payload
+	}
+	login := func(l string) hotline.Field {
+		return hotline.NewField(hotline.FieldUserLogin, hotline.Obfuscate([]byte(l)))
+	}
+	name := hotline.NewField(hotline.FieldUserName, []byte("Someone"))
+
+	cutShort := record(2, login("cut"), name)
+	tx := &hotline.Transaction{Fields: []hotline.Field{
+		hotline.NewField(hotline.FieldData, record(2, login("whole"), name)),
+		hotline.NewField(hotline.FieldData, record(2, login("missing"))), // a field fewer than counted
+		hotline.NewField(hotline.FieldData, cutShort[:len(cutShort)-3]),  // the last field cut short
+	}}
+
+	if _, err := m.HandleListUsers(ctx, nil, tx); err != nil {
+		t.Fatalf("HandleListUsers() error = %v", err)
+	}
+	got := onlyScopedMessage(t, collector.all(), "account-list-session").(accountListMsg)
+	if len(got.accounts) != 1 || got.accounts[0].login != "whole" {
+		t.Fatalf("accounts = %#v, want only the whole record", got.accounts)
+	}
+}
+
 func TestUserListParserRejectsTruncatedRecords(t *testing.T) {
 	m := newTestModel(t)
 	collector := &messageCollector{}
