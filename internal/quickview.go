@@ -46,6 +46,7 @@ const (
 	quickviewNone quickviewKind = iota
 	quickviewText
 	quickviewImage
+	quickviewBookmark // a Hotline bookmark file, which names a server
 )
 
 var quickviewImageExtensions = map[string]bool{
@@ -70,6 +71,9 @@ var quickviewTextExtensions = map[string]bool{
 // extension as TEXT, so a TEXT code counts only for a file without a
 // recognized extension: the preview checks that the data really is text.
 func quickviewKindFor(name string, typeCode [4]byte) quickviewKind {
+	if isHotlineBookmarkFile(name, typeCode) {
+		return quickviewBookmark
+	}
 	ext := strings.ToLower(path.Ext(name))
 	switch {
 	case quickviewImageExtensions[ext]:
@@ -90,12 +94,13 @@ func quickviewKindFor(name string, typeCode [4]byte) quickviewKind {
 
 // quickviewContent is a downloaded preview, ready to show.
 type quickviewContent struct {
-	text      string        // the text, for a text preview
-	truncated bool          // the text is the start of a longer file
-	picture   serverBanner  // the picture's frames, for an image preview
-	format    string        // the picture's format, such as "png"
-	bounds    image.Point   // the picture's size in pixels
-	kind      quickviewKind // what was decoded, which the data decides
+	text      string          // the text, for a text preview
+	truncated bool            // the text is the start of a longer file
+	picture   serverBanner    // the picture's frames, for an image preview
+	format    string          // the picture's format, such as "png"
+	bounds    image.Point     // the picture's size in pixels
+	bookmark  hotlineBookmark // the server, for a bookmark file
+	kind      quickviewKind   // what was decoded, which the data decides
 }
 
 // quickviewLoadedMsg carries a finished preview, or why it failed, to the
@@ -137,15 +142,24 @@ func fetchQuickview(ctx context.Context, serverAddr string, reply quickviewReply
 	}
 
 	limit := int64(maxQuickviewTextBytes)
-	if kind == quickviewImage {
+	switch kind {
+	case quickviewImage:
 		limit = maxQuickviewImageBytes
+	case quickviewBookmark:
+		limit = maxQuickviewBookmarkBytes
 	}
 	data, truncated, err := readQuickviewData(conn, reply.transferSize, limit)
 	if err != nil {
 		return quickviewContent{}, cancelledOr(ctx, err)
 	}
-	if kind == quickviewImage && truncated {
+	switch {
+	case kind == quickviewImage && truncated:
 		return quickviewContent{}, fmt.Errorf("the picture is larger than %s", formatBytes(maxQuickviewImageBytes))
+	case kind == quickviewBookmark:
+		if truncated {
+			return quickviewContent{}, errNotHotlineBookmark
+		}
+		return decodeBookmarkQuickview(data)
 	}
 	return decodeQuickview(data, truncated)
 }
@@ -231,10 +245,24 @@ var errQuickviewBinary = errors.New("this file can't be previewed")
 // which the PICT decoder does not draw.
 var errQuickviewDrawing = errors.New("this picture is a drawing, which can't be previewed; only bitmap PICT pictures can")
 
+// decodeBookmarkQuickview reads a Hotline bookmark file's preview.
+func decodeBookmarkQuickview(data []byte) (quickviewContent, error) {
+	bookmark, err := parseHotlineBookmark(data)
+	if err != nil {
+		return quickviewContent{}, err
+	}
+	return quickviewContent{kind: quickviewBookmark, bookmark: bookmark}, nil
+}
+
 // decodeQuickview decides from the data itself what a preview shows: a
-// picture in a format the client decodes, otherwise text, unless the data
-// looks binary.
+// Hotline bookmark or a picture in a format the client decodes, otherwise
+// text, unless the data looks binary.
 func decodeQuickview(data []byte, truncated bool) (quickviewContent, error) {
+	if !truncated && isHotlineBookmarkData(data) {
+		if content, err := decodeBookmarkQuickview(data); err == nil {
+			return content, nil
+		}
+	}
 	if !truncated {
 		if config, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 			if config.Width <= 0 || config.Height <= 0 {

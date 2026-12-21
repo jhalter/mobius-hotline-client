@@ -158,6 +158,9 @@ func (m *Model) reduceQuickviewLoaded(session *ServerSession, loaded quickviewLo
 		return nil
 	}
 	cmd := screen.SetContent(session.ID, loaded.content)
+	if loaded.content.kind == quickviewBookmark && m.hasBookmark(screen.bookmark()) {
+		screen.SetBookmarkSaved()
+	}
 	if loaded.content.kind == quickviewImage && !m.imageCellsKnown {
 		// Size the picture to the terminal's real cell shape.
 		cmd = tea.Batch(cmd, tea.RequestImageSupport)
@@ -202,6 +205,85 @@ func (m *Model) reduceQuickviewRequestFailed(session *ServerSession, failed quic
 	if screen := session.quickviewScreen; screen != nil && screen.seq == request.seq {
 		screen.SetError(fmt.Sprintf("Failed to request the preview: %v", failed.err))
 	}
+}
+
+// handleQuickviewJoinBookmarkMsg closes a bookmark file's preview and
+// connects to the server it names, in a session of its own.
+func (m *Model) handleQuickviewJoinBookmarkMsg(msg QuickviewJoinBookmarkMsg) tea.Cmd {
+	m.handleQuickviewClosedMsg()
+	bookmark := msg.Bookmark
+	return m.handleJoinServerConnectMsg(JoinServerConnectMsg{
+		Name:     bookmark.Name,
+		Addr:     bookmark.Addr,
+		Login:    bookmark.Login,
+		Password: bookmark.Password,
+		TLS:      bookmark.TLS,
+	})
+}
+
+// handleQuickviewSaveBookmarkMsg adds the server a bookmark file names to
+// the bookmarks, unless they already have it.
+func (m *Model) handleQuickviewSaveBookmarkMsg(msg QuickviewSaveBookmarkMsg) tea.Cmd {
+	bookmark := msg.Bookmark
+	sessionID := ""
+	if session := m.activeSession(); session != nil {
+		sessionID = session.ID
+	}
+	// markSaved shows the preview the bookmark came from, if it is still
+	// open, as saved.
+	markSaved := func() {
+		session := m.getSessionByID(sessionID)
+		if session == nil || session.quickviewScreen == nil {
+			return
+		}
+		if screen := session.quickviewScreen; screen.showsBookmark() && sameBookmarkServer(screen.bookmark(), bookmark) {
+			screen.SetBookmarkSaved()
+		}
+	}
+	if m.hasBookmark(bookmark) {
+		markSaved()
+		return m.pushToast(toastInfo, "Already in your bookmarks")
+	}
+
+	duplicate := false
+	return m.savePreferencesThen(preferencesSaveRequest{
+		failure: "Failed to save bookmark",
+		apply: func(settings Settings) (Settings, bool) {
+			// An earlier save may have added it meanwhile.
+			for _, saved := range settings.Bookmarks {
+				if sameBookmarkServer(saved, bookmark) {
+					duplicate = true
+					return settings, false
+				}
+			}
+			settings.AddBookmark(bookmark.Name, bookmark.Addr, bookmark.Login, bookmark.Password, bookmark.TLS)
+			return settings, true
+		},
+		onSaved: func() tea.Cmd {
+			markSaved()
+			return m.pushToast(toastSuccess, "Saved "+bookmark.Name+" to bookmarks")
+		},
+		onUnsaved: func() tea.Cmd {
+			if duplicate {
+				markSaved()
+			}
+			return nil
+		},
+	})
+}
+
+// hasBookmark reports whether the bookmarks already reach bookmark's server
+// with its login.
+func (m *Model) hasBookmark(bookmark Bookmark) bool {
+	if m.prefs == nil {
+		return false
+	}
+	for _, saved := range m.prefs.Bookmarks {
+		if sameBookmarkServer(saved, bookmark) {
+			return true
+		}
+	}
+	return false
 }
 
 // handleQuickviewClosedMsg closes the preview and returns to the files.

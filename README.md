@@ -16,7 +16,7 @@ A terminal client for [Hotline](https://en.wikipedia.org/wiki/Hotline_Communicat
 - **Sound.** The classic Hotline sound effects for chat, joins, news, and finished transfers, on macOS and Windows.
 - **Inline graphics.** Server banners, including animated ones, and pictures in Quickview are drawn right in the terminal where it supports the Kitty, iTerm2, or Sixel image protocols (Ghostty, kitty, iTerm2, WezTerm, Windows Terminal, foot, and others).
 - **TLS.** Connect to servers over TLS, file transfers included.
-- **Classic Mac files.** Downloads keep their resource forks (natively on macOS, as AppleDouble files elsewhere), and Quickview reads PICT pictures.
+- **Classic Mac files.** Downloads keep their resource forks (natively on macOS, as AppleDouble files elsewhere), and Quickview reads PICT pictures and Hotline bookmark files, so a server another server offers is a keypress from your bookmarks or a new connection.
 
 ## Install
 
@@ -85,7 +85,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `↑` / `↓`, `pgup` / `pgdn`, `home` / `end` | Scroll back through chat |
 | `esc` | Return to the latest chat message when scrolled back; otherwise disconnect |
 
-**Files:** `enter` opens a folder or downloads a file, `ctrl+d` downloads the selected file or folder, `space` previews a text file or picture without saving it (Quickview), `tab` shows file info, and `ctrl+u` uploads. In the upload picker, `enter` opens a folder or uploads a file, and `ctrl+u` uploads the highlighted file or folder.
+**Files:** `enter` opens a folder or downloads a file, `ctrl+d` downloads the selected file or folder, `space` previews a text file or picture without saving it (Quickview), or shows the server a Hotline bookmark file names, which `enter` joins and `s` saves to your bookmarks, `tab` shows file info, and `ctrl+u` uploads. In the upload picker, `enter` opens a folder or uploads a file, and `ctrl+u` uploads the highlighted file or folder.
 **News:** `ctrl+p` posts a new article, `ctrl+r` replies, and `space` expands or collapses a thread.
 
 ## Configuration

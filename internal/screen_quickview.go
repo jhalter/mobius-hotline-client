@@ -19,6 +19,18 @@ import (
 // QuickviewClosedMsg signals the user closed the preview.
 type QuickviewClosedMsg struct{}
 
+// QuickviewJoinBookmarkMsg asks to connect to the server a previewed
+// bookmark file names.
+type QuickviewJoinBookmarkMsg struct {
+	Bookmark Bookmark
+}
+
+// QuickviewSaveBookmarkMsg asks to add the server a previewed bookmark file
+// names to the bookmarks.
+type QuickviewSaveBookmarkMsg struct {
+	Bookmark Bookmark
+}
+
 // quickviewFrameMsg advances an animated preview. seq names the preview the
 // tick was scheduled for, so a closed preview's ticks stop.
 type quickviewFrameMsg struct {
@@ -44,11 +56,13 @@ type quickviewKeyMap struct {
 	PageUp   key.Binding
 	PageDown key.Binding
 	Source   key.Binding // switches Markdown between formatted and source
+	Join     key.Binding // connects to a bookmark's server
+	Save     key.Binding // adds a bookmark to the bookmarks
 	Close    key.Binding
 }
 
 func (k quickviewKeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.PageUp, k.PageDown, k.Source, k.Close}
+	return []key.Binding{k.Up, k.Down, k.PageUp, k.PageDown, k.Source, k.Join, k.Save, k.Close}
 }
 
 func (k quickviewKeyMap) FullHelp() [][]key.Binding {
@@ -85,6 +99,9 @@ type QuickviewScreen struct {
 	// wrapped to changes; markdownWidth 0 means there is none.
 	markdown      string
 	markdownWidth int
+
+	// bookmarkSaved says a bookmark file's server is in the bookmarks.
+	bookmarkSaved bool
 }
 
 // NewQuickviewScreen opens a preview that waits for its download.
@@ -101,6 +118,8 @@ func NewQuickviewScreen(m *Model, seq uint64, fileName string, fileSize uint32) 
 			PageUp:   key.NewBinding(key.WithKeys("pgup", "b"), key.WithHelp("pgup", "page up")),
 			PageDown: key.NewBinding(key.WithKeys("pgdown", "f"), key.WithHelp("pgdn", "page down")),
 			Source:   key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "show source")),
+			Join:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "join server")),
+			Save:     key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "save to bookmarks")),
 			Close:    key.NewBinding(key.WithKeys("space", "esc", "q"), key.WithHelp("space/esc", "close")),
 		},
 		seq:      seq,
@@ -122,6 +141,16 @@ func (s *QuickviewScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if key.Matches(msg, s.keys.Close) {
 			return s, func() tea.Msg { return QuickviewClosedMsg{} }
+		}
+		if s.showsBookmark() {
+			bookmark := s.bookmark()
+			switch {
+			case key.Matches(msg, s.keys.Join):
+				return s, func() tea.Msg { return QuickviewJoinBookmarkMsg{Bookmark: bookmark} }
+			case key.Matches(msg, s.keys.Save):
+				return s, func() tea.Msg { return QuickviewSaveBookmarkMsg{Bookmark: bookmark} }
+			}
+			return s, nil
 		}
 		if !s.showsText() {
 			return s, nil
@@ -163,6 +192,8 @@ func (s *QuickviewScreen) View() tea.View {
 			lines[len(lines)-1] = ansi.Truncate(lines[len(lines)-1]+"…", min(s.bodyWidth, 60), "…")
 		}
 		body = lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render(strings.Join(lines, "\n"))
+	case s.showsBookmark():
+		body = s.bookmarkCard()
 	}
 	body = lipgloss.Place(s.bodyWidth, s.bodyHeight, lipgloss.Center, lipgloss.Center, body)
 
@@ -205,6 +236,66 @@ func (s *QuickviewScreen) pictureInfo() string {
 	return info
 }
 
+// showsBookmark reports whether the preview shows a Hotline bookmark file.
+func (s *QuickviewScreen) showsBookmark() bool {
+	return !s.loading && s.err == "" && s.content.kind == quickviewBookmark
+}
+
+// bookmark is the server the bookmark file names, as a bookmark of the
+// client's own, named for the file.
+func (s *QuickviewScreen) bookmark() Bookmark {
+	return Bookmark{
+		Name:     bookmarkFileServerName(s.fileName),
+		Addr:     bookmarkAddress(s.content.bookmark.Addr),
+		Login:    s.content.bookmark.Login,
+		Password: s.content.bookmark.Password,
+	}
+}
+
+// SetBookmarkSaved notes that the bookmark file's server is in the
+// bookmarks.
+func (s *QuickviewScreen) SetBookmarkSaved() {
+	s.bookmarkSaved = true
+	s.layout()
+}
+
+// bookmarkCard shows the server a bookmark file names. A password is shown
+// only as there being one.
+func (s *QuickviewScreen) bookmarkCard() string {
+	theme := style.CurrentTheme
+	muted := lipgloss.NewStyle().Foreground(theme.TextMuted)
+	labels := lipgloss.NewStyle().Foreground(theme.TextMuted).Width(10)
+	values := lipgloss.NewStyle().Foreground(theme.TextColor)
+	width := max(min(s.bodyWidth, 60), 20)
+	valueWidth := width - 10
+
+	bookmark := s.bookmark()
+	login, password := bookmark.Login, "none"
+	if login == "" {
+		login = "guest"
+	}
+	if bookmark.Password != "" {
+		password = "••••••••"
+	}
+	row := func(label, value string) string {
+		return labels.Render(label) + values.Render(ansi.Truncate(value, valueWidth, "…"))
+	}
+	lines := []string{
+		lipgloss.NewStyle().Foreground(theme.Highlight).Bold(true).Render(ansi.Truncate(bookmark.Name, width, "…")),
+		muted.Render("Hotline bookmark"),
+		"",
+		row("Address", bookmark.Addr),
+		row("Login", login),
+		row("Password", password),
+	}
+	if s.bookmarkSaved {
+		lines = append(lines, "", lipgloss.NewStyle().Foreground(theme.Success).Render("✓ In your bookmarks"))
+	}
+	// One width for every line, so the panel centers the card, not each line.
+	card := strings.Join(lines, "\n")
+	return lipgloss.NewStyle().Width(lipgloss.Width(card)).Render(card)
+}
+
 func (s *QuickviewScreen) showsText() bool {
 	return !s.loading && s.err == "" && s.content.kind == quickviewText
 }
@@ -237,6 +328,8 @@ func (s *QuickviewScreen) layout() {
 		binding.SetEnabled(s.showsText())
 	}
 	s.keys.Source.SetEnabled(s.showsMarkdown())
+	s.keys.Join.SetEnabled(s.showsBookmark())
+	s.keys.Save.SetEnabled(s.showsBookmark() && !s.bookmarkSaved)
 	if s.source {
 		s.keys.Source.SetHelp("r", "show formatted")
 	} else {
