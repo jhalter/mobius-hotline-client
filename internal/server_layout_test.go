@@ -147,6 +147,15 @@ func TestAdminsAreBoldRedAndOtherUsersAreNotRed(t *testing.T) {
 			if fg := user.GetForeground(); isRed(fg) || fg == (lipgloss.NoColor{}) {
 				t.Fatalf("user name is %v", user.GetForeground())
 			}
+			_, other := userMarker(hotline.User{Name: "someone else", Flags: 0})
+			if other.GetForeground() != user.GetForeground() {
+				t.Fatalf("users have different colors: %v and %v", user.GetForeground(), other.GetForeground())
+			}
+			_, away := userMarker(hotline.User{Name: "pal", Flags: hotline.UserFlagAway})
+			_, awayAdmin := userMarker(hotline.User{Name: "boss", Flags: hotline.UserFlagAdmin | hotline.UserFlagAway})
+			if user.GetFaint() || admin.GetFaint() || !away.GetFaint() || !awayAdmin.GetFaint() || !isRed(awayAdmin.GetForeground()) {
+				t.Fatal("only away users should be dimmed, and an away admin should stay red")
+			}
 		})
 	}
 }

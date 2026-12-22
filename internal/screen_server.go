@@ -479,13 +479,15 @@ func (s *ServerScreen) setFocusOnUserList(focused bool) {
 	s.layout()
 }
 
-// userMarker returns the status glyph and name style for a user.
+// userMarker returns the status glyph and name style for a user: red for
+// administrators and the theme's text color for everyone else, dimmed for
+// those who are away.
 func userMarker(u hotline.User) (string, lipgloss.Style) {
 	theme := style.CurrentTheme
 	isAdmin := u.Flags.Has(hotline.UserFlagAdmin)
 	isAway := u.Flags.Has(hotline.UserFlagAway)
 
-	name := lipgloss.NewStyle().Foreground(style.NickColor(u.Name))
+	name := lipgloss.NewStyle().Foreground(theme.TextColor)
 	marker := lipgloss.NewStyle().Foreground(theme.Success).Render("●")
 	if isAdmin {
 		name = style.AdminUserStyle
