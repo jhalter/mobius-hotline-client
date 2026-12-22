@@ -58,6 +58,19 @@ func fitCases() []screenCase {
 			m.settingsScreen, _ = NewSettingsScreen(m.prefs, m)
 			push(m, ScreenSettings)
 		}},
+		{"icon picker", func(t *testing.T, m *Model, s *ServerSession) {
+			m.settingsScreen, _ = NewSettingsScreen(m.prefs, m)
+			m.settingsScreen.openPicker()
+			push(m, ScreenSettings)
+		}},
+		{"icon picker with pictures", func(t *testing.T, m *Model, s *ServerSession) {
+			m.imageCellsKnown = true
+			m.settingsScreen, _ = NewSettingsScreen(m.prefs, m)
+			m.settingsScreen.openPicker()
+			m.settingsScreen.picker.search.SetValue(long)
+			m.settingsScreen.picker.updateSearch()
+			push(m, ScreenSettings)
+		}},
 		{"logs", func(t *testing.T, m *Model, s *ServerSession) {
 			for range 80 {
 				_, _ = m.debugBuffer.Write([]byte(long + "\n"))

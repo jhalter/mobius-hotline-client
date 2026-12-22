@@ -214,6 +214,19 @@ beneath them.
 Window-size messages are registered at the root. `resizeAllScreens` walks the
 central registries to update every allocated global and session screen.
 
+## User icons
+
+[`internal/usericon`](../internal/usericon/usericon.go) embeds the original
+client's icons, cut from its `cicn` resources, and draws them at any pixel
+size. `Model.iconImage` turns one into a `tea.Image` for a box of cells,
+caching the drawing: Bubble Tea sends a picture to the terminal again when its
+value changes, so a view must return the same value each time. Icons on a
+screen beneath a dialog or panel are swapped for dimmed ones by `dimIcons`.
+
+A form can't say where it drew a field, so the settings screen's `iconField`
+fills the cells for its preview with marker characters, and
+`placeIconPreview` finds them in the rendered panel.
+
 ## Themes
 
 Colors come from `style.CurrentTheme`; the themes are listed in

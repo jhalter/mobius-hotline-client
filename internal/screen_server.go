@@ -498,21 +498,74 @@ func userMarker(u hotline.User) (string, lipgloss.Style) {
 	return marker, name
 }
 
+// userListIconCols is the width of the user list's icon column: as wide as
+// the widest icon in the list, so that names line up, or 0 when the terminal
+// can't draw pictures.
+func (s *ServerScreen) userListIconCols(users []hotline.User) int {
+	if !s.model.terminalDrawsImages() {
+		return 0
+	}
+	cols := iconCols
+	for _, u := range users {
+		cols = max(cols, userIconCols(int(u.Icon)))
+	}
+	return cols
+}
+
+// userRow renders a row of the user list. With an icon column, the icon
+// stands where the status marker otherwise is, and the marker moves to the
+// right edge, only for those who are away or administrators.
+func userRow(u hotline.User, width, iconCols int, selected bool) string {
+	marker, nameStyle := userMarker(u)
+	lead, trail := " "+marker+" ", ""
+	if iconCols > 0 {
+		lead = strings.Repeat(" ", iconCols+2) // the icon is drawn over it
+		if u.Flags.Has(hotline.UserFlagAdmin) || u.Flags.Has(hotline.UserFlagAway) {
+			trail = " " + marker + " "
+		}
+	}
+	nameWidth := max(width-lipgloss.Width(lead)-lipgloss.Width(trail), 0)
+	label := ansi.Truncate(u.Name, nameWidth, "…")
+	if trail != "" {
+		trail = strings.Repeat(" ", max(nameWidth-ansi.StringWidth(label), 0)) + trail
+	}
+	if selected {
+		return style.SelectedRowStyle.Width(width).Render(ansi.Strip(lead) + label + ansi.Strip(trail))
+	}
+	return lead + nameStyle.Render(label) + trail
+}
+
+// userListImages is the icons of the rows of the user list that pane shows,
+// with its first row at (x, y).
+func (s *ServerScreen) userListImages(users []hotline.User, pane viewport.Model, x, y int) []tea.Image {
+	cols := s.userListIconCols(users)
+	if cols == 0 {
+		return nil
+	}
+	top := pane.YOffset()
+	var images []tea.Image
+	for i := top; i < min(top+pane.Height(), len(users)); i++ {
+		opacity := 1.0
+		if users[i].Flags.Has(hotline.UserFlagAway) {
+			opacity = awayIconOpacity
+		}
+		id := int(users[i].Icon)
+		width := userIconCols(id)
+		img := s.model.iconImage(id, width, 1, opacity)
+		img.X, img.Y = x+1+(cols-width)/2, y+i-top
+		images = append(images, img)
+	}
+	return images
+}
+
 // refreshUserList renders the user list into its viewport.
 func (s *ServerScreen) refreshUserList() {
 	users := s.visibleUsers()
 	rows := make([]string, 0, len(users))
 	width := s.userPaneWidth()
+	iconCols := s.userListIconCols(users)
 	for i, u := range users {
-		label := ansi.Truncate(u.Name, width-3, "…")
-		if s.focusOnUserList && i == s.selectedUserIdx {
-			marker, _ := userMarker(u)
-			marker = ansi.Strip(marker)
-			rows = append(rows, style.SelectedRowStyle.Width(width).Render(" "+marker+" "+label))
-			continue
-		}
-		marker, nameStyle := userMarker(u)
-		rows = append(rows, " "+marker+" "+nameStyle.Render(label))
+		rows = append(rows, userRow(u, width, iconCols, s.focusOnUserList && i == s.selectedUserIdx))
 	}
 	s.userViewport.SetContent(strings.Join(rows, "\n"))
 	if s.focusOnUserList && s.selectedUserIdx < len(users) {
@@ -607,6 +660,8 @@ func (s *ServerScreen) View() tea.View {
 	userView := renderPane(paneStyle(), s.focusOnUserList,
 		lipgloss.JoinVertical(lipgloss.Left, header, userPane.View()),
 	)
+	// The first user is inside the pane's border, below its header.
+	images = append(images, s.userListImages(users, userPane, s.chatPaneWidth()+1, userListTop+s.roomStripRows())...)
 	right := userView
 	if widget != "" {
 		right = lipgloss.JoinVertical(lipgloss.Left, userView, widget)

@@ -523,7 +523,7 @@ func TestSettingsScreenHelpAndFormBuilder(t *testing.T) {
 	username, iconID, tracker, downloadDir := "name", "414", "tracker", "/tmp"
 	bell, sounds, mouse, updates, refuseChat := true, false, true, true, false
 	theme := "Hotline"
-	form := buildSettingsForm(&username, &iconID, &tracker, &downloadDir, "", &theme, &bell, &sounds, &mouse, &updates, &refuseChat)
+	form := buildSettingsForm(&username, newIconField(&iconID, func() bool { return false }), &tracker, &downloadDir, "", &theme, &bell, &sounds, &mouse, &updates, &refuseChat)
 	if form == nil || form.Init() == nil || form.View() == "" {
 		t.Fatal("settings form was not fully initialized")
 	}

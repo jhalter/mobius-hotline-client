@@ -510,7 +510,7 @@ func userOptions(prefs *Settings) []byte {
 }
 
 // sendUserOptions tells a server our user preferences. The transaction also
-// sets our name and icon, so it sends the ones the session logged in with.
+// sets our name and icon, so it sends the ones the server knows us by.
 func (m *Model) sendUserOptions(session *ServerSession) tea.Cmd {
 	if session == nil {
 		return nil

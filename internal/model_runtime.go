@@ -71,7 +71,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(updateAvailableMsg{}, m.handleUpdateAvailable)
 
 	m.bannerAnimating = true
-	return tea.Batch(clockTick(), homeBannerFrame(), m.checkForUpdate())
+	return tea.Batch(clockTick(), homeBannerFrame(), m.checkForUpdate(), tea.RequestImageSupport)
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

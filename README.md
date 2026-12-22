@@ -15,6 +15,7 @@ A terminal client for [Hotline](https://en.wikipedia.org/wiki/Hotline_Communicat
 - **A fancy terminal UI.** Built with [Charm](https://charm.land)'s Bubble Tea, Lip Gloss, and Glamour: tabs for several servers at once, color themes, optional mouse support, a help bar on every screen, and Markdown and tables drawn in place.
 - **Sound.** The classic Hotline sound effects for chat, joins, news, and finished transfers, on macOS and Windows.
 - **Inline graphics.** Server banners, including animated ones and the web page they link to, and pictures in Quickview are drawn right in the terminal where it supports the Kitty, iTerm2, or Sixel image protocols (Ghostty, kitty, iTerm2, WezTerm, Windows Terminal, foot, and others).
+- **User icons.** All 649 icons of the original Hotline client, shown beside names in the user list on the same terminals, with a searchable picker in settings.
 - **TLS.** Connect to servers over TLS, file transfers included.
 - **Classic Mac files.** Downloads keep their resource forks (natively on macOS, as AppleDouble files elsewhere), and Quickview reads PICT pictures and Hotline bookmark files, so a server another server offers is a keypress from your bookmarks or a new connection.
 
@@ -91,6 +92,8 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 
 **Transfers:** `↑` / `↓` select a transfer and `x` cancels it, whether it is under way or waiting in the server's download queue.
 
+**Settings:** with the icon field selected, `←` / `→` step through the icons, `space` opens a grid of all of them, and typing a number sets an icon ID directly. In the grid, type to search by name or ID.
+
 ## Configuration
 
 Settings are stored in `~/.mobius-client-config.yaml`. Most of them can be changed from the settings screen (`s` on the home screen), and bookmarks from the bookmarks screen. To use a different file:
@@ -103,7 +106,7 @@ Example:
 
 ```yaml
 Username: unnamed
-IconID: 414
+IconID: 414              # your icon in user lists, one of the original client's
 Tracker: hltracker.com:5498
 EnableBell: false        # ring the terminal bell on new chat messages
 EnableSounds: true       # play classic Hotline sound effects

@@ -289,6 +289,9 @@ func (m *Model) handleImageSupport(msg tea.Msg) (tea.Model, tea.Cmd) {
 			session.quickviewScreen.layout()
 		}
 	}
+	if m.settingsScreen != nil {
+		m.settingsScreen.imageSupportChanged()
+	}
 	return m, nil
 }
 
@@ -406,15 +409,17 @@ func (m *Model) drawScreen(screen Screen, model ScreenModel) tea.View {
 	}
 	view := model.View()
 	underID, underModel := m.underPanel(screen)
-	// The screen beneath shows as dimmed text only: its pictures would show
-	// through around the panel at full strength.
-	under := m.renderScreen(underID, underModel).Content
-	layers := []*lipgloss.Layer{lipgloss.NewLayer(style.Backdrop(padLines(under, m.height), m.width))}
+	// The screen beneath shows as dimmed text and user icons only: its other
+	// pictures would show through around the panel at full strength.
+	under := m.renderScreen(underID, underModel)
+	underIcons, _ := m.dimIcons(under.Images)
+	layers := []*lipgloss.Layer{lipgloss.NewLayer(style.Backdrop(padLines(under.Content, m.height), m.width))}
 
 	if isServerScreen(screen) && len(m.sessions) > 0 {
 		layers = append(layers, lipgloss.NewLayer(m.RenderTabBar()).Z(1))
 	}
-	x, y := m.panelOrigin(screen, view.Content)
+	panel := view.Content
+	x, y := m.panelOrigin(screen, panel)
 	layers = append(layers, lipgloss.NewLayer(view.Content).X(x).Y(y).Z(5))
 
 	view.Content = padLines(lipgloss.NewCompositor(layers...).Render(), m.height)
@@ -423,6 +428,8 @@ func (m *Model) drawScreen(screen Screen, model ScreenModel) tea.View {
 		view.Images[i].X += x
 		view.Images[i].Y += y
 	}
+	area := image.Rect(x, y, x+lipgloss.Width(panel), y+lipgloss.Height(panel))
+	view.Images = append(clipImagesAround(underIcons, area), view.Images...)
 	if view.Cursor != nil {
 		view.Cursor.X += x
 		view.Cursor.Y += y
@@ -616,7 +623,8 @@ func (m *Model) imageScene() imageScene {
 	return scene
 }
 
-// overlayView composites a dialog over a dimmed copy of the screen beneath.
+// overlayView composites a dialog over a dimmed copy of the screen beneath,
+// user icons included.
 func (m *Model) overlayView(dialog string) (string, []tea.Image) {
 	baseID, baseModel := m.baseScreen()
 	// The screen beneath keeps its pictures but not its cursor: typing goes
@@ -630,7 +638,8 @@ func (m *Model) overlayView(dialog string) (string, []tea.Image) {
 		lipgloss.NewLayer(base),
 		lipgloss.NewLayer(dialog).X(area.Min.X).Y(area.Min.Y).Z(5),
 	).Render()
-	return padLines(content, m.height), clipImagesAround(images, area)
+	icons, others := m.dimIcons(images)
+	return padLines(content, m.height), clipImagesAround(append(others, icons...), area)
 }
 
 // labelAt returns the index of the label drawn at cell (x, y) of a rendered

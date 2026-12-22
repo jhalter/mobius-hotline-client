@@ -325,7 +325,7 @@ func TestComposeCounterFollowsTyping(t *testing.T) {
 func TestSettingsToggleButtonsLineUp(t *testing.T) {
 	m := newTestModel(t)
 	// Room for the whole form, whose last toggle used to be cut off.
-	m.width, m.height = 100, 50
+	m.width, m.height = 100, 60
 	screen, _ := NewSettingsScreen(m.prefs, m)
 	var columns []int
 	for _, line := range strings.Split(ansi.Strip(screen.form.View()), "\n") {

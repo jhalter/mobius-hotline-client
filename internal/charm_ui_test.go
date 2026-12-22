@@ -216,17 +216,28 @@ func TestDialogsDrawOverDimmedScreen(t *testing.T) {
 	}
 }
 
+// withoutIcons is images without the user list's icons.
+func withoutIcons(images []tea.Image) []tea.Image {
+	var out []tea.Image
+	for _, img := range images {
+		if _, ok := img.Image.(*iconPicture); !ok {
+			out = append(out, img)
+		}
+	}
+	return out
+}
+
 func TestOverlayHidesOnlyCoveredImages(t *testing.T) {
 	m, session := newServerUITestModel(t)
 	session.serverScreen.SetBanner(session.ID, serverBanner{frames: []image.Image{image.NewRGBA(image.Rect(0, 0, 468, 60))}})
-	if images := m.View().Images; len(images) != 1 || images[0].Y != m.TabBarHeight()+1 || images[0].X != 1 {
+	if images := withoutIcons(m.View().Images); len(images) != 1 || images[0].Y != m.TabBarHeight()+1 || images[0].X != 1 {
 		t.Fatalf("server view images = %#v", images)
 	}
 
 	// A small dialog in the middle leaves the banner at the top visible.
 	m.quickMenuScreen = NewQuickMenuScreen(m)
 	m.PushScreen(ScreenQuickMenu)
-	if images := m.View().Images; len(images) != 1 {
+	if images := withoutIcons(m.View().Images); len(images) != 1 {
 		t.Fatalf("quick menu hid a banner it does not cover: %#v", images)
 	}
 	_, images := m.overlayView(strings.Repeat(strings.Repeat("x", m.width)+"\n", m.height))
@@ -490,7 +501,7 @@ func TestToastsSitBottomRightClearOfTheBanner(t *testing.T) {
 	if newest.Max.Y != screenHeight-toastBottomMargin || newest.Max.X != m.width-1 || older.Max.Y != newest.Min.Y {
 		t.Fatalf("toasts at %v and %v, want stacked up from the bottom-right corner", newest, older)
 	}
-	if images := m.View().Images; len(images) != 1 || images[0].Clip != nil || images[0] != banner {
+	if images := withoutIcons(m.View().Images); len(images) != 1 || images[0].Clip != nil || images[0] != banner {
 		t.Fatalf("toasts changed the banner: %+v", images)
 	}
 }
@@ -579,7 +590,7 @@ func TestBannerHiddenWithoutRealImageSupport(t *testing.T) {
 	}
 
 	_, _ = m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolITerm2, CellWidth: 10, CellHeight: 20})
-	if screen.bannerRows == 0 || len(m.View().Images) != 1 {
+	if screen.bannerRows == 0 || len(withoutIcons(m.View().Images)) != 1 {
 		t.Fatal("banner not shown once the terminal can draw it")
 	}
 }

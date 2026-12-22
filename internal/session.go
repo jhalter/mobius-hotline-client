@@ -44,7 +44,8 @@ type ServerSession struct {
 	userAccess      hotline.AccessBitmap
 	privateMessages []PrivateMessage
 
-	// The name and icon the session logged in with. Updating our user info
+	// The name and icon the server knows us by: the ones the session logged
+	// in with, until a new icon is chosen in Settings. Updating our user info
 	// sends both, and the server takes the name as given.
 	loginName string
 	loginIcon []byte

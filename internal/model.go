@@ -148,6 +148,7 @@ type Model struct {
 	bannerAnimating    bool                // a home banner frame tick is scheduled
 	imageCells         tea.ImageSupportMsg // how the terminal draws images
 	imageCellsKnown    bool                // imageCells came from the terminal
+	icons              iconPictures        // drawings of user icons
 	roundedTabs        bool                // the terminal draws Powerline glyphs, so tabs get rounded ends
 }
 

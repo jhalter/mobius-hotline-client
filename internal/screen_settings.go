@@ -2,6 +2,7 @@ package internal
 
 import (
 	"encoding/binary"
+	"image"
 	"strconv"
 
 	"charm.land/bubbles/v2/help"
@@ -109,8 +110,11 @@ type SettingsCancelledMsg struct{}
 
 // SettingsScreen is a self-contained BubbleTea model for editing settings
 type SettingsScreen struct {
+	model         *Model
 	form          *huh.Form
-	fit           formFit // keeps the form inside the screen
+	iconField     *iconField
+	picker        *iconPicker // shown instead of the form while open
+	fit           formFit     // keeps the form inside the screen
 	width, height int
 	help          help.Model
 	keys          settingsKeyMap
@@ -132,7 +136,7 @@ type SettingsScreen struct {
 // buildSettingsForm creates a Huh form for editing settings
 // defaultDownloadDir is shown as the download directory's placeholder, since
 // leaving the field blank selects it.
-func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, enableUpdateCheck, refusePrivateChat *bool) *huh.Form {
+func buildSettingsForm(username *string, icon *iconField, tracker, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, enableUpdateCheck, refusePrivateChat *bool) *huh.Form {
 	downloadPlaceholder := "Download Directory"
 	if defaultDownloadDir != "" {
 		downloadPlaceholder = defaultDownloadDir
@@ -145,11 +149,7 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDo
 				Placeholder("Your Name").
 				Value(username),
 
-			huh.NewInput().
-				Key("iconID").
-				Title("Icon ID").
-				Placeholder("Icon ID").
-				Value(iconID),
+			icon,
 
 			huh.NewInput().
 				Key("tracker").
@@ -221,6 +221,7 @@ func buildSettingsForm(username, iconID, tracker, downloadDir *string, defaultDo
 // NewSettingsScreen creates a new settings screen with current settings values
 func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 	screen := &SettingsScreen{
+		model:        m,
 		width:        m.width,
 		height:       m.height,
 		help:         style.NewHelp(),
@@ -238,7 +239,8 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 		refusePrivateChat: prefs.RefusePrivateChat,
 	}
 
-	screen.form = buildSettingsForm(&screen.username, &screen.iconID, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse, &screen.enableUpdateCheck, &screen.refusePrivateChat)
+	screen.iconField = newIconField(&screen.iconID, m.terminalDrawsImages)
+	screen.form = buildSettingsForm(&screen.username, screen.iconField, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse, &screen.enableUpdateCheck, &screen.refusePrivateChat)
 
 	cmd := screen.form.Init()
 	screen.fit = newFormFit(screen.form, 50, 6)
@@ -252,17 +254,66 @@ func (s *SettingsScreen) Init() tea.Cmd {
 	return cmd
 }
 
+// openPicker shows the grid of icons, starting at the chosen one.
+func (s *SettingsScreen) openPicker() {
+	id, _ := strconv.Atoi(s.iconID)
+	s.picker = newIconPicker(s.model, id, s.width, s.height)
+}
+
+// updatePicker passes a message to the icon picker and, once an icon is
+// chosen, puts it in the form.
+func (s *SettingsScreen) updatePicker(msg tea.Msg) tea.Cmd {
+	result, cmd := s.picker.update(msg)
+	switch result {
+	case iconPickerChosen:
+		if icon, ok := s.picker.selectedIcon(); ok {
+			s.iconField.set(icon.ID)
+		}
+		s.picker = nil
+		s.redrawForm()
+	case iconPickerClosed:
+		s.picker = nil
+	}
+	return cmd
+}
+
+// redrawForm draws the form again after a field changed other than through
+// the form's Update, since Huh keeps what it drew last.
+func (s *SettingsScreen) redrawForm() {
+	if form, _ := s.form.Update(nil); form != nil {
+		s.form = form.(*huh.Form)
+	}
+}
+
+// imageSupportChanged lays the screen out again once the terminal says how it
+// draws pictures.
+func (s *SettingsScreen) imageSupportChanged() {
+	if s.picker != nil {
+		s.picker.setSize(s.width, s.height)
+	}
+	s.redrawForm()
+}
+
 // Update implements ScreenModel
 func (s *SettingsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		s.SetSize(msg.Width, msg.Height)
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		s.SetSize(size.Width, size.Height)
 		return s, nil
+	}
+	if s.picker != nil {
+		return s, s.updatePicker(msg)
+	}
+	switch msg := msg.(type) {
 
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "esc":
 			return s, func() tea.Msg { return SettingsCancelledMsg{} }
+		case "space":
+			if s.iconField.focused {
+				s.openPicker()
+				return s, nil
+			}
 		case "enter":
 			// First update the form to commit the current field's value
 			form, _ := s.form.Update(msg)
@@ -329,13 +380,27 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 
 // View implements ScreenModel
 func (s *SettingsScreen) View() tea.View {
+	if s.picker != nil {
+		return s.picker.view()
+	}
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
 		s.form.View(),
 		"",
 		s.help.View(s.keys),
 	)
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Settings", content))
+	panel, x, y, rows := placeIconPreview(style.RenderSubscreen(s.width, s.height, "Settings", content))
+	view := tea.NewView(panel)
+	if id := s.iconField.id(); id >= 0 && rows[0] < rows[1] {
+		img := s.model.iconImage(id, previewCols, previewRows, 1)
+		img.X, img.Y = x, y
+		if rows[1]-rows[0] < previewRows {
+			clip := image.Rect(x, rows[0], x+previewCols, rows[1])
+			img.Clip = &clip
+		}
+		view.Images = []tea.Image{img}
+	}
+	return view
 }
 
 // SetSize updates the screen dimensions
@@ -345,6 +410,9 @@ func (s *SettingsScreen) SetSize(width, height int) {
 	if s.form != nil {
 		s.form = s.fit.apply(s.form, width, height)
 	}
+	if s.picker != nil {
+		s.picker.setSize(width, height)
+	}
 }
 
 // restyle takes on the current theme after it changes.
@@ -353,4 +421,7 @@ func (s *SettingsScreen) restyle() {
 		s.form = s.form.WithTheme(style.FormTheme)
 	}
 	s.help.Styles = style.HelpStyles
+	if s.picker != nil {
+		s.picker.restyle()
+	}
 }

@@ -58,7 +58,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.preferencesSavePending() {
 		return m, nil
 	}
-	wasRefusingChat := m.prefs.RefusePrivateChat
+	wasRefusingChat, oldIcon := m.prefs.RefusePrivateChat, m.prefs.IconID
 
 	return m, m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to save preferences",
@@ -91,12 +91,16 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 				themeCmd = m.applyTheme(m.prefs.Theme)
 			}
 
-			// Servers we are on learn of a change to our private chat
-			// preference now; new ones at login.
+			// Servers we are on learn of a change to our icon or private
+			// chat preference now; new ones at login.
 			var optionCmds []tea.Cmd
-			if m.prefs.RefusePrivateChat != wasRefusingChat {
+			iconChanged := m.prefs.IconID != oldIcon
+			if iconChanged || m.prefs.RefusePrivateChat != wasRefusingChat {
 				for _, session := range m.sessions {
 					if session.serverScreen != nil {
+						if iconChanged {
+							session.loginIcon = m.prefs.IconBytes()
+						}
 						optionCmds = append(optionCmds, m.sendUserOptions(session))
 					}
 				}
