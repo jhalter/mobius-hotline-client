@@ -417,29 +417,57 @@ func TestIconPickerFollowsThemeAndTerminal(t *testing.T) {
 	}
 }
 
-func TestSavingANewIconTellsServers(t *testing.T) {
+func TestQuickMenuSettingsChangeUsOnTheServer(t *testing.T) {
 	m, session, conn := newPrivateChatTestModel(t)
 	recordPreferenceWrites(m)
-	m.prefs.IconID = 128
-	save := func(icon int) []hotline.Transaction {
+	m.prefs.Username, m.prefs.IconID = "me", 128
+	want := []byte{0x08, 0x4d} // 2125
+
+	// save opens Settings from the server screen, saves a name and icon, and
+	// returns what the server was told.
+	seen := 0
+	save := func(name, icon string) []hotline.Transaction {
 		t.Helper()
-		_, cmd := m.handleSettingsSavedMsg(SettingsSavedMsg{Username: "someone else", IconID: icon})
+		_, _ = m.Update(ctrlKey('k'))
+		_, cmd := m.Update(keyPress("s"))
+		_, _ = m.Update(cmd())
+		if m.CurrentScreen() != ScreenSettings {
+			t.Fatalf("quick menu led to %v", m.CurrentScreen())
+		}
+		m.settingsScreen.username, m.settingsScreen.iconID = name, icon
+		_, cmd = m.Update(m.settingsScreen.handleSubmit()())
 		_, cmd = m.Update(cmd().(preferencesSavedMsg))
 		runSends(t, m, session, cmd)
-		return sentOfType(t, conn, hotline.TranSetClientUserInfo)
+		if m.CurrentScreen() != ScreenServerUI {
+			t.Fatalf("saving led to %v, not back to the server", m.CurrentScreen())
+		}
+		all := sentOfType(t, conn, hotline.TranSetClientUserInfo)
+		sent := all[seen:]
+		seen = len(all)
+		return sent
 	}
-	if sent := save(128); len(sent) != 0 {
-		t.Fatalf("saving without a new icon sent %#v", sent)
+	check := func(sent []hotline.Transaction, name string) {
+		t.Helper()
+		if len(sent) != 1 {
+			t.Fatalf("sent %d user info updates, want 1", len(sent))
+		}
+		if got := string(sent[0].Field(hotline.FieldUserName).Data); got != name || session.loginName != name {
+			t.Fatalf("server told name %q, session keeps %q, want %q", got, session.loginName, name)
+		}
+		if got := sent[0].Field(hotline.FieldUserIconID).Data; !bytes.Equal(got, want) || !bytes.Equal(session.loginIcon, want) {
+			t.Fatalf("server told icon % x, session keeps % x", got, session.loginIcon)
+		}
 	}
-	sent := save(2125)
-	if len(sent) != 1 {
-		t.Fatalf("sent %d user info updates, want 1", len(sent))
+
+	if sent := save("me", "128"); len(sent) != 0 {
+		t.Fatalf("saving without a change sent %#v", sent)
 	}
-	want := []byte{0x08, 0x4d}
-	if got := sent[0].Field(hotline.FieldUserIconID).Data; !bytes.Equal(got, want) || !bytes.Equal(session.loginIcon, want) {
-		t.Fatalf("server told icon % x, session keeps % x", got, session.loginIcon)
+	check(save("me", "2125"), "me")
+	check(save("Halcyon", "2125"), "Halcyon")
+	if !m.isOwnSpeaker(session, "Halcyon") {
+		t.Fatal("our chat under the new name is not taken as ours")
 	}
-	if string(sent[0].Field(hotline.FieldUserName).Data) != "me" {
-		t.Fatal("changing the icon changed our name on the server")
+	if sent := save(" ", "2125"); len(sent) != 0 || session.loginName != "Halcyon" {
+		t.Fatalf("a blank name was sent: %#v", sent)
 	}
 }

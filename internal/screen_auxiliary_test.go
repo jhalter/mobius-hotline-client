@@ -219,16 +219,16 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 	}
 
 	_, _ = screen.Update(specialKey(tea.KeyUp))
-	if screen.selectedIndex != 2 {
-		t.Fatalf("up wrapped to %d, want 2", screen.selectedIndex)
+	if screen.selectedIndex != 3 {
+		t.Fatalf("up wrapped to %d, want 3", screen.selectedIndex)
 	}
 	_, _ = screen.Update(specialKey(tea.KeyDown))
 	if screen.selectedIndex != 0 {
 		t.Fatalf("down wrapped to %d, want 0", screen.selectedIndex)
 	}
 	_, _ = screen.Update(specialKey(tea.KeyUp))
-	if screen.selectedIndex != 2 {
-		t.Fatalf("up wrapped to %d, want 2", screen.selectedIndex)
+	if screen.selectedIndex != 3 {
+		t.Fatalf("up wrapped to %d, want 3", screen.selectedIndex)
 	}
 
 	for _, tt := range []struct {
@@ -238,6 +238,7 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 		{key: keyPress("j"), want: QuickMenuJoinServerMsg{}},
 		{key: keyPress("b"), want: QuickMenuBookmarksMsg{}},
 		{key: keyPress("t"), want: QuickMenuTrackerMsg{}},
+		{key: keyPress("s"), want: QuickMenuSettingsMsg{}},
 		{key: specialKey(tea.KeyEscape), want: QuickMenuCancelledMsg{}},
 	} {
 		_, cmd := screen.Update(tt.key)
@@ -255,6 +256,10 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 			if _, ok := got.(QuickMenuTrackerMsg); !ok {
 				t.Fatalf("key %q returned %T", tt.key.String(), got)
 			}
+		case QuickMenuSettingsMsg:
+			if _, ok := got.(QuickMenuSettingsMsg); !ok {
+				t.Fatalf("key %q returned %T", tt.key.String(), got)
+			}
 		case QuickMenuCancelledMsg:
 			if _, ok := got.(QuickMenuCancelledMsg); !ok {
 				t.Fatalf("key %q returned %T", tt.key.String(), got)
@@ -262,7 +267,7 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 		}
 	}
 
-	for index, want := range []any{QuickMenuJoinServerMsg{}, QuickMenuBookmarksMsg{}, QuickMenuTrackerMsg{}} {
+	for index, want := range []any{QuickMenuJoinServerMsg{}, QuickMenuBookmarksMsg{}, QuickMenuTrackerMsg{}, QuickMenuSettingsMsg{}} {
 		screen.selectedIndex = index
 		_, cmd := screen.Update(keyPress("enter"))
 		if got := cmd(); reflect.TypeOf(got) != reflect.TypeOf(want) {
@@ -280,7 +285,7 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 		t.Fatalf("quick-menu size = %dx%d", screen.width, screen.height)
 	}
 	view := ansi.Strip(screen.View().Content)
-	for _, text := range []string{"Join Server", "Bookmarks", "Browse Tracker"} {
+	for _, text := range []string{"Join Server", "Bookmarks", "Browse Tracker", "Settings"} {
 		if !strings.Contains(view, text) {
 			t.Fatalf("quick-menu view omitted %q: %q", text, view)
 		}

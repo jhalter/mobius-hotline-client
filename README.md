@@ -62,7 +62,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 
 | Key | Action |
 |-----|--------|
-| `ctrl+k` | Quick menu: join a server, bookmarks, tracker |
+| `ctrl+k` | Quick menu: join a server, bookmarks, tracker, settings (a new name or icon shows right away on the servers you are on) |
 | `F1`–`F10` | Switch to server tab 1–10 |
 | `shift+→` / `shift+←` | Next / previous server tab (also `ctrl+tab` / `ctrl+shift+tab` where the terminal passes them through) |
 | `ctrl+l` | Logs |

@@ -335,7 +335,7 @@ func NewServerScreen(m *Model) *ServerScreen {
 		),
 		QuickMenu: key.NewBinding(
 			key.WithKeys("ctrl+k"),
-			key.WithHelp("ctrl+k", "connect"),
+			key.WithHelp("ctrl+k", "quick menu"),
 		),
 		Quit: key.NewBinding(
 			key.WithKeys("ctrl+q"),

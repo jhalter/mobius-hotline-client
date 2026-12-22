@@ -36,6 +36,7 @@ func (m *Model) registerGlobalScreenActionHandlers() {
 	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuJoinServerMsg{}, m.handleQuickMenuJoinServerAction)
 	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuBookmarksMsg{}, m.handleQuickMenuBookmarksAction)
 	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuTrackerMsg{}, m.handleQuickMenuTrackerAction)
+	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuSettingsMsg{}, m.handleQuickMenuSettingsAction)
 	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuCancelledMsg{}, m.handleQuickMenuCancelledAction)
 
 	m.registerScreenActionHandler(ScreenLogs, LogsCancelledMsg{}, m.handleLogsCancelledAction)
@@ -150,6 +151,13 @@ func (m *Model) handleQuickMenuBookmarksAction(tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) handleQuickMenuTrackerAction(tea.Msg) (tea.Model, tea.Cmd) {
 	m.PopScreen()
 	return m, m.handleHomeTrackerMsg()
+}
+
+func (m *Model) handleQuickMenuSettingsAction(tea.Msg) (tea.Model, tea.Cmd) {
+	if m.PopScreen() == ScreenSettings {
+		return m, nil // already there, perhaps with changes not saved yet
+	}
+	return m, m.handleHomeSettingsMsg()
 }
 
 func (m *Model) handleQuickMenuCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {

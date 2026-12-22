@@ -72,6 +72,7 @@ func globalScreenActionMessages() []tea.Msg {
 		QuickMenuJoinServerMsg{},
 		QuickMenuBookmarksMsg{},
 		QuickMenuTrackerMsg{},
+		QuickMenuSettingsMsg{},
 		QuickMenuCancelledMsg{},
 		LogsCancelledMsg{},
 	}
@@ -100,6 +101,11 @@ func TestQuickMenuRootActionsPopBeforeOpeningDestination(t *testing.T) {
 			action:  QuickMenuTrackerMsg{},
 			want:    []Screen{ScreenSettings, ScreenLoading},
 			wantCmd: true,
+		},
+		{
+			name:   "settings while already there",
+			action: QuickMenuSettingsMsg{},
+			want:   []Screen{ScreenSettings},
 		},
 		{
 			name:   "cancel",

@@ -12,12 +12,25 @@ import (
 type QuickMenuJoinServerMsg struct{}
 type QuickMenuBookmarksMsg struct{}
 type QuickMenuTrackerMsg struct{}
+type QuickMenuSettingsMsg struct{}
 type QuickMenuCancelledMsg struct{}
 
-// QuickMenuScreen is a compact menu for quick access to connection options
+// quickMenuItems are the menu's entries, in order.
+var quickMenuItems = []struct {
+	hotkey, label string
+	msg           tea.Msg
+}{
+	{"j", "Join Server", QuickMenuJoinServerMsg{}},
+	{"b", "Bookmarks", QuickMenuBookmarksMsg{}},
+	{"t", "Browse Tracker", QuickMenuTrackerMsg{}},
+	{"s", "Settings", QuickMenuSettingsMsg{}},
+}
+
+// QuickMenuScreen is a compact menu for reaching another server or the
+// settings from any screen.
 type QuickMenuScreen struct {
 	width, height int
-	selectedIndex int // For arrow key navigation (0=Join, 1=Bookmarks, 2=Tracker)
+	selectedIndex int // index in quickMenuItems
 }
 
 // NewQuickMenuScreen creates a new quick menu screen
@@ -43,7 +56,11 @@ func (s *QuickMenuScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 	case tea.MouseClickMsg:
 		// The root model sends clicks in the dialog's own coordinates.
-		if i, ok := labelAt(s.View().Content, msg.X, msg.Y, -1, quickMenuLabels...); ok {
+		labels := make([]string, len(quickMenuItems))
+		for i, item := range quickMenuItems {
+			labels[i] = item.label
+		}
+		if i, ok := labelAt(s.View().Content, msg.X, msg.Y, -1, labels...); ok {
 			s.selectedIndex = i
 			return s.selectCurrent()
 		}
@@ -59,14 +76,13 @@ func (s *QuickMenuScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 // View renders the quick menu dialog. The root model draws it centered over
 // a dimmed copy of the screen beneath.
 func (s *QuickMenuScreen) View() tea.View {
-	items := []string{
-		s.renderItem(0, "j", quickMenuLabels[0]),
-		s.renderItem(1, "b", quickMenuLabels[1]),
-		s.renderItem(2, "t", quickMenuLabels[2]),
+	var items []string
+	for i, item := range quickMenuItems {
+		items = append(items, s.renderItem(i, item.hotkey, item.label))
 	}
 	hint := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("↑/↓ move · enter open · esc close")
 	menu := lipgloss.JoinVertical(lipgloss.Left, append(items, "", hint)...)
-	return tea.NewView(style.RenderDialog("Connect", menu))
+	return tea.NewView(style.RenderDialog("Quick Menu", menu))
 }
 
 // SetSize updates the screen dimensions
@@ -80,39 +96,32 @@ func (s *QuickMenuScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd)
 	switch msg.String() {
 	case "esc":
 		return s, func() tea.Msg { return QuickMenuCancelledMsg{} }
-	case "j":
-		return s, func() tea.Msg { return QuickMenuJoinServerMsg{} }
-	case "b":
-		return s, func() tea.Msg { return QuickMenuBookmarksMsg{} }
-	case "t":
-		return s, func() tea.Msg { return QuickMenuTrackerMsg{} }
 	case "up", "shift+tab":
-		s.selectedIndex = (s.selectedIndex - 1 + 3) % 3
+		s.selectedIndex = (s.selectedIndex - 1 + len(quickMenuItems)) % len(quickMenuItems)
 		return s, nil
 	case "down", "tab":
-		s.selectedIndex = (s.selectedIndex + 1) % 3
+		s.selectedIndex = (s.selectedIndex + 1) % len(quickMenuItems)
 		return s, nil
 	case "enter":
 		return s.selectCurrent()
+	}
+	for i, item := range quickMenuItems {
+		if msg.String() == item.hotkey {
+			s.selectedIndex = i
+			return s.selectCurrent()
+		}
 	}
 	return s, nil
 }
 
 // selectCurrent triggers the action for the currently selected item
 func (s *QuickMenuScreen) selectCurrent() (ScreenModel, tea.Cmd) {
-	switch s.selectedIndex {
-	case 0:
-		return s, func() tea.Msg { return QuickMenuJoinServerMsg{} }
-	case 1:
-		return s, func() tea.Msg { return QuickMenuBookmarksMsg{} }
-	case 2:
-		return s, func() tea.Msg { return QuickMenuTrackerMsg{} }
+	if s.selectedIndex < 0 || s.selectedIndex >= len(quickMenuItems) {
+		return s, nil
 	}
-	return s, nil
+	msg := quickMenuItems[s.selectedIndex].msg
+	return s, func() tea.Msg { return msg }
 }
-
-// quickMenuLabels are the menu's entries, in order.
-var quickMenuLabels = []string{"Join Server", "Bookmarks", "Browse Tracker"}
 
 // quickMenuWidth is the width of each menu row.
 const quickMenuWidth = 30
