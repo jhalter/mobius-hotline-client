@@ -28,6 +28,7 @@ func (m *Model) registerHandlers(c handlerRegistrar, sid string) {
 
 	c.HandleFunc(hotline.TranAgreed, m.makeSessionHandler(sid, m.HandleTranAgreed))
 	c.HandleFunc(hotline.TranChatMsg, m.makeSessionHandler(sid, m.HandleClientChatMsg))
+	c.HandleFunc(hotline.TranDisconnectMsg, m.makeSessionHandler(sid, m.HandleDisconnectMsg))
 	c.HandleFunc(hotline.TranDownloadBanner, m.makeSessionHandler(sid, m.HandleDownloadBanner))
 	c.HandleFunc(hotline.TranDownloadFile, m.makeSessionHandler(sid, m.HandleDownloadFile))
 	c.HandleFunc(hotline.TranServerBanner, m.makeSessionHandler(sid, m.HandleServerBanner))
@@ -132,6 +133,7 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 	if err != nil {
 		return serverConnectionAttemptMsg{err: connectAttemptError(ctx, request, stepDial, err)}
 	}
+	setTCPKeepalive(conn)
 	if request.useTLS {
 		tlsConn := tls.Client(conn, &tls.Config{InsecureSkipVerify: true})
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
@@ -140,7 +142,6 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 		}
 		conn = tlsConn
 	}
-	setTCPKeepalive(conn)
 	if request.reached != nil {
 		request.reached()
 	}

@@ -71,6 +71,36 @@ func TestKeepaliveCheckSchedulesTheNextCheck(t *testing.T) {
 	}
 }
 
+// The login isn't complete until the user accepts the agreement, except on
+// servers that use the 1.2.3 login flow.
+func TestKeepaliveWaitsForTheAgreement(t *testing.T) {
+	tests := []struct {
+		name               string
+		legacy, submitting bool
+		wantKeepalive      bool
+	}{
+		{name: "agreement on screen"},
+		{name: "agreement accepted", submitting: true, wantKeepalive: true},
+		{name: "1.2.3 login flow", legacy: true, wantKeepalive: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel(t)
+			session := newTestSession("agreement")
+			attachRecordingClient(m, session)
+			now := time.Now()
+			session.noteTraffic(now.Add(-keepaliveAfterQuiet))
+			session.legacyLogin = tt.legacy
+			m.enqueueAgreement(session, "Terms")
+			session.agreementSubmitting = tt.submitting
+
+			if got := m.keepaliveIfQuiet(session, now) != nil; got != tt.wantKeepalive {
+				t.Fatalf("sent keepalive = %v, want %v", got, tt.wantKeepalive)
+			}
+		})
+	}
+}
+
 func TestLoginServerVersion(t *testing.T) {
 	tests := []struct {
 		name  string

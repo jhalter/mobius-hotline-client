@@ -30,6 +30,13 @@ const (
 	// tcpKeepaliveIdle is how long the session's TCP connection idles before
 	// the operating system starts probing it.
 	tcpKeepaliveIdle = 60 * time.Second
+	// tcpKeepaliveInterval and tcpKeepaliveCount are how often a probe that
+	// gets no answer is repeated, and how many go unanswered before the
+	// connection is given up: 11 minutes after it went quiet. They are the
+	// macOS defaults. Go's own, 15 seconds and 9, give up after little more
+	// than 3 minutes, which drops connections that would have recovered.
+	tcpKeepaliveInterval = 75 * time.Second
+	tcpKeepaliveCount    = 8
 )
 
 // keepaliveCheckMsg asks a session whether its connection has been quiet
@@ -54,12 +61,22 @@ func (m *Model) handleKeepaliveCheck(session *ServerSession, check keepaliveChec
 
 // keepaliveIfQuiet returns the command that sends a keepalive if the session's
 // connection has been quiet for keepaliveAfterQuiet at the time now, and nil
-// otherwise.
+// otherwise. It sends none before the login is complete.
 func (m *Model) keepaliveIfQuiet(session *ServerSession, now time.Time) tea.Cmd {
+	if session.awaitingAgreement() {
+		return nil
+	}
 	if now.Sub(session.lastTrafficTime()) < keepaliveAfterQuiet {
 		return nil
 	}
 	return m.sendKeepalive(session)
+}
+
+// awaitingAgreement reports whether the login is waiting for the user to
+// answer the server's agreement. Servers that use the 1.2.3 login flow let the
+// user in without an answer.
+func (s *ServerSession) awaitingAgreement() bool {
+	return !s.legacyLogin && s.hasPendingAgreement && !s.agreementSubmitting
 }
 
 // sendKeepalive sends TranKeepAlive to servers that know it, and asks older
@@ -116,10 +133,15 @@ func (c trafficConn) Write(p []byte) (int, error) {
 }
 
 // setTCPKeepalive has the operating system probe a session connection that
-// idles for tcpKeepaliveIdle. Connections that aren't TCP are left as they
-// are.
+// idles for tcpKeepaliveIdle. It takes the connection as dialed, before any
+// TLS is put on it: connections that aren't TCP are left as they are.
 func setTCPKeepalive(conn net.Conn) {
 	if tcp, ok := conn.(*net.TCPConn); ok {
-		_ = tcp.SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: tcpKeepaliveIdle})
+		_ = tcp.SetKeepAliveConfig(net.KeepAliveConfig{
+			Enable:   true,
+			Idle:     tcpKeepaliveIdle,
+			Interval: tcpKeepaliveInterval,
+			Count:    tcpKeepaliveCount,
+		})
 	}
 }

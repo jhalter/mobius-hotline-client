@@ -253,6 +253,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case outboxSentMsg:
 		return m, m.handleOutboxSent(session, sessionUpdate)
 
+	case serverDisconnectMsg:
+		session.disconnectMessage = sessionUpdate.text
+
 	case keepaliveCheckMsg:
 		return m, m.handleKeepaliveCheck(session, sessionUpdate)
 

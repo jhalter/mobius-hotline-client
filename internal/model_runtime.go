@@ -192,7 +192,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Only show error if client didn't initiate disconnect
 		var cmd tea.Cmd
+		serverSaid := ""
 		if !session.clientDisconnecting {
+			serverSaid = session.disconnectMessage
 			cmd = func() tea.Msg {
 				return errorMsg{text: "Server connection closed."}
 			}
@@ -225,6 +227,15 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if wasVisiblePrivateMessageOrigin || wasVisibleSessionModalOrigin {
 			deferredModalCmd = m.showNextDeferredModal()
+		}
+
+		// What the server said is always shown, after any modal on screen.
+		if serverSaid != "" {
+			if m.soundPlayer != nil {
+				m.soundPlayer.PlayAsync(SoundError)
+			}
+			return m, tea.Batch(deferredModalCmd,
+				m.showOrDeferGlobalModal(ModalTypeError, "Disconnected", serverSaid, []string{"Close"}))
 		}
 
 		// Do not replace an unresolved agreement with a generic disconnect

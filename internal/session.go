@@ -29,6 +29,9 @@ type ServerSession struct {
 	connectionCtx       context.Context
 	connectionCtxCancel context.CancelFunc
 	clientDisconnecting bool
+	// disconnectMessage is what the server said as it disconnected us, or
+	// empty if it has not.
+	disconnectMessage string
 
 	// Transactions waiting to be written, in order, and whether a write
 	// command is in flight; see queueSend.

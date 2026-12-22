@@ -46,6 +46,20 @@ func (m *Model) HandleKeepAlive(ctx context.Context, c *hotline.Client, t *hotli
 	return res, err
 }
 
+// HandleDisconnectMsg handles the server disconnecting us. It keeps what the
+// server says for the user and closes the connection.
+func (m *Model) HandleDisconnectMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
+	text := strings.ReplaceAll(hotlineText(t.Field(hotline.FieldData).Data), "\r", "\n")
+	if strings.TrimSpace(text) == "" {
+		text = "You have been disconnected."
+	}
+	m.send(SessionMsg{
+		SessionID: getSessionIDFromContext(ctx),
+		Msg:       serverDisconnectMsg{text: text},
+	})
+	return nil, c.Close()
+}
+
 func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	now := time.Now().Format(time.RFC850)
 

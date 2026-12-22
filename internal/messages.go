@@ -27,6 +27,12 @@ type disconnectSessionMsg struct {
 	sessionID string
 }
 
+// serverDisconnectMsg carries what a server said as it disconnected us. The
+// session goes with the disconnectSessionMsg that follows.
+type serverDisconnectMsg struct {
+	text string
+}
+
 // chatMsg carries a line of chat. chatID is zero for the public chat and
 // names the private chat the line belongs to otherwise.
 type chatMsg struct {
