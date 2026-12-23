@@ -135,10 +135,7 @@ func fetchQuickview(ctx context.Context, serverAddr string, reply quickviewReply
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
-	handshake := make([]byte, 16)
-	copy(handshake[0:4], hotline.HTXF)
-	copy(handshake[4:8], reply.refNum[:])
-	if err := writeFull(conn, handshake); err != nil {
+	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: reply.refNum}); err != nil {
 		return quickviewContent{}, cancelledOr(ctx, fmt.Errorf("handshake failed: %w", err))
 	}
 

@@ -349,8 +349,10 @@ func TestServerBannerDownload(t *testing.T) {
 	server, client := net.Pipe()
 	go func() {
 		defer func() { _ = server.Close() }()
+		// Type 2 says the connection is for a banner.
 		handshake := make([]byte, 16)
-		if _, err := io.ReadFull(server, handshake); err != nil || string(handshake[:4]) != "HTXF" || string(handshake[4:8]) != "REF1" {
+		if _, err := io.ReadFull(server, handshake); err != nil || string(handshake) != "HTXFREF1\x00\x00\x00\x00\x00\x02\x00\x00" {
+			t.Errorf("banner handshake = %q, %v", handshake, err)
 			return
 		}
 		_, _ = server.Write(picture.Bytes())

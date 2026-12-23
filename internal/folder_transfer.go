@@ -32,11 +32,10 @@ const (
 	folderItemTypeFile   = uint16(0)
 	folderItemTypeFolder = uint16(1)
 
-	folderTransferHandshakeType = uint16(1)
-	maxFolderItemCount          = math.MaxUint16
-	maxFolderItemNameLength     = 255
-	folderResumeHeaderSize      = 42
-	folderResumeForkEntrySize   = 16
+	maxFolderItemCount        = math.MaxUint16
+	maxFolderItemNameLength   = 255
+	folderResumeHeaderSize    = 42
+	folderResumeForkEntrySize = 16
 )
 
 // folderUploadItem is one file or subfolder of a folder upload. relPath is
@@ -51,15 +50,6 @@ type folderUploadItem struct {
 type folderDownloadItem struct {
 	itemType uint16
 	segments []string
-}
-
-func folderTransferHandshake(refNum [4]byte) []byte {
-	handshake := make([]byte, 16)
-	copy(handshake[0:4], hotline.HTXF)
-	copy(handshake[4:8], refNum[:])
-	// handshake[8:12] is the data size, which is zero for folder transfers.
-	binary.BigEndian.PutUint16(handshake[12:14], folderTransferHandshakeType)
-	return handshake
 }
 
 func readFolderAction(r io.Reader) (hotline.FolderAction, error) {
@@ -147,8 +137,8 @@ func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID
 	}()
 
 	// The handshake is followed by the request for the first item.
-	opening := append(folderTransferHandshake(refNum), hotline.FolderActionNextFile.Bytes()...)
-	if err := writeFull(conn, opening); err != nil {
+	header := hotline.TransferHeader{RefNum: refNum, Type: hotline.TransferTypeFolder}
+	if err := sendTransferHeader(conn, header, hotline.FolderActionNextFile.Bytes()...); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, "", fmt.Errorf("handshake failed: %w", err))
 	}
@@ -321,7 +311,7 @@ func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string
 		_ = conn.Close()
 	}()
 
-	if err := writeFull(conn, folderTransferHandshake(refNum)); err != nil {
+	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, Type: hotline.TransferTypeFolder}); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, localRoot, fmt.Errorf("handshake failed: %w", err))
 	}

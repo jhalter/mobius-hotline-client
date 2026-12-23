@@ -154,6 +154,16 @@ func calculateUploadTransferSize(fileSize int64, infoForkSize int, resourceForkS
 	return uint32(total), nil
 }
 
+// sendTransferHeader starts a transfer connection, sending h and then any
+// opening bytes in the same write.
+func sendTransferHeader(w io.Writer, h hotline.TransferHeader, opening ...byte) error {
+	b, err := h.MarshalBinary()
+	if err != nil {
+		return err
+	}
+	return writeFull(w, append(b, opening...))
+}
+
 func writeFull(w io.Writer, data []byte) error {
 	for len(data) > 0 {
 		n, err := w.Write(data)
@@ -288,14 +298,8 @@ func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, 
 	}()
 
 	// Send HTXF handshake
-	handshake := make([]byte, 16)
-	copy(handshake[0:4], hotline.HTXF)                        // Protocol
-	copy(handshake[4:8], refNum[:])                           // Reference number
-	binary.BigEndian.PutUint32(handshake[8:12], transferSize) // Data size
-	// handshake[12:16] is RSVD (zeros)
-
 	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "transferSize", transferSize)
-	if err := writeFull(conn, handshake); err != nil {
+	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, DataSize: transferSize}); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, "", fmt.Errorf("handshake failed: %w", err))
 	}
@@ -776,14 +780,8 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 	}()
 
 	// Send HTXF handshake with total transfer size
-	handshake := make([]byte, 16)
-	copy(handshake[0:4], hotline.HTXF)
-	copy(handshake[4:8], refNum[:])
-	binary.BigEndian.PutUint32(handshake[8:12], totalSize)
-	// handshake[12:16] remains zeros (reserved)
-
 	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "totalSize", totalSize, "fileSize", fileInfo.Size())
-	if err := writeFull(conn, handshake); err != nil {
+	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, DataSize: totalSize}); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("handshake failed: %w", err))
 	}

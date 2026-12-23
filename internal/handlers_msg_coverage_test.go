@@ -108,6 +108,30 @@ func TestAccountSaveDeleteCommandsReportWriteErrors(t *testing.T) {
 	}
 }
 
+// An account that cannot be encoded is reported, and nothing is sent.
+func TestAccountSaveReportsAnAccountTooLongToSend(t *testing.T) {
+	m := newTestModel(t)
+	session := newTestSession("accounts")
+	conn := attachRecordingClient(m, session)
+	m.sessions = []*ServerSession{session}
+	m.activeSessionIndex = 0
+	m.screenHistory = []Screen{ScreenAccounts, ScreenAccountEdit}
+
+	_, cmd := m.handleAccountsSaveMsg(AccountsSaveMsg{Login: "alice", Name: strings.Repeat("a", 65536)})
+	if cmd != nil {
+		runOutbox(t, m, session, cmd)
+	}
+	if got := conn.transactions(t); len(got) != 0 {
+		t.Fatalf("sent %#v", got)
+	}
+	if len(session.submissions) != 0 {
+		t.Fatalf("submissions = %#v, want none waiting", session.submissions)
+	}
+	if !strings.Contains(m.View().Content, "Couldn't save the account") {
+		t.Fatalf("the failure is not shown:\n%s", m.View().Content)
+	}
+}
+
 func TestDownloadReplyHandlerCoversMissingAndActiveTasks(t *testing.T) {
 	m := newTestModel(t)
 	if _, cmd := m.handleDownloadReplyMsg(downloadReplyMsg{}); cmd != nil {

@@ -1,11 +1,9 @@
 package internal
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/binary"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -324,37 +322,15 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 		if field.Type != hotline.FieldData {
 			continue
 		}
-		if len(field.Data) < 2 {
-			m.logger.Warn("Skipping malformed account data", "size", len(field.Data))
+		// A record that ends early is skipped rather than listed with what was read of it.
+		subFields, err := hotline.UnmarshalFields(field.Data)
+		if err != nil {
+			m.logger.Warn("Skipping malformed account data", "size", len(field.Data), "err", err)
 			continue
 		}
 
-		var acct accountItem
-		acct.index = i
-
-		// Parse sub-fields from FieldData using scanner
-		scanner := bufio.NewScanner(bytes.NewReader(field.Data[2:]))
-		scanner.Split(hotline.FieldScanner)
-
-		fieldCount := int(binary.BigEndian.Uint16(field.Data[0:2]))
-
-		// Read each sub-field. A record that ends early, or holds a field that cannot be read,
-		// is skipped rather than listed with what was read of it.
-		complete := true
-		for j := 0; j < fieldCount; j++ {
-			if !scanner.Scan() {
-				m.logger.Warn("Skipping truncated account data", "fields", fieldCount, "read", j, "err", scanner.Err())
-				complete = false
-				break
-			}
-
-			var subField hotline.Field
-			if err := subField.UnmarshalBinary(scanner.Bytes()); err != nil {
-				m.logger.Error("Error reading sub-field", "err", err)
-				complete = false
-				break
-			}
-
+		acct := accountItem{index: i}
+		for _, subField := range subFields {
 			switch subField.Type {
 			case hotline.FieldUserLogin:
 				acct.login = string(hotline.Obfuscate(subField.Data))
@@ -368,10 +344,6 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 				acct.hasPass = len(subField.Data) > 0
 			}
 		}
-		if !complete {
-			continue
-		}
-
 		accounts = append(accounts, acct)
 	}
 
@@ -383,7 +355,7 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 }
 
 // accountUpdate is the request that creates or changes an account.
-func accountUpdate(msg AccountsSaveMsg) hotline.Transaction {
+func accountUpdate(msg AccountsSaveMsg) (hotline.Transaction, error) {
 	var subFields []hotline.Field
 	// To rename an account, the server needs its old login too. Without it,
 	// the new login makes a second account.
@@ -409,17 +381,21 @@ func accountUpdate(msg AccountsSaveMsg) hotline.Transaction {
 			hotline.NewField(hotline.FieldUserPassword, []byte{0}))
 	}
 
-	fieldData := binary.BigEndian.AppendUint16(nil, uint16(len(subFields)))
-	for _, field := range subFields {
-		b, _ := field.MarshalBinary()
-		fieldData = append(fieldData, b...)
+	fieldData, err := hotline.MarshalFields(subFields)
+	if err != nil {
+		return hotline.Transaction{}, err
 	}
-	return hotline.NewTransaction(hotline.TranUpdateUser, hotline.NewField(hotline.FieldData, fieldData))
+	return hotline.NewTransaction(hotline.TranUpdateUser, hotline.NewField(hotline.FieldData, fieldData)), nil
 }
 
 // submitAccountChanges saves the account on the session's server.
 func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg) tea.Cmd {
-	return m.submit(session, accountUpdate(msg), "save the account", submission{
+	const action = "save the account"
+	update, err := accountUpdate(msg)
+	if err != nil {
+		return m.reduceSessionError(session, errorMsg{text: fmt.Sprintf("Couldn't %s: %v", action, err)})
+	}
+	return m.submit(session, update, action, submission{
 		screen:  ScreenAccountEdit,
 		success: "Account saved",
 		list:    ScreenAccounts,
