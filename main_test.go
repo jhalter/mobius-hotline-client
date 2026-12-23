@@ -76,8 +76,11 @@ func TestCreateDefaultConfigWritesReadableDefaults(t *testing.T) {
 	if err := yaml.Unmarshal(data, &got); err != nil {
 		t.Fatalf("Unmarshal() error = %v", err)
 	}
-	if got.Username != internal.DefaultSettings.Username || got.IconID != internal.DefaultSettings.IconID || got.Tracker != internal.DefaultSettings.Tracker {
+	if got.Username != internal.DefaultSettings.Username || got.IconID != internal.DefaultSettings.IconID || !slices.Equal(got.Trackers, internal.DefaultSettings.Trackers) {
 		t.Fatalf("written defaults = %#v, want %#v", got, internal.DefaultSettings)
+	}
+	if !slices.Contains(got.Trackers, "hltracker.com:5498") || !slices.Contains(got.Trackers, "tracker.preterhuman.net:5498") {
+		t.Fatalf("default trackers = %q", got.Trackers)
 	}
 	if !got.EnableSounds {
 		t.Fatal("default config turns sounds off")

@@ -69,7 +69,7 @@ func TestHomeRootRoutesActionsAndNavigation(t *testing.T) {
 
 	t.Run("tracker", func(t *testing.T) {
 		m := newTestModel(t)
-		m.prefs.Tracker = "tracker.invalid"
+		m.prefs.Trackers = []string{"tracker.invalid"}
 		_, cmd := m.Update(HomeTrackerMsg{})
 		if cmd == nil || m.loadingScreen == nil || m.CurrentScreen() != ScreenLoading || m.loadingScreen.message != "Connecting to tracker..." {
 			t.Fatalf("tracker action = cmd %v, loading %v, current %v", cmd != nil, m.loadingScreen != nil, m.CurrentScreen())

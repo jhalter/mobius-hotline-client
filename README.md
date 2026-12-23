@@ -46,7 +46,7 @@ mobius-hotline-client
 
 On first launch the client creates a config file at `~/.mobius-client-config.yaml` with a default username and a bookmark for The Mobius Strip. From the home screen:
 
-- `t` to browse servers listed on the tracker (`hltracker.com:5498` by default)
+- `t` to browse the servers your trackers list (`hltracker.com:5498` and `tracker.preterhuman.net:5498` by default), each server once
 - `b` to open your bookmarks
 - `j` to join a server by address
 - `s` to set your name, icon, sounds, and download folder
@@ -122,7 +122,9 @@ Example:
 ```yaml
 Username: unnamed
 IconID: 414              # your icon in user lists, one of the original client's
-Tracker: hltracker.com:5498
+Trackers:                # servers on more than one are listed once
+  - hltracker.com:5498
+  - tracker.preterhuman.net:5498
 EnableBell: false        # ring the terminal bell on new chat messages
 EnableSounds: true       # play classic Hotline sound effects
 DownloadDir: ""          # defaults to ~/Downloads/Hotline

@@ -325,7 +325,7 @@ func TestQuickMenuMessageTransitions(t *testing.T) {
 
 	t.Run("tracker", func(t *testing.T) {
 		m := newTestModel(t)
-		m.prefs.Tracker = "missing-port"
+		m.prefs.Trackers = []string{"missing-port"}
 		m.PushScreen(ScreenQuickMenu)
 		_, cmd := m.Update(QuickMenuTrackerMsg{})
 		if m.CurrentScreen() != ScreenLoading || m.loadingScreen == nil || cmd == nil {

@@ -17,10 +17,11 @@ func (m *Model) handleTrackerListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil // the user has gone on to something else
 	}
 	// The list takes the place of the loading screen, under any dialog.
-	m.trackerScreen = NewTrackerScreen(msg.(trackerListMsg).servers, m)
+	list := msg.(trackerListMsg)
+	m.trackerScreen = NewTrackerScreen(list.servers, m)
 	m.screenHistory = slices.DeleteFunc(m.screenHistory, func(s Screen) bool { return s == ScreenTracker })
 	m.screenHistory[lastScreen(m.screenHistory, ScreenLoading)] = ScreenTracker
-	return m, nil
+	return m, m.reportTrackerFailures(list.failures)
 }
 
 // trackerServer is a tracker's server as a bookmark: over TLS if it takes
@@ -92,7 +93,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		apply: func(settings Settings) (Settings, bool) {
 			settings.Username = settingsMsg.Username
 			settings.IconID = settingsMsg.IconID
-			settings.Tracker = settingsMsg.Tracker
+			settings.Trackers = settingsMsg.Trackers
 			settings.DownloadDir = settingsMsg.DownloadDir
 			settings.EnableBell = settingsMsg.EnableBell
 			settings.EnableSounds = settingsMsg.EnableSounds
@@ -496,11 +497,15 @@ func (m *Model) handleHomeBookmarksMsg() {
 func (m *Model) handleHomeTrackerMsg() tea.Cmd {
 	m.logger.Info("Browse tracker key pressed")
 	attemptID, ctx := m.startConnectAttempt()
-	loadingCmd := m.showConnectAttemptLoading(attemptID, "Connecting to tracker...")
+	message := "Connecting to tracker..."
+	if len(m.prefs.Trackers) > 1 {
+		message = "Connecting to trackers..."
+	}
+	loadingCmd := m.showConnectAttemptLoading(attemptID, message)
 	// Capture the effect rather than reading mutable model state when the
 	// asynchronous command eventually runs.
 	dialContext := m.resolvedDialContext()
-	return tea.Batch(loadingCmd, fetchTrackerForAttempt(ctx, attemptID, m.prefs.Tracker, dialContext))
+	return tea.Batch(loadingCmd, fetchTrackersForAttempt(ctx, attemptID, slices.Clone(m.prefs.Trackers), dialContext))
 }
 
 func (m *Model) handleHomeSettingsMsg() tea.Cmd {

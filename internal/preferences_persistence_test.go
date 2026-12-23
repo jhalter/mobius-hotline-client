@@ -33,7 +33,7 @@ func TestSaveSettingsAtomicCreatesAndReplacesPrivateFile(t *testing.T) {
 	want := Settings{
 		Username:     "Alice",
 		IconID:       777,
-		Tracker:      "tracker.example:5498",
+		Trackers:     []string{"tracker.example:5498"},
 		DownloadDir:  "/private/downloads",
 		EnableBell:   true,
 		EnableSounds: true,

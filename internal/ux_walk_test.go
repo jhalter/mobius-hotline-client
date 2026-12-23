@@ -52,7 +52,7 @@ func newWalker(t *testing.T, seed uint64) *walker {
 	m := newTestModel(t)
 	m.width, m.height = 100, 30
 	m.preferencesWriter = func(string, Settings) error { return nil }
-	m.prefs.Tracker = walkTracker
+	m.prefs.Trackers = []string{walkTracker}
 	m.prefs.Bookmarks = []Bookmark{{Name: "Spot", Addr: "spot.example:5500"}, {Name: "Rex", Addr: "rex.example:5500"}}
 	m.prefs.LastServers = []Bookmark{{Name: "Old", Addr: "old.example:5500"}}
 	w := &walker{t: t, m: m, rng: rand.New(rand.NewPCG(seed, 1)), later: make(chan tea.Msg, 10000)}

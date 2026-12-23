@@ -108,7 +108,8 @@ type agreementSendResultMsg struct {
 }
 
 type trackerListMsg struct {
-	servers []hotline.ServerRecord
+	servers  []hotline.ServerRecord
+	failures []trackerFailure // the trackers whose servers are missing
 }
 
 type serverConnectedMsg struct {

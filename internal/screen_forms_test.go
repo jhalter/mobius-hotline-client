@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -453,7 +454,7 @@ func TestSettingsScreenConstructionSubmissionAndUpdates(t *testing.T) {
 	prefs := &Settings{
 		Username:     "Alice",
 		IconID:       777,
-		Tracker:      "tracker.example:5498",
+		Trackers:     []string{"tracker.example:5498"},
 		DownloadDir:  "/tmp/downloads",
 		EnableBell:   true,
 		EnableSounds: true,
@@ -462,7 +463,7 @@ func TestSettingsScreenConstructionSubmissionAndUpdates(t *testing.T) {
 	if screen == nil || screen.form == nil || cmd == nil {
 		t.Fatal("settings screen was not fully initialized")
 	}
-	if screen.username != "Alice" || screen.iconID != "777" || screen.tracker != "tracker.example:5498" || screen.downloadDir != "/tmp/downloads" || !screen.enableBell || !screen.enableSounds {
+	if screen.username != "Alice" || screen.iconID != "777" || screen.trackers != "tracker.example:5498" || screen.downloadDir != "/tmp/downloads" || !screen.enableBell || !screen.enableSounds {
 		t.Fatalf("settings fields = %#v", screen)
 	}
 	if got := ansi.Strip(screen.View().Content); !strings.Contains(got, "Settings") || !strings.Contains(got, "Alice") {
@@ -474,12 +475,12 @@ func TestSettingsScreenConstructionSubmissionAndUpdates(t *testing.T) {
 
 	screen.username = "Bob"
 	screen.iconID = "123"
-	screen.tracker = "new-tracker:5498"
+	screen.trackers = "new-tracker:5498, other:5498 new-tracker:5498"
 	screen.downloadDir = "/tmp/new"
 	screen.enableBell = false
 	screen.enableSounds = true
 	saved := runCommandAs[SettingsSavedMsg](t, screen.handleSubmit())
-	if saved.Username != "Bob" || saved.IconID != 123 || saved.Tracker != "new-tracker:5498" || saved.DownloadDir != "/tmp/new" || saved.EnableBell || !saved.EnableSounds {
+	if saved.Username != "Bob" || saved.IconID != 123 || !slices.Equal(saved.Trackers, []string{"new-tracker:5498", "other:5498"}) || saved.DownloadDir != "/tmp/new" || saved.EnableBell || !saved.EnableSounds {
 		t.Fatalf("settings submission = %#v", saved)
 	}
 	screen.iconID = "not-a-number"

@@ -16,12 +16,19 @@ func readConfig(cfgPath string) (*Settings, error) {
 	}()
 
 	// A setting that's on by default stays on when the file leaves it out.
-	prefs := Settings{EnableSounds: true}
+	file := struct {
+		Settings `yaml:",inline"`
+		// Tracker is what files had before there could be several.
+		Tracker string `yaml:"Tracker"`
+	}{Settings: Settings{EnableSounds: true}}
 	decoder := yaml.NewDecoder(fh)
-	if err := decoder.Decode(&prefs); err != nil {
+	if err := decoder.Decode(&file); err != nil {
 		return nil, err
 	}
-	return &prefs, nil
+	if file.Trackers == nil {
+		file.Trackers = migrateTracker(file.Tracker)
+	}
+	return &file.Settings, nil
 }
 
 // preferencesWriteFunc returns the function that writes preferences to disk.

@@ -12,7 +12,8 @@ import (
 	"github.com/jhalter/hotline"
 )
 
-// defaultTracker is the tracker used until the user picks another.
+// defaultTracker is the first of the default trackers, and the example of an
+// address in the right form.
 const defaultTracker = "hltracker.com:5498"
 
 const trackerRetryAdvice = "Try again later, or choose another tracker in Settings."

@@ -171,6 +171,8 @@ func fetchTrackerListWithContext(parent context.Context, tracker string, dialCon
 			return trackerDialError(tracker, err)
 		}
 		defer func() { _ = conn.Close() }()
+		// Reading the list doesn't watch the context, so hang up when it ends.
+		defer context.AfterFunc(parent, func() { _ = conn.Close() })()
 
 		// Set read deadline to prevent hanging
 		if err := conn.SetDeadline(time.Now().Add(trackerConnectionTimeout)); err != nil {

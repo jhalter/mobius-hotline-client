@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"image"
 	"strconv"
+	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -40,7 +41,7 @@ type Settings struct {
 	Username   string     `yaml:"Username"`
 	IconID     int        `yaml:"IconID"`
 	Bookmarks  []Bookmark `yaml:"Bookmarks"`
-	Tracker    string     `yaml:"Tracker"`
+	Trackers   []string   `yaml:"Trackers"`
 	EnableBell bool       `yaml:"EnableBell"`
 	// EnableSounds plays the classic sound effects. It is on by default,
 	// also for a config file that leaves it out; see readConfig.
@@ -66,7 +67,7 @@ const defaultUsername = "unnamed"
 var DefaultSettings = Settings{
 	Username:     defaultUsername,
 	IconID:       414,
-	Tracker:      defaultTracker,
+	Trackers:     defaultTrackers,
 	EnableSounds: true,
 	Bookmarks: []Bookmark{
 		{
@@ -113,7 +114,7 @@ func (cp *Settings) saveBookmark(bookmark Bookmark) {
 type SettingsSavedMsg struct {
 	Username     string
 	IconID       int
-	Tracker      string
+	Trackers     []string
 	DownloadDir  string
 	EnableBell   bool
 	EnableSounds bool
@@ -140,7 +141,7 @@ type SettingsScreen struct {
 	// Form field values (bound to form inputs)
 	username     string
 	iconID       string
-	tracker      string
+	trackers     string // separated by commas
 	downloadDir  string
 	enableBell   bool
 	enableSounds bool
@@ -154,7 +155,7 @@ type SettingsScreen struct {
 // buildSettingsForm creates a Huh form for editing settings
 // defaultDownloadDir is shown as the download directory's placeholder, since
 // leaving the field blank selects it.
-func buildSettingsForm(username *string, icon *iconField, tracker, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, enableUpdateCheck, refusePrivateChat *bool) *huh.Form {
+func buildSettingsForm(username *string, icon *iconField, trackers, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, enableUpdateCheck, refusePrivateChat *bool) *huh.Form {
 	downloadPlaceholder := "Download Directory"
 	if defaultDownloadDir != "" {
 		downloadPlaceholder = defaultDownloadDir
@@ -170,10 +171,11 @@ func buildSettingsForm(username *string, icon *iconField, tracker, downloadDir *
 			icon,
 
 			huh.NewInput().
-				Key("tracker").
-				Title("Tracker").
-				Placeholder("Tracker URL").
-				Value(tracker),
+				Key("trackers").
+				Title("Trackers").
+				Description("Separate them with commas.").
+				Placeholder(defaultTracker).
+				Value(trackers),
 
 			huh.NewInput().
 				Key("downloadDir").
@@ -246,7 +248,7 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 		keys:         newSettingsKeyMap(),
 		username:     prefs.Username,
 		iconID:       strconv.Itoa(prefs.IconID),
-		tracker:      prefs.Tracker,
+		trackers:     strings.Join(prefs.Trackers, ", "),
 		downloadDir:  prefs.DownloadDir,
 		enableBell:   prefs.EnableBell,
 		enableSounds: prefs.EnableSounds,
@@ -263,7 +265,7 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 // buildForm makes the form, showing the screen's current values.
 func (s *SettingsScreen) buildForm() tea.Cmd {
 	s.iconField = newIconField(&s.iconID, s.model.terminalDrawsImages)
-	s.form = buildSettingsForm(&s.username, s.iconField, &s.tracker, &s.downloadDir, s.model.defaultDownloadDir, &s.theme, &s.enableBell, &s.enableSounds, &s.enableMouse, &s.enableUpdateCheck, &s.refusePrivateChat)
+	s.form = buildSettingsForm(&s.username, s.iconField, &s.trackers, &s.downloadDir, s.model.defaultDownloadDir, &s.theme, &s.enableBell, &s.enableSounds, &s.enableMouse, &s.enableUpdateCheck, &s.refusePrivateChat)
 	cmd := s.form.Init()
 	s.fit = newFormFit(s.form, 50, 6)
 	s.form = s.fit.apply(s.form, s.width, s.height)
@@ -377,7 +379,7 @@ func (s *SettingsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 func (s *SettingsScreen) handleSubmit() tea.Cmd {
 	// Read values from struct fields (bound to form inputs)
 	username := s.username
-	tracker := s.tracker
+	trackers := parseTrackers(s.trackers)
 	downloadDir := s.downloadDir
 	enableBell := s.enableBell
 	enableSounds := s.enableSounds
@@ -395,7 +397,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 		return SettingsSavedMsg{
 			Username:     username,
 			IconID:       iconID,
-			Tracker:      tracker,
+			Trackers:     trackers,
 			DownloadDir:  downloadDir,
 			EnableBell:   enableBell,
 			EnableSounds: enableSounds,

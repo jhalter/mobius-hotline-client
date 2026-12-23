@@ -174,7 +174,7 @@ func TestSettingsAndBookmarkHandlersPersistState(t *testing.T) {
 	_, _ = m.Update(SettingsSavedMsg{
 		Username:     "Alice",
 		IconID:       128,
-		Tracker:      "tracker.example:5498",
+		Trackers:     []string{"tracker.example:5498"},
 		DownloadDir:  "/downloads",
 		EnableBell:   true,
 		EnableSounds: false,

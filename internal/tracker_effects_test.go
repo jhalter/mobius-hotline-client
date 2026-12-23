@@ -231,7 +231,7 @@ func TestTrackerEffectsDeadlineFailureClosesConnection(t *testing.T) {
 
 func TestTrackerEffectsHomeCommandCapturesInjectedDial(t *testing.T) {
 	m := newTestModel(t)
-	m.prefs.Tracker = "captured.example:5498"
+	m.prefs.Trackers = []string{"captured.example:5498"}
 	firstCalls, replacementCalls := 0, 0
 	m.networkDial = func(context.Context, string, string) (net.Conn, error) {
 		firstCalls++

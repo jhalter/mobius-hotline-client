@@ -73,11 +73,11 @@ func TestTrackerDownShowsPlainMessageAndLogsCause(t *testing.T) {
 	m := newTestModel(t)
 	var logged bytes.Buffer
 	m.logger = slog.New(slog.NewTextHandler(&logged, nil))
-	m.prefs.Tracker = "tracker.example:5498"
+	m.prefs.Trackers = []string{"tracker.example:5498"}
 
 	attemptID, ctx := m.startConnectAttempt()
 	m.showConnectAttemptLoading(attemptID, "Connecting to tracker...")
-	result := fetchTrackerForAttempt(ctx, attemptID, m.prefs.Tracker, func(context.Context, string, string) (net.Conn, error) {
+	result := fetchTrackersForAttempt(ctx, attemptID, m.prefs.Trackers, func(context.Context, string, string) (net.Conn, error) {
 		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}
 	})()
 	_, _ = m.Update(result)

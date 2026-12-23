@@ -95,10 +95,10 @@ func (m *Model) handleLoadingCancelledMsgHandler(msg tea.Msg) (tea.Model, tea.Cm
 	return m, nil
 }
 
-// fetchTrackerForAttempt runs the tracker fetch and tags its result with the
+// fetchTrackersForAttempt runs the tracker fetch and tags its result with the
 // attempt.
-func fetchTrackerForAttempt(ctx context.Context, attemptID uint64, tracker string, dial dialContextFunc) tea.Cmd {
-	fetch := fetchTrackerListWithContext(ctx, tracker, dial)
+func fetchTrackersForAttempt(ctx context.Context, attemptID uint64, trackers []string, dial dialContextFunc) tea.Cmd {
+	fetch := fetchTrackers(ctx, trackers, dial, trackerGrace)
 	return func() tea.Msg {
 		return trackerFetchResultMsg{attemptID: attemptID, msg: fetch()}
 	}
