@@ -38,6 +38,7 @@ func NewLegacyNewsPostScreen(m *Model) (*LegacyNewsPostScreen, tea.Cmd) {
 		WithWidth(45).
 		WithShowHelp(false).
 		WithShowErrors(false).
+		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
 	screen := &LegacyNewsPostScreen{

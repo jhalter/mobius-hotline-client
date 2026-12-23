@@ -134,34 +134,37 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+q":
 			return m, m.quit()
 		case "ctrl+l":
-			m.logsScreen = NewLogsScreen(m.debugBuffer, m)
-			m.PushScreen(ScreenLogs)
+			m.toggleGlobalScreen(ScreenLogs, func() { m.logsScreen = NewLogsScreen(m.debugBuffer, m) })
 			return m, nil
+		case "ctrl+c":
+			// The news uses it for a new category. Anywhere else it is likely
+			// meant to quit.
+			if m.visibleScreen() != ScreenNews || m.activeSession().newsScreen.IsViewingCategory() {
+				return m, m.pushToast(toastInfo, "ctrl+q quits")
+			}
 		// Tab switching shortcuts (F1 through F9, F10 for 10th)
 		case "f1":
-			return m, m.switchToSession(0)
+			return m, m.showSession(0)
 		case "f2":
-			return m, m.switchToSession(1)
+			return m, m.showSession(1)
 		case "f3":
-			return m, m.switchToSession(2)
+			return m, m.showSession(2)
 		case "f4":
-			return m, m.switchToSession(3)
+			return m, m.showSession(3)
 		case "f5":
-			return m, m.switchToSession(4)
+			return m, m.showSession(4)
 		case "f6":
-			return m, m.switchToSession(5)
+			return m, m.showSession(5)
 		case "f7":
-			return m, m.switchToSession(6)
+			return m, m.showSession(6)
 		case "f8":
-			return m, m.switchToSession(7)
+			return m, m.showSession(7)
 		case "f9":
-			return m, m.switchToSession(8)
+			return m, m.showSession(8)
 		case "f10":
-			return m, m.switchToSession(9)
+			return m, m.showSession(9)
 		case "ctrl+k":
-			// Show quick menu only when NOT on a server screen (which uses ctrl+n for News)
-			m.quickMenuScreen = NewQuickMenuScreen(m)
-			m.PushScreen(ScreenQuickMenu)
+			m.toggleGlobalScreen(ScreenQuickMenu, func() { m.quickMenuScreen = NewQuickMenuScreen(m) })
 			return m, nil
 
 		// Cycle server tabs. Many terminals (iTerm2, Terminal.app) keep

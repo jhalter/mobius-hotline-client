@@ -124,7 +124,7 @@ func (m *Model) handleJoinServerBookmarkCreatedAction(msg tea.Msg) (tea.Model, t
 }
 
 func (m *Model) handleJoinServerCancelledAction(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.handleJoinServerCancelledMsg(msg.(JoinServerCancelledMsg))
+	m.PopScreen()
 	return m, nil
 }
 
@@ -138,7 +138,9 @@ func (m *Model) handleFilePickerCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleQuickMenuJoinServerAction(tea.Msg) (tea.Model, tea.Cmd) {
-	m.PopScreen()
+	if m.PopScreen() == ScreenJoinServer && m.joinServerScreen.mode == JoinServerModeConnect {
+		return m, nil // already there, perhaps with a server typed in
+	}
 	return m, m.handleHomeJoinServerMsg()
 }
 

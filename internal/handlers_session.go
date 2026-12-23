@@ -416,10 +416,7 @@ func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modalScreen.setAgreementNotice(errorMessage.text)
 		return m, nil
 	}
-	// Pop loading screen if it's active, so error modal replaces it properly
-	if m.CurrentScreen() == ScreenLoading {
-		m.PopScreen()
-	}
+	m.popFinishedLoadingScreen()
 	return m, m.showOrDeferGlobalModal(ModalTypeError, "✖ Error", errorMessage.text, []string{"Close"})
 }
 
@@ -435,9 +432,7 @@ func (m *Model) reduceSessionError(session *ServerSession, errorMessage errorMsg
 		m.modalScreen.setAgreementNotice(errorMessage.text)
 		return nil
 	}
-	if m.CurrentScreen() == ScreenLoading {
-		m.PopScreen()
-	}
+	m.popFinishedLoadingScreen()
 	return m.showOrDeferSessionModal(session, ModalTypeError, "✖ Error", errorMessage.text, []string{"Close"})
 }
 
@@ -563,8 +558,8 @@ func (m *Model) advanceAgreementModal() tea.Cmd {
 func (m *Model) showAgreementModal(sessionID, text string, token uint64, replace bool) tea.Cmd {
 	// Only remove a loading screen when it belongs to the session whose
 	// agreement is being shown.
-	if session := m.activeSession(); session != nil && session.ID == sessionID && m.CurrentScreen() == ScreenLoading {
-		m.PopScreen()
+	if session := m.activeSession(); session != nil && session.ID == sessionID {
+		m.popFinishedLoadingScreen()
 	}
 	m.modalScreen = NewModalScreen(
 		ModalTypeAgreement,

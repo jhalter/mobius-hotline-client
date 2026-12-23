@@ -1,6 +1,10 @@
 package internal
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"slices"
+
+	tea "charm.land/bubbletea/v2"
+)
 
 // send queues a message for the Bubble Tea update loop. messageSink is a
 // lightweight test seam; production code uses the running program.
@@ -68,6 +72,29 @@ func (m *Model) PopScreen() Screen {
 		session.PopScreen()
 	}
 	return m.screenHistory[len(m.screenHistory)-1]
+}
+
+// openGlobalScreen shows a screen that belongs to no server, on top of where
+// the user is, so closing it goes back there. There is one of each, so one
+// that is already open further back moves to the top.
+func (m *Model) openGlobalScreen(screen Screen) {
+	m.screenHistory = slices.DeleteFunc(m.screenHistory, func(s Screen) bool { return s == screen })
+	m.PushScreen(screen)
+}
+
+// toggleGlobalScreen closes the screen when it is the one shown, and
+// otherwise calls open and shows it, in place of the quick menu if that is
+// open.
+func (m *Model) toggleGlobalScreen(screen Screen, open func()) {
+	switch m.CurrentScreen() {
+	case screen:
+		m.PopScreen()
+		return
+	case ScreenQuickMenu:
+		m.PopScreen()
+	}
+	open()
+	m.openGlobalScreen(screen)
 }
 
 // visibleScreen returns the concrete screen currently displayed. Root history
@@ -144,12 +171,28 @@ func (m *Model) switchToSession(index int) tea.Cmd {
 	return m.showNextDeferredModal()
 }
 
+// showSession switches to the session at the given index and, from a screen
+// that belongs to no server, goes to it. A form keeps the screen, so what was
+// typed isn't lost, and an upload goes to the server it was chosen for.
+func (m *Model) showSession(index int) tea.Cmd {
+	if index < 0 || index >= len(m.sessions) {
+		return nil
+	}
+	switch m.CurrentScreen() {
+	case ScreenJoinServer, ScreenSettings, ScreenFilePicker:
+		return nil
+	case ScreenHome, ScreenBookmarks, ScreenTracker, ScreenLogs:
+		m.screenHistory = []Screen{m.sessions[index].CurrentScreen()}
+	}
+	return m.switchToSession(index)
+}
+
 // switchToNextSession cycles to the next session
 func (m *Model) switchToNextSession() tea.Cmd {
 	if len(m.sessions) == 0 {
 		return nil
 	}
-	return m.switchToSession((m.activeSessionIndex + 1) % len(m.sessions))
+	return m.showSession((m.activeSessionIndex + 1) % len(m.sessions))
 }
 
 // switchToPreviousSession cycles to the previous session
@@ -161,7 +204,7 @@ func (m *Model) switchToPreviousSession() tea.Cmd {
 	if index < 0 {
 		index = len(m.sessions) - 1
 	}
-	return m.switchToSession(index)
+	return m.showSession(index)
 }
 
 // removeSession removes the session at the given index and adjusts activeSessionIndex

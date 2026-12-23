@@ -12,13 +12,18 @@ import (
 )
 
 func (m *Model) handleTrackerListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Pop loading screen if it's active
-	if m.CurrentScreen() == ScreenLoading {
-		m.PopScreen()
-	}
+	m.retireConnectionLoadingScreen()
 	trackerMessage := msg.(trackerListMsg)
 	m.trackerScreen = NewTrackerScreen(trackerMessage.servers, m)
-	m.ReplaceScreen(ScreenTracker)
+	// A dialog that opened while the tracker answered stays on top.
+	dialog := m.CurrentScreen() == ScreenModal
+	if dialog {
+		m.PopScreen()
+	}
+	m.openGlobalScreen(ScreenTracker)
+	if dialog {
+		m.PushScreen(ScreenModal)
+	}
 	return m, nil
 }
 
@@ -40,16 +45,15 @@ func (m *Model) handleTrackerServerSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd)
 		hotline.GuestAccount,
 		"",
 		useTLS,
-		ScreenTracker,
 		m,
 	)
-	m.ReplaceScreen(ScreenJoinServer)
+	m.openGlobalScreen(ScreenJoinServer)
 
 	return m, cmd
 }
 
 func (m *Model) handleTrackerCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.NavigateTo(ScreenHome)
+	m.PopScreen()
 	return m, nil
 }
 
@@ -136,10 +140,9 @@ func (m *Model) handleBookmarkSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		bm.Login,
 		bm.Password,
 		bm.TLS,
-		ScreenBookmarks,
 		m,
 	)
-	m.ReplaceScreen(ScreenJoinServer)
+	m.openGlobalScreen(ScreenJoinServer)
 
 	return m, cmd
 }
@@ -151,7 +154,7 @@ func (m *Model) handleBookmarkEditMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Create join server screen for editing bookmark
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForEdit(bm, bookmarkMsg.Index, m)
-	m.ReplaceScreen(ScreenJoinServer)
+	m.openGlobalScreen(ScreenJoinServer)
 
 	return m, cmd
 }
@@ -160,13 +163,13 @@ func (m *Model) handleBookmarkCreateMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Create join server screen for creating new bookmark
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForCreate(m)
-	m.ReplaceScreen(ScreenJoinServer)
+	m.openGlobalScreen(ScreenJoinServer)
 
 	return m, cmd
 }
 
 func (m *Model) handleBookmarkCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.NavigateTo(ScreenHome)
+	m.PopScreen()
 	return m, nil
 }
 
@@ -187,7 +190,7 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 		return m.savePreferencesThen(preferencesSaveRequest{
 			failure: "Failed to save bookmark",
 			apply: func(settings Settings) (Settings, bool) {
-				settings.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
+				settings.saveBookmark(Bookmark{Name: msg.Name, Addr: msg.Addr, Login: msg.Login, Password: msg.Password, TLS: msg.TLS})
 				return settings, true
 			},
 			onSaved: func() tea.Cmd {
@@ -347,7 +350,7 @@ func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg)
 			settings.Bookmarks[msg.Index].TLS = msg.TLS
 			return settings, true
 		},
-		onSaved: m.closeBookmarkForm,
+		onSaved: func() tea.Cmd { return m.closeBookmarkForm(msg.Index) },
 	})
 }
 
@@ -361,31 +364,19 @@ func (m *Model) handleJoinServerBookmarkCreatedMsg(msg JoinServerBookmarkCreated
 			settings.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
 			return settings, true
 		},
-		onSaved: m.closeBookmarkForm,
+		onSaved: func() tea.Cmd { return m.closeBookmarkForm(len(m.prefs.Bookmarks) - 1) },
 	})
 }
 
 // closeBookmarkForm returns from the bookmark form to a refreshed bookmark
-// list once the bookmark is saved.
-func (m *Model) closeBookmarkForm() tea.Cmd {
+// list, on the bookmark at index, once the bookmark is saved.
+func (m *Model) closeBookmarkForm(index int) tea.Cmd {
 	m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
+	m.bookmarkScreen.list.Select(index)
 	if m.CurrentScreen() == ScreenJoinServer {
 		m.PopScreen()
 	}
 	return nil
-}
-
-func (m *Model) handleJoinServerCancelledMsg(msg JoinServerCancelledMsg) {
-	// Return to the page we came from
-	if msg.BackPage != ScreenHome {
-		// Refresh bookmark screen if returning there
-		if msg.BackPage == ScreenBookmarks {
-			m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
-		}
-		m.NavigateTo(msg.BackPage)
-	} else {
-		m.NavigateTo(ScreenHome)
-	}
 }
 
 func (m *Model) handleBookmarkDeletedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -441,13 +432,13 @@ func preferenceErrorCommand(action string, err error) tea.Cmd {
 func (m *Model) handleHomeJoinServerMsg() tea.Cmd {
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreen(m)
-	m.PushScreen(ScreenJoinServer)
+	m.openGlobalScreen(ScreenJoinServer)
 	return cmd
 }
 
 func (m *Model) handleHomeBookmarksMsg() {
 	m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
-	m.PushScreen(ScreenBookmarks)
+	m.openGlobalScreen(ScreenBookmarks)
 }
 
 func (m *Model) handleHomeTrackerMsg() tea.Cmd {
@@ -463,6 +454,6 @@ func (m *Model) handleHomeTrackerMsg() tea.Cmd {
 func (m *Model) handleHomeSettingsMsg() tea.Cmd {
 	var cmd tea.Cmd
 	m.settingsScreen, cmd = NewSettingsScreen(m.prefs, m)
-	m.PushScreen(ScreenSettings)
+	m.openGlobalScreen(ScreenSettings)
 	return cmd
 }

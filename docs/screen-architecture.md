@@ -117,6 +117,17 @@ root stack and mirror session-owned navigation into the active session.
 `Model.currentScreen` then selects either a global screen or the active
 session's current screen model.
 
+Screens that belong to no server, such as Bookmarks, open with
+`openGlobalScreen` and close with `PopScreen`, so `esc` goes back to where the
+user was, server or home. There is one of each, so opening one that is already
+in the history moves it to the top. `showSession` handles the tab keys: from a
+global screen it goes to the server, and in a form it does nothing, so what
+was typed is kept.
+
+Forms start from `newFormKeyMap`, which turns off Huh's `ctrl+c`. A submitted
+Huh form draws nothing, so a form the user can come back to, when connecting
+or saving fails, is built again from its values as it is submitted.
+
 ## Root update and view routing
 
 `Model.Update` processes a message in this order:
@@ -292,7 +303,8 @@ Keep ownership boundaries clear:
 - Server connections and tracker fetches are connection attempts
   ([`internal/connect_attempts.go`](../internal/connect_attempts.go)). Each
   has an ID, recorded on its loading screen, and a context bounded by
-  `connectTimeout`. Dismissing the loading screen cancels that attempt, and a
+  `connectTimeout`. An error from elsewhere opens over the loading screen and
+  leaves the attempt running. Dismissing the loading screen cancels it, and a
   result for an attempt that is no longer tracked is dropped, closing any
   connection it made.
 - Hotline transaction callbacks in

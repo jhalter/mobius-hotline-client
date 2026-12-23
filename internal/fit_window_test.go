@@ -37,6 +37,11 @@ func fitCases() []screenCase {
 			m.joinServerScreen, _ = NewJoinServerScreen(m)
 			push(m, ScreenJoinServer)
 		}},
+		{"join server without an address", func(t *testing.T, m *Model, s *ServerSession) {
+			m.joinServerScreen, _ = NewJoinServerScreen(m)
+			_, _ = m.joinServerScreen.Update(specialKey(tea.KeyEnter))
+			push(m, ScreenJoinServer)
+		}},
 		{"bookmarks", func(t *testing.T, m *Model, s *ServerSession) {
 			var bookmarks []Bookmark
 			for i := range 30 {

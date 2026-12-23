@@ -91,6 +91,20 @@ func (cp *Settings) AddBookmark(name, addr, login, pass string, useTLS bool) {
 	cp.Bookmarks = append(cp.Bookmarks, Bookmark{Name: name, Addr: addr, Login: login, Password: pass, TLS: useTLS})
 }
 
+// saveBookmark adds a bookmark, or, when there is already one for the server
+// and login, such as from an earlier try, gives that one the new password.
+func (cp *Settings) saveBookmark(bookmark Bookmark) {
+	for i, saved := range cp.Bookmarks {
+		if sameBookmarkServer(saved, bookmark) {
+			if bookmark.Password != "" {
+				cp.Bookmarks[i].Password = bookmark.Password
+			}
+			return
+		}
+	}
+	cp.Bookmarks = append(cp.Bookmarks, bookmark)
+}
+
 // Messages sent from SettingsScreen to parent
 type SettingsSavedMsg struct {
 	Username     string
@@ -239,13 +253,25 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 		refusePrivateChat: prefs.RefusePrivateChat,
 	}
 
-	screen.iconField = newIconField(&screen.iconID, m.terminalDrawsImages)
-	screen.form = buildSettingsForm(&screen.username, screen.iconField, &screen.tracker, &screen.downloadDir, m.defaultDownloadDir, &screen.theme, &screen.enableBell, &screen.enableSounds, &screen.enableMouse, &screen.enableUpdateCheck, &screen.refusePrivateChat)
+	return screen, screen.buildForm()
+}
 
-	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 6)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+// buildForm makes the form, showing the screen's current values.
+func (s *SettingsScreen) buildForm() tea.Cmd {
+	s.iconField = newIconField(&s.iconID, s.model.terminalDrawsImages)
+	s.form = buildSettingsForm(&s.username, s.iconField, &s.tracker, &s.downloadDir, s.model.defaultDownloadDir, &s.theme, &s.enableBell, &s.enableSounds, &s.enableMouse, &s.enableUpdateCheck, &s.refusePrivateChat)
+	cmd := s.form.Init()
+	s.fit = newFormFit(s.form, 50, 6)
+	s.form = s.fit.apply(s.form, s.width, s.height)
+	return cmd
+}
+
+// submit sends the settings and makes the form anew: the user comes back to
+// it if saving fails, and Huh draws nothing for a submitted form.
+func (s *SettingsScreen) submit() tea.Cmd {
+	cmd := s.handleSubmit()
+	_ = s.buildForm() // only starts the cursor blinking
+	return cmd
 }
 
 // Init implements tea.Model
@@ -323,7 +349,7 @@ func (s *SettingsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 			// Then submit the form immediately
 			s.form.NextGroup()
 			if s.form.State == huh.StateCompleted {
-				return s, s.handleSubmit()
+				return s, s.submit()
 			}
 			return s, nil
 		}
@@ -337,7 +363,7 @@ func (s *SettingsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 	// Check if form is complete
 	if s.form.State == huh.StateCompleted {
-		return s, s.handleSubmit()
+		return s, s.submit()
 	}
 
 	return s, cmd

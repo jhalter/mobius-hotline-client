@@ -1,6 +1,9 @@
 package internal
 
 import (
+	"errors"
+	"strings"
+
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -69,9 +72,7 @@ type JoinServerBookmarkCreatedMsg struct {
 	TLS      bool
 }
 
-type JoinServerCancelledMsg struct {
-	BackPage Screen
-}
+type JoinServerCancelledMsg struct{}
 
 // JoinServerScreen is a self-contained BubbleTea model for the join server form
 type JoinServerScreen struct {
@@ -79,7 +80,6 @@ type JoinServerScreen struct {
 	fit                  formFit // keeps the form inside the screen
 	mode                 JoinServerMode
 	editingBookmarkIndex int
-	backPage             Screen
 	width, height        int
 	help                 help.Model
 	keys                 joinServerKeyMap
@@ -96,7 +96,7 @@ type JoinServerScreen struct {
 // enterSubmitsKeyMap creates a keymap where Enter submits the form immediately
 // instead of tabbing through fields.
 func enterSubmitsKeyMap() *huh.KeyMap {
-	km := huh.NewDefaultKeyMap()
+	km := newFormKeyMap()
 	// Remove enter from Next so it only navigates with tab
 	km.Input.Next = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "next"))
 	km.Confirm.Next = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "next"))
@@ -104,6 +104,15 @@ func enterSubmitsKeyMap() *huh.KeyMap {
 	km.Input.Submit = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "connect"))
 	km.Confirm.Submit = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "connect"))
 	return km
+}
+
+// validateServerAddress refuses a blank address, which would connect to this
+// computer.
+func validateServerAddress(addr string) error {
+	if strings.TrimSpace(addr) == "" {
+		return errors.New("enter a server address")
+	}
+	return nil
 }
 
 // buildJoinServerForm creates a Huh form based on the mode and initial values
@@ -123,7 +132,8 @@ func buildJoinServerForm(mode JoinServerMode, name, server, login, password *str
 				Key("server").
 				Title("Server").
 				Placeholder("hostname:port").
-				Value(server),
+				Value(server).
+				Validate(validateServerAddress),
 
 			huh.NewInput().
 				Key("login").
@@ -152,7 +162,8 @@ func buildJoinServerForm(mode JoinServerMode, name, server, login, password *str
 				Key("server").
 				Title("Server").
 				Placeholder("server:port").
-				Value(server),
+				Value(server).
+				Validate(validateServerAddress),
 
 			huh.NewInput().
 				Key("login").
@@ -196,27 +207,20 @@ func NewJoinServerScreen(m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen := &JoinServerScreen{
 		mode:                 JoinServerModeConnect,
 		editingBookmarkIndex: -1,
-		backPage:             ScreenHome,
 		width:                m.width,
 		height:               m.height,
 		help:                 style.NewHelp(),
 		keys:                 newJoinServerKeyMap(),
 	}
 
-	screen.form = buildJoinServerForm(JoinServerModeConnect, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
-
-	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 6)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+	return screen, screen.buildForm()
 }
 
 // NewJoinServerScreenForConnect creates a new screen pre-populated for connecting
-func NewJoinServerScreenForConnect(displayName, serverAddr, login, password string, useTLS bool, backPage Screen, m *Model) (*JoinServerScreen, tea.Cmd) {
+func NewJoinServerScreenForConnect(displayName, serverAddr, login, password string, useTLS bool, m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen := &JoinServerScreen{
 		mode:                 JoinServerModeConnect,
 		editingBookmarkIndex: -1,
-		backPage:             backPage,
 		width:                m.width,
 		height:               m.height,
 		help:                 style.NewHelp(),
@@ -228,12 +232,7 @@ func NewJoinServerScreenForConnect(displayName, serverAddr, login, password stri
 		useTLS:               useTLS,
 	}
 
-	screen.form = buildJoinServerForm(JoinServerModeConnect, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
-
-	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 6)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+	return screen, screen.buildForm()
 }
 
 // NewJoinServerScreenForEdit creates a new screen for editing a bookmark
@@ -241,7 +240,6 @@ func NewJoinServerScreenForEdit(bm Bookmark, index int, m *Model) (*JoinServerSc
 	screen := &JoinServerScreen{
 		mode:                 JoinServerModeEditBookmark,
 		editingBookmarkIndex: index,
-		backPage:             ScreenBookmarks,
 		width:                m.width,
 		height:               m.height,
 		help:                 style.NewHelp(),
@@ -253,12 +251,7 @@ func NewJoinServerScreenForEdit(bm Bookmark, index int, m *Model) (*JoinServerSc
 		useTLS:               bm.TLS,
 	}
 
-	screen.form = buildJoinServerForm(JoinServerModeEditBookmark, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
-
-	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 6)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+	return screen, screen.buildForm()
 }
 
 // NewJoinServerScreenForCreate creates a new screen for creating a bookmark
@@ -266,19 +259,13 @@ func NewJoinServerScreenForCreate(m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen := &JoinServerScreen{
 		mode:                 JoinServerModeCreateBookmark,
 		editingBookmarkIndex: -1,
-		backPage:             ScreenBookmarks,
 		width:                m.width,
 		height:               m.height,
 		help:                 style.NewHelp(),
 		keys:                 newJoinServerKeyMap(),
 	}
 
-	screen.form = buildJoinServerForm(JoinServerModeCreateBookmark, &screen.name, &screen.server, &screen.login, &screen.password, &screen.useTLS, &screen.saveBookmark)
-
-	cmd := screen.form.Init()
-	screen.fit = newFormFit(screen.form, 50, 6)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+	return screen, screen.buildForm()
 }
 
 // Init implements tea.Model
@@ -297,9 +284,12 @@ func (s *JoinServerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "esc":
-			backPage := s.backPage
-			return s, func() tea.Msg { return JoinServerCancelledMsg{BackPage: backPage} }
+			return s, func() tea.Msg { return JoinServerCancelledMsg{} }
 		case "enter":
+			if validateServerAddress(s.server) != nil {
+				s.showMissingServer()
+				return s, nil
+			}
 			// First update the form to commit the current field's value
 			form, _ := s.form.Update(msg)
 			if f, ok := form.(*huh.Form); ok {
@@ -308,31 +298,67 @@ func (s *JoinServerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 			// Then submit the form immediately
 			s.form.NextGroup()
 			if s.form.State == huh.StateCompleted {
-				return s, s.handleSubmit()
+				return s, s.submit()
 			}
 			return s, nil
 		}
 	}
 
 	// Update the form
+	hadError := len(s.form.Errors()) > 0
 	form, cmd := s.form.Update(msg)
 	if f, ok := form.(*huh.Form); ok {
 		s.form = f
 	}
+	if hadError != (len(s.form.Errors()) > 0) {
+		s.form = s.fit.apply(s.form, s.width, s.height) // the error takes a row
+	}
 
 	// Check if form is complete
 	if s.form.State == huh.StateCompleted {
-		return s, s.handleSubmit()
+		return s, s.submit()
 	}
 
 	return s, cmd
+}
+
+// showMissingServer moves to the server field with its error shown. Huh
+// validates a field only as it is left, so this leaves it and comes back.
+func (s *JoinServerScreen) showMissingServer() {
+	if s.form.GetFocusedField().GetKey() == "name" {
+		s.form.NextField()
+	}
+	for s.form.GetFocusedField().GetKey() != "server" {
+		s.form.PrevField()
+	}
+	s.form.NextField()
+	s.form.PrevField()
+	s.form = s.fit.apply(s.form, s.width, s.height) // the error takes a row
+}
+
+// buildForm makes the form, showing the screen's current values.
+func (s *JoinServerScreen) buildForm() tea.Cmd {
+	s.form = buildJoinServerForm(s.mode, &s.name, &s.server, &s.login, &s.password, &s.useTLS, &s.saveBookmark)
+	cmd := s.form.Init()
+	s.fit = newFormFit(s.form, 50, 6)
+	s.form = s.fit.apply(s.form, s.width, s.height)
+	return cmd
+}
+
+// submit sends what was entered and makes the form anew. Huh draws nothing
+// for a form once it is submitted, and the user comes back to this one if
+// connecting or saving fails.
+func (s *JoinServerScreen) submit() tea.Cmd {
+	cmd := s.handleSubmit()
+	_ = s.buildForm() // only starts the cursor blinking
+	return cmd
 }
 
 // handleSubmit processes the form submission
 func (s *JoinServerScreen) handleSubmit() tea.Cmd {
 	// Read values from struct fields (bound to form inputs)
 	name := s.name
-	addr := s.server
+	addr := strings.TrimSpace(s.server)
 	login := s.login
 	if login == "" {
 		login = hotline.GuestAccount

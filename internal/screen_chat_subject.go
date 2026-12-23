@@ -54,6 +54,7 @@ func NewChatSubjectScreen(chatID hotline.ChatID, current string, m *Model) (*Cha
 		WithWidth(60).
 		WithShowHelp(true).
 		WithShowErrors(true).
+		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
 	screen := &ChatSubjectScreen{

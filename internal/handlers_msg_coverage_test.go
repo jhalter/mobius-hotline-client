@@ -242,7 +242,7 @@ func TestTrackerAndBookmarkHandlersBuildJoinForms(t *testing.T) {
 	if cmd == nil || m.CurrentScreen() != ScreenJoinServer || m.joinServerScreen == nil {
 		t.Fatalf("tracker selection transition: cmd=%v screen=%v", cmd, m.CurrentScreen())
 	}
-	if m.joinServerScreen.name != "Tracked" || m.joinServerScreen.server != "127.0.0.1:5500" || m.joinServerScreen.login != hotline.GuestAccount || m.joinServerScreen.backPage != ScreenTracker {
+	if m.joinServerScreen.name != "Tracked" || m.joinServerScreen.server != "127.0.0.1:5500" || m.joinServerScreen.login != hotline.GuestAccount {
 		t.Fatalf("tracker join form = %#v", m.joinServerScreen)
 	}
 	tlsServer := server
@@ -277,14 +277,14 @@ func TestHomeSettingsAndJoinCancellationNavigation(t *testing.T) {
 		t.Fatalf("home settings transition: cmd=%v screen=%v", cmd, m.CurrentScreen())
 	}
 
-	m.prefs.Bookmarks = []Bookmark{{Name: "Saved", Addr: "saved.example:5500"}}
-	m.handleJoinServerCancelledMsg(JoinServerCancelledMsg{BackPage: ScreenBookmarks})
-	if m.CurrentScreen() != ScreenBookmarks || m.bookmarkScreen == nil || len(m.bookmarkScreen.list.Items()) != 1 {
-		t.Fatal("bookmark cancellation did not rebuild the bookmark screen")
-	}
-	m.handleJoinServerCancelledMsg(JoinServerCancelledMsg{BackPage: ScreenHome})
-	if m.CurrentScreen() != ScreenHome {
-		t.Fatalf("home cancellation navigated to %v", m.CurrentScreen())
+	// Closing the join form goes back to whatever it was opened from.
+	for _, from := range []Screen{ScreenBookmarks, ScreenHome} {
+		m.NavigateTo(from)
+		m.handleHomeJoinServerMsg()
+		_, _ = m.Update(JoinServerCancelledMsg{})
+		if m.CurrentScreen() != from {
+			t.Fatalf("closing a form opened from %v went to %v", from, m.CurrentScreen())
+		}
 	}
 }
 

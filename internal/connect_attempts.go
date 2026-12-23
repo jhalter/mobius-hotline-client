@@ -69,6 +69,19 @@ func (m *Model) endConnectAttempt(attemptID uint64) *connectAttempt {
 	return attempt
 }
 
+// popFinishedLoadingScreen closes the loading screen, if it is the one shown,
+// once its attempt is over. While the attempt is running, news from elsewhere,
+// such as another server's error, leaves the screen in place.
+func (m *Model) popFinishedLoadingScreen() {
+	if m.CurrentScreen() != ScreenLoading {
+		return
+	}
+	if m.loadingScreen != nil && m.connectAttempts[m.loadingScreen.attemptID] != nil {
+		return
+	}
+	m.PopScreen()
+}
+
 // handleLoadingCancelledMsgHandler handles when the loading screen is cancelled (ESC pressed)
 func (m *Model) handleLoadingCancelledMsgHandler(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.PopScreen()

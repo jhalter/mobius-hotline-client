@@ -328,16 +328,15 @@ func TestJoinServerConstructorsAndViews(t *testing.T) {
 		name      string
 		newScreen func() (*JoinServerScreen, tea.Cmd)
 		mode      JoinServerMode
-		back      Screen
 		title     string
 		index     int
 	}{
-		{"default", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreen(m) }, JoinServerModeConnect, ScreenHome, "Connect to Server", -1},
+		{"default", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreen(m) }, JoinServerModeConnect, "Connect to Server", -1},
 		{"connect", func() (*JoinServerScreen, tea.Cmd) {
-			return NewJoinServerScreenForConnect("Display", "host:5500", "guest", "pw", true, ScreenTracker, m)
-		}, JoinServerModeConnect, ScreenTracker, "Connect to Server", -1},
-		{"edit", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreenForEdit(bm, 3, m) }, JoinServerModeEditBookmark, ScreenBookmarks, "Edit Bookmark", 3},
-		{"create", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreenForCreate(m) }, JoinServerModeCreateBookmark, ScreenBookmarks, "New Bookmark", -1},
+			return NewJoinServerScreenForConnect("Display", "host:5500", "guest", "pw", true, m)
+		}, JoinServerModeConnect, "Connect to Server", -1},
+		{"edit", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreenForEdit(bm, 3, m) }, JoinServerModeEditBookmark, "Edit Bookmark", 3},
+		{"create", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreenForCreate(m) }, JoinServerModeCreateBookmark, "New Bookmark", -1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -345,8 +344,8 @@ func TestJoinServerConstructorsAndViews(t *testing.T) {
 			if screen == nil || screen.form == nil || cmd == nil {
 				t.Fatal("join screen was not fully initialized")
 			}
-			if screen.mode != tc.mode || screen.backPage != tc.back || screen.editingBookmarkIndex != tc.index {
-				t.Fatalf("join state = mode %d, back %d, index %d", screen.mode, screen.backPage, screen.editingBookmarkIndex)
+			if screen.mode != tc.mode || screen.editingBookmarkIndex != tc.index {
+				t.Fatalf("join state = mode %d, index %d", screen.mode, screen.editingBookmarkIndex)
 			}
 			if !strings.Contains(ansi.Strip(screen.View().Content), tc.title) {
 				t.Fatalf("view omitted title %q", tc.title)
@@ -361,7 +360,7 @@ func TestJoinServerConstructorsAndViews(t *testing.T) {
 func TestJoinServerSubmitMessages(t *testing.T) {
 	m := newTestModel(t)
 
-	connect, _ := NewJoinServerScreenForConnect("Display", "host:5500", "", "pw", true, ScreenHome, m)
+	connect, _ := NewJoinServerScreenForConnect("Display", "host:5500", "", "pw", true, m)
 	connect.saveBookmark = true
 	connectMsg := runCommandAs[JoinServerConnectMsg](t, connect.handleSubmit())
 	if connectMsg.Name != "Display" || connectMsg.Addr != "host:5500" || connectMsg.Login != hotline.GuestAccount || connectMsg.Password != "pw" || !connectMsg.TLS || !connectMsg.Save {
@@ -385,7 +384,7 @@ func TestJoinServerSubmitMessages(t *testing.T) {
 
 func TestJoinServerScreenUpdatesAndHelp(t *testing.T) {
 	m := newTestModel(t)
-	screen, _ := NewJoinServerScreenForConnect("", "host:5500", "guest", "", false, ScreenTracker, m)
+	screen, _ := NewJoinServerScreenForConnect("", "host:5500", "guest", "", false, m)
 	keys := newJoinServerKeyMap()
 	if len(keys.ShortHelp()) != 3 || len(keys.FullHelp()) != 1 || len(keys.FullHelp()[0]) != 3 {
 		t.Fatalf("join help shape = %d short, %#v full", len(keys.ShortHelp()), keys.FullHelp())
@@ -395,10 +394,7 @@ func TestJoinServerScreenUpdatesAndHelp(t *testing.T) {
 	}
 
 	_, cmd := screen.Update(specialKey(tea.KeyEscape))
-	cancelled := runCommandAs[JoinServerCancelledMsg](t, cmd)
-	if cancelled.BackPage != ScreenTracker {
-		t.Fatalf("cancel back page = %v", cancelled.BackPage)
-	}
+	runCommandAs[JoinServerCancelledMsg](t, cmd)
 	_, _ = screen.Update(tea.WindowSizeMsg{Width: 73, Height: 27})
 	if screen.width != 73 || screen.height != 27 {
 		t.Fatalf("window update = %dx%d", screen.width, screen.height)
@@ -431,7 +427,7 @@ func TestJoinServerFormUpdateSubmitsAndCancels(t *testing.T) {
 
 	_, _ = screen.Update(keyPress("x"))
 	m.NavigateTo(ScreenJoinServer)
-	_, cmd = m.Update(JoinServerCancelledMsg{BackPage: ScreenHome})
+	_, cmd = m.Update(JoinServerCancelledMsg{})
 	if cmd != nil || m.CurrentScreen() != ScreenHome {
 		t.Fatalf("cancel message = cmd %v, screen %v", cmd != nil, m.CurrentScreen())
 	}

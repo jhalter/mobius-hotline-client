@@ -58,6 +58,7 @@ func NewNewsCategoryFormScreen(path []string, m *Model) (*NewsCategoryFormScreen
 		WithWidth(60).
 		WithShowHelp(true).
 		WithShowErrors(true).
+		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
 	screen := &NewsCategoryFormScreen{

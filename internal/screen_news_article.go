@@ -72,6 +72,7 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 		WithWidth(60).
 		WithShowHelp(true).
 		WithShowErrors(true).
+		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
 	screen := &NewsArticlePostScreen{

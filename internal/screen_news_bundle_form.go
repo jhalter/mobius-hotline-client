@@ -58,6 +58,7 @@ func NewNewsBundleFormScreen(path []string, m *Model) (*NewsBundleFormScreen, te
 		WithWidth(60).
 		WithShowHelp(true).
 		WithShowErrors(true).
+		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
 	screen := &NewsBundleFormScreen{

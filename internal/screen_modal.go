@@ -110,7 +110,7 @@ func (s *ModalScreen) initForm() {
 	}
 
 	// Get default key map and add Tab to toggle binding
-	keyMap := huh.NewDefaultKeyMap()
+	keyMap := newFormKeyMap()
 	keyMap.Confirm.Toggle.SetKeys("left", "right", "h", "l", "tab")
 
 	// Create custom theme function that modifies the base theme

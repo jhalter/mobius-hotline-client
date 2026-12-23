@@ -82,7 +82,7 @@ func NewComposeMessageScreen(targetID hotline.ClientID, targetName string, quote
 		Editor:  key.NewBinding(key.WithKeys("ctrl+e"), key.WithHelp("ctrl+e", "editor")),
 		Cancel:  key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
 	}
-	formKeys := huh.NewDefaultKeyMap()
+	formKeys := newFormKeyMap()
 	formKeys.Text.Submit = keys.Send
 	formKeys.Text.NewLine = keys.NewLine
 

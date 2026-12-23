@@ -252,6 +252,15 @@ func subscreenListSize(width, height int) (int, int) {
 	return max(width-10, 0), max(height-9, 0)
 }
 
+// newFormKeyMap is the keys every form starts from. Huh quits a form on
+// ctrl+c, which leaves it blank and deaf on screen; here esc closes forms and
+// ctrl+q quits.
+func newFormKeyMap() *huh.KeyMap {
+	km := huh.NewDefaultKeyMap()
+	km.Quit.SetEnabled(false)
+	return km
+}
+
 // newFormConfirm starts a confirm field for a form. Huh centers a confirm's
 // buttons under its title and description, so a field with a long
 // description would set its buttons apart from the others; keeping them on
