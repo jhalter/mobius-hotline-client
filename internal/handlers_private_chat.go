@@ -76,7 +76,14 @@ func (m *Model) handleServerLeavePrivateChatAction(msg tea.Msg) (tea.Model, tea.
 
 // leavePrivateChat leaves a chat and takes its room away.
 func (m *Model) leavePrivateChat(session *ServerSession, id hotline.ChatID) tea.Cmd {
-	if session == nil || !session.removePrivateChat(id) {
+	if session == nil {
+		return nil
+	}
+	if !session.removePrivateChat(id) {
+		// It ended while the dialog was open.
+		if session.serverScreen != nil {
+			session.serverScreen.CloseEndedRoom(id)
+		}
 		return nil
 	}
 	if session.serverScreen != nil {
@@ -398,7 +405,7 @@ func (m *Model) reducePrivateChatMessage(session *ServerSession, msg chatMsg) te
 	// the window, so it only helps for a room that isn't on screen; the bell
 	// is what reaches a window in the background.
 	onScreen := session == m.activeSession() && m.visibleScreen() == ScreenServerUI &&
-		session.serverScreen.ActiveChatID() == chat.id
+		session.serverScreen.ShowsChat(chat.id)
 
 	var cmd tea.Cmd
 	if !onScreen {

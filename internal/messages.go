@@ -89,6 +89,8 @@ type PrivateMessage struct {
 	UserID hotline.ClientID
 	Text   string
 	Time   string
+
+	connection int // which of the session's connections UserID is from
 }
 
 type agreementMsg struct {

@@ -23,6 +23,8 @@ type ComposeMessageSentMsg struct {
 	TargetName string
 	Text       string
 	QuoteText  string
+
+	connection int // which of the session's connections TargetID is from
 }
 
 // ComposeMessageCancelledMsg signals user cancelled composing
@@ -39,6 +41,7 @@ type ComposeMessageScreen struct {
 	width, height int
 
 	targetID   hotline.ClientID
+	connection int // which of the session's connections targetID is from
 	targetName string
 	quoteText  string
 	message    string // the text so far, kept up to date by the form
@@ -84,10 +87,6 @@ func NewComposeMessageScreen(targetID hotline.ClientID, targetName string, quote
 		Editor:  key.NewBinding(key.WithKeys("ctrl+e"), key.WithHelp("ctrl+e", "editor")),
 		Cancel:  key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
 	}
-	formKeys := newFormKeyMap()
-	formKeys.Text.Submit = keys.Send
-	formKeys.Text.NewLine = keys.NewLine
-
 	screen := &ComposeMessageScreen{
 		keys:       keys,
 		width:      m.width,
@@ -95,15 +94,24 @@ func NewComposeMessageScreen(targetID hotline.ClientID, targetName string, quote
 		targetID:   targetID,
 		targetName: targetName,
 		quoteText:  quoteText,
+		help:       style.NewHelp(),
 	}
+	return screen, screen.buildForm()
+}
 
-	screen.form = huh.NewForm(
+// buildForm makes the form from the message so far. A submitted form draws
+// nothing, so it is made again in case the message can't be sent.
+func (s *ComposeMessageScreen) buildForm() tea.Cmd {
+	formKeys := newFormKeyMap()
+	formKeys.Text.Submit = s.keys.Send
+	formKeys.Text.NewLine = s.keys.NewLine
+	s.form = huh.NewForm(
 		huh.NewGroup(
 			huh.NewText().
 				Key("message").
 				Placeholder("Write a message…").
 				CharLimit(messageCharLimit).
-				Value(&screen.message).
+				Value(&s.message).
 				Validate(func(str string) error {
 					if len(strings.TrimSpace(str)) == 0 {
 						return fmt.Errorf("message cannot be empty")
@@ -118,17 +126,16 @@ func NewComposeMessageScreen(targetID hotline.ClientID, targetName string, quote
 		WithShowErrors(true).
 		WithTheme(style.FormTheme)
 
-	screen.help = style.NewHelp()
-	cmd := screen.form.Init()
+	cmd := s.form.Init()
 	// Around the form: the frame, with the title in its border, the counter
 	// and help, and any quote with the blank line under it.
 	chrome := 5
-	if quoteText != "" {
+	if s.quoteText != "" {
 		chrome += quoteRows + 1
 	}
-	screen.fit = newFormFit(screen.form, composeWidth, chrome)
-	screen.SetSize(screen.width, screen.height)
-	return screen, cmd
+	s.fit = newFormFit(s.form, composeWidth, chrome)
+	s.SetSize(s.width, s.height)
+	return cmd
 }
 
 // Init implements tea.Model
@@ -163,7 +170,9 @@ func (s *ComposeMessageScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 				TargetName: s.targetName,
 				Text:       messageText,
 				QuoteText:  s.quoteText,
+				connection: s.connection,
 			}
+			_ = s.buildForm() // only starts the cursor blinking
 			return s, func() tea.Msg { return sent }
 		}
 		// Aborted or empty - return cancel message

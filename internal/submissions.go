@@ -160,7 +160,7 @@ func (m *Model) reduceSubmissionAnswered(session *ServerSession, answer submissi
 		answer.text = "The server refused the request."
 	}
 	if !waiting {
-		if answer.refused {
+		if answer.refused && !answer.unsent {
 			return m.reduceSessionError(session, errorMsg{text: answer.text})
 		}
 		return nil

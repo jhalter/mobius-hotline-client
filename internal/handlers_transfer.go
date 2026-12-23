@@ -44,8 +44,6 @@ func (m *Model) failPendingTransfersForSession(session *ServerSession) {
 		m.failTransferTask(m.taskManager.Get(taskID), errTransferSessionDisconnected)
 		delete(session.queuedDownloads, refNum)
 	}
-	m.closeQuickview(session)
-	clear(session.pendingQuickviews)
 }
 
 // reserveTransferTransaction gives a transfer request its ID and records
@@ -222,6 +220,9 @@ func (m *Model) handleTransferRequestResultMsg(msg tea.Msg) (tea.Model, tea.Cmd)
 		}
 	}
 	m.failTransferTask(m.taskManager.Get(result.taskID), result.err)
+	if session := m.getSessionByID(result.sessionID); session != nil && session.offline {
+		return m, nil // the disconnect says enough
+	}
 
 	return m, func() tea.Msg { return errorMsg{text: result.err.Error()} }
 }
@@ -260,6 +261,9 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	session := m.getSessionByID(prepared.sessionID)
 	if session == nil {
 		return m, func() tea.Msg { return errorMsg{text: "Upload session is no longer connected"} }
+	}
+	if session.offline {
+		return m, m.notConnected(session)
 	}
 
 	task := &Task{

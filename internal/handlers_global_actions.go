@@ -56,6 +56,11 @@ func (m *Model) registerScreenActionHandler(screen Screen, msg tea.Msg, handler 
 		if !m.screenActionIsCurrent(screen) {
 			return m, nil
 		}
+		if session := m.activeSession(); session != nil && session.offline && isServerScreen(screen) {
+			if cmd, refused := m.refuseOffline(session, msg); refused {
+				return m, cmd
+			}
+		}
 		return handler(msg)
 	})
 }

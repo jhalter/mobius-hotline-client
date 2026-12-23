@@ -68,7 +68,7 @@ func (m *Model) serversToRejoin() []Bookmark {
 		add(sessionServer(session))
 	}
 	for _, attempt := range m.connectAttempts {
-		if attempt.background {
+		if attempt.isRejoin() {
 			add(attempt.server)
 		}
 	}
@@ -121,7 +121,7 @@ func (m *Model) quit() tea.Cmd {
 func (m *Model) connectedTo(server Bookmark) bool {
 	key := bookmarkKey(server)
 	for _, session := range m.sessions {
-		if serverKey(session.Address, session.login, session.useTLS) == key {
+		if !session.offline && serverKey(session.Address, session.login, session.useTLS) == key {
 			return true
 		}
 	}
@@ -134,7 +134,7 @@ func (m *Model) rejoining() bool {
 		return true
 	}
 	for _, attempt := range m.connectAttempts {
-		if attempt.background {
+		if attempt.isRejoin() {
 			return true
 		}
 	}
@@ -171,7 +171,7 @@ func (m *Model) continueRejoin() tea.Cmd {
 		return nil
 	}
 	for _, attempt := range m.connectAttempts {
-		if attempt.background {
+		if attempt.isRejoin() {
 			return nil
 		}
 	}
@@ -185,18 +185,20 @@ func (m *Model) continueRejoin() tea.Cmd {
 			m.rejoinQueue = nil
 			return m.showOrDeferGlobalModal(ModalTypeError, "Connection Error", maxSessionsError().Error(), []string{"OK"})
 		}
-		return m.connectInBackground(server)
+		return m.connectInBackground(server, "")
 	}
 	return nil
 }
 
-// connectInBackground connects to the server with no loading screen.
-func (m *Model) connectInBackground(server Bookmark) tea.Cmd {
+// connectInBackground connects to the server with no loading screen, in place
+// of the dropped session with the ID replaces if that isn't "".
+func (m *Model) connectInBackground(server Bookmark, replaces string) tea.Cmd {
 	displayName := server.Name
 	if displayName == "" {
 		displayName = server.Addr
 	}
 	request := serverConnectionRequest{
+		sessionID:   replaces,
 		displayName: displayName,
 		addr:        server.Addr,
 		login:       server.Login,
@@ -210,6 +212,7 @@ func (m *Model) connectInBackground(server Bookmark) tea.Cmd {
 	attempt := m.connectAttempts[attemptID]
 	attempt.background = true
 	attempt.server = server
+	attempt.replaces = replaces
 
 	// The attempt's context bounds the connection and the login.
 	dial := m.resolvedDialContext()

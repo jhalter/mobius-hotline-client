@@ -3,6 +3,7 @@ package internal
 import (
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 	"time"
 
@@ -178,6 +179,9 @@ const (
 	chatPrivate                   // a private message, sent or received
 )
 
+// chatEndedMsg reports an attempt to write in a private chat that has ended.
+type chatEndedMsg struct{}
+
 // ServerScreen represents the main server UI after connecting
 type ServerScreen struct {
 	// Bubble Tea components
@@ -200,10 +204,11 @@ type ServerScreen struct {
 	chatContent     string      // Rendered chat content
 	chatGutter      []string    // Timestamp gutter for each rendered chat line
 	chatError       string      // Last local outbound chat failure
-	chatPad         int         // Blank lines above the chat that hold it to the bottom of the pane
-	focusOnUserList bool        // true = user list focused, false = chat input focused
-	selectedUserIdx int         // index of selected user in the user pane's list
-	serverName      string      // Connected server name
+	connection      connectionState
+	chatPad         int    // Blank lines above the chat that hold it to the bottom of the pane
+	focusOnUserList bool   // true = user list focused, false = chat input focused
+	selectedUserIdx int    // index of selected user in the user pane's list
+	serverName      string // Connected server name
 	userList        []hotline.User
 	banner          serverBanner // Server banner shown at the top of the chat, if any
 	bannerFrame     int          // Banner frame on screen
@@ -628,6 +633,9 @@ func (s *ServerScreen) View() tea.View {
 	title, count := "Users", fmt.Sprintf("%d online", len(users))
 	if s.room().isPrivate() {
 		title, count = "Members", fmt.Sprintf("%d in chat", len(users))
+		if s.room().ended {
+			count = "ended"
+		}
 	}
 	header := lipgloss.NewStyle().Width(paneWidth).MaxHeight(1).Render(
 		" " + style.GradientTitle(title) + " " +
@@ -661,9 +669,8 @@ func (s *ServerScreen) View() tea.View {
 		parts = append(parts, strip)
 	}
 	parts = append(parts, lipgloss.JoinHorizontal(lipgloss.Top, left, right))
-	if s.chatError != "" {
-		// A failed send is reported under both columns, by the input.
-		parts = append(parts, lipgloss.NewStyle().Foreground(style.CurrentTheme.Error).Render(" ✗ "+s.chatError))
+	if status := s.statusLine(); status != "" {
+		parts = append(parts, status)
 	}
 	parts = append(parts, shortcuts)
 	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
@@ -671,6 +678,37 @@ func (s *ServerScreen) View() tea.View {
 	view.Images = images
 	view.Cursor = cursor
 	return view
+}
+
+// statusLine is the line under the input, for a lost connection or a line of
+// chat that couldn't be sent, or "" when all is well.
+func (s *ServerScreen) statusLine() string {
+	text, color := "", style.CurrentTheme.Error
+	switch {
+	case s.connection == stateDisconnected:
+		text = " Disconnected · ctrl+r reconnects · esc closes the tab"
+	case s.connection == stateReconnecting:
+		text, color = " Reconnecting… · esc closes the tab", style.CurrentTheme.TextMuted
+	case s.room().ended:
+		text, color = " This chat ended with the connection · ctrl+x closes it", style.CurrentTheme.TextMuted
+	case s.chatError != "":
+		text = " ✗ " + s.chatError
+	default:
+		return ""
+	}
+	return lipgloss.NewStyle().Foreground(color).Render(ansi.Truncate(text, s.width, "…"))
+}
+
+// SetConnection shows the state of the server's connection.
+func (s *ServerScreen) SetConnection(state connectionState) {
+	s.connection = state
+	s.chatError = ""
+	esc := "disconnect"
+	if state != stateConnected {
+		esc = "close tab"
+	}
+	s.keys.Disconnect.SetHelp("esc", esc)
+	s.layout()
 }
 
 // bannerImage is the banner as the screen shows it, at the top of the chat
@@ -770,8 +808,8 @@ func (s *ServerScreen) layout() {
 		s.bannerRows, s.bannerFit = bannerBox(s.banner.frames[0], s.model.imageCells, chatWidth+1, maxRows)
 	}
 	chatHeight := s.height - chatChromeLines - s.bannerRows - s.roomStripRows()
-	if s.chatError != "" {
-		chatHeight-- // the error line under the input
+	if s.statusLine() != "" {
+		chatHeight--
 	}
 	// The short help is cut to the window's width rather than running off
 	// its edge.
@@ -978,6 +1016,9 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		} else {
 			// Send chat message
 			text := s.chatInput.Value()
+			if text != "" && s.room().ended {
+				return s, func() tea.Msg { return chatEndedMsg{} }
+			}
 			if text != "" {
 				if s.chatError != "" {
 					s.chatError = ""
@@ -1067,7 +1108,17 @@ func (s *ServerScreen) FocusChatInput() {
 // restoreFailedChat puts a message that could not be sent back in its
 // room's input, with the error under the input.
 func (s *ServerScreen) restoreFailedChat(chatID hotline.ChatID, text, errorText string) {
-	if i := s.roomIndex(chatID); i >= 0 && i != s.activeRoom {
+	i := s.roomIndex(chatID)
+	if i < 0 {
+		// The chat may have ended since.
+		i = slices.IndexFunc(s.rooms, func(room *chatRoom) bool { return room.id == chatID })
+	}
+	if i < 0 {
+		// The user has closed the room. What was private must not turn up in
+		// another room's input.
+		return
+	}
+	if i >= 0 && i != s.activeRoom {
 		// The room is off screen: its saved draft gets the text, and the
 		// room comes back into view to show what failed.
 		room := s.rooms[i]
@@ -1078,6 +1129,7 @@ func (s *ServerScreen) restoreFailedChat(chatID hotline.ChatID, text, errorText 
 		}
 		s.switchRoom(i)
 		s.chatError = errorText
+		s.layout()
 		s.FocusChatInput()
 		return
 	}
@@ -1087,6 +1139,7 @@ func (s *ServerScreen) restoreFailedChat(chatID hotline.ChatID, text, errorText 
 		s.chatInput.SetValue(text + " " + current)
 	}
 	s.chatError = errorText
+	s.layout()
 	s.FocusChatInput()
 }
 

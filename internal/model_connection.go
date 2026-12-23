@@ -95,6 +95,8 @@ func getSessionIDFromContext(ctx context.Context) string {
 }
 
 type serverConnectionRequest struct {
+	// sessionID is the session to make, or "" for a new one.
+	sessionID   string
 	displayName string
 	addr        string
 	login       string
@@ -122,9 +124,14 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 		}
 	}
 
+	sessionID := request.sessionID
+	if sessionID == "" {
+		sessionID = uuid.New().String()
+	}
+
 	// Create new session
 	session := &ServerSession{
-		ID:               uuid.New().String(),
+		ID:               sessionID,
 		DisplayName:      request.displayName,
 		Address:          addr,
 		useTLS:           request.useTLS,

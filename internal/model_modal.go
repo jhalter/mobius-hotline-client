@@ -421,19 +421,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			return nil
 		}
 		if msg.ButtonClicked == "Disconnect" {
-			// Signal that client is initiating disconnect
-			m.clearPendingAgreement(session)
-			session.clientDisconnecting = true
-			sessionIndex := m.getSessionIndex(session.ID)
-			if sessionIndex >= 0 {
-				m.removeSession(sessionIndex)
-			}
-			if len(m.sessions) == 0 {
-				m.NavigateTo(ScreenHome)
-			} else {
-				m.NavigateTo(ScreenServerUI)
-			}
-			return m.showNextDeferredModal()
+			return m.closeTab(session)
 		}
 		// Cancel - return to previous screen
 		m.PopScreen()
@@ -469,6 +457,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 					current.Text,
 					m,
 				)
+				session.composeMessageScreen.connection = current.connection
 				m.PopScreen()
 				m.PushScreen(ScreenComposeMessage)
 				return cmd

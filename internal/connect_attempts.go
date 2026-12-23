@@ -21,6 +21,14 @@ type connectAttempt struct {
 	// server.
 	background bool
 	server     Bookmark
+	// replaces is the ID of the dropped session a background attempt
+	// reconnects, rather than being part of a rejoin.
+	replaces string
+}
+
+// isRejoin reports whether the attempt is part of a rejoin.
+func (a *connectAttempt) isRejoin() bool {
+	return a.background && a.replaces == ""
 }
 
 // trackerFetchResultMsg carries a tracker fetch's result for its attempt.

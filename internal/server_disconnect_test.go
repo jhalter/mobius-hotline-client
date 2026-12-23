@@ -47,7 +47,7 @@ func TestServerDisconnectMessageIsShownOnceTheSessionEnds(t *testing.T) {
 	_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: serverDisconnectMsg{text: "Bye."}})
 	_, _ = m.Update(disconnectSessionMsg{sessionID: session.ID})
 
-	if len(m.sessions) != 0 || m.CurrentScreen() != ScreenModal || m.modalScreen.GetTitle() != "Disconnected" || m.modalScreen.content != "Bye." {
+	if len(m.sessions) != 0 || m.CurrentScreen() != ScreenModal || m.modalScreen.GetTitle() != "Disconnected from "+session.tabName() || m.modalScreen.content != "Bye." {
 		t.Fatalf("sessions=%d screen=%v modal=%#v", len(m.sessions), m.CurrentScreen(), m.modalScreen)
 	}
 	if len(m.deferredModals) != 0 {

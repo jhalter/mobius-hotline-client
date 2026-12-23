@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,6 +48,10 @@ type chatRoom struct {
 	id      hotline.ChatID // zero for the public chat
 	label   string
 	members []hotline.User // members of a private chat; the public chat uses the user list
+	// ended is set once a private chat's connection is gone. Its room stays,
+	// to read and to copy unsent text from, until the user closes it. The
+	// server may give its ID to another chat.
+	ended bool
 
 	messages []string    // text of each entry, styled when the chat is rebuilt
 	kinds    []chatKind  // how each entry is drawn
@@ -84,13 +89,45 @@ func (s *ServerScreen) publicRoom() *chatRoom {
 }
 
 // roomIndex returns the index of the room with the given chat ID, or -1.
+// The rooms of chats that have ended don't count.
 func (s *ServerScreen) roomIndex(id hotline.ChatID) int {
-	for i, room := range s.rooms {
-		if room.id == id {
-			return i
+	return slices.IndexFunc(s.rooms, func(room *chatRoom) bool { return room.id == id && !room.ended })
+}
+
+// EndPrivateRooms marks every private chat as ended, and reports whether
+// there was one. Nothing moves, so what is being typed can't end up in the
+// public chat.
+func (s *ServerScreen) EndPrivateRooms() bool {
+	ended := false
+	for _, room := range s.rooms {
+		if room.isPrivate() && !room.ended {
+			room.ended, room.members = true, nil
+			ended = true
 		}
 	}
-	return -1
+	if ended {
+		s.clampSelection()
+		s.syncRoomKeys()
+		s.layout()
+	}
+	return ended
+}
+
+// ShowsChat reports whether the room on screen is that of a chat we are in,
+// rather than of an ended one that had the same ID.
+func (s *ServerScreen) ShowsChat(id hotline.ChatID) bool {
+	return s.roomIndex(id) == s.activeRoom
+}
+
+// CloseEndedRoom takes away the room of an ended chat, the one on screen if
+// several had the same ID.
+func (s *ServerScreen) CloseEndedRoom(id hotline.ChatID) {
+	ended := func(room *chatRoom) bool { return room.ended && room.id == id }
+	if ended(s.room()) {
+		s.closeRoom(s.activeRoom)
+		return
+	}
+	s.closeRoom(slices.IndexFunc(s.rooms, ended))
 }
 
 // ActiveChatID is the chat ID of the room on screen; zero for public chat.
@@ -124,8 +161,12 @@ func (s *ServerScreen) AddPrivateRoom(id hotline.ChatID, label string, members [
 // RemoveRoom takes a private chat's room away, showing the public chat if
 // it was on screen.
 func (s *ServerScreen) RemoveRoom(id hotline.ChatID) {
-	i := s.roomIndex(id)
-	if i <= 0 {
+	s.closeRoom(s.roomIndex(id))
+}
+
+// closeRoom takes away the private chat's room at index i.
+func (s *ServerScreen) closeRoom(i int) {
+	if i <= 0 || i >= len(s.rooms) {
 		return
 	}
 	wasActive := i == s.activeRoom
@@ -176,8 +217,14 @@ func (s *ServerScreen) switchRoom(i int) {
 	}
 	s.saveRoom()
 	s.activeRoom = i
-	s.loadRoom()
 	s.syncRoomKeys()
+	// The line under the input is the room's, so the panes may change size.
+	// That goes by the scroll position of the room just left, and mustn't
+	// mark this one as read: loadRoom does, if it is at its latest message.
+	unread := s.room().unread
+	s.layout()
+	s.room().unread = unread
+	s.loadRoom()
 }
 
 // saveRoom keeps the active room's unsent text and scroll position.
@@ -217,12 +264,12 @@ func (s *ServerScreen) clampSelection() {
 
 // syncRoomKeys enables the private-chat keys that apply to the room shown.
 func (s *ServerScreen) syncRoomKeys() {
-	private := s.room().isPrivate()
+	private, live := s.room().isPrivate(), s.room().isPrivate() && !s.room().ended
 	s.keys.NextRoom.SetEnabled(len(s.rooms) > 1)
 	s.keys.LeaveRoom.SetEnabled(private)
 	s.keys.StartChat.SetEnabled(s.canOpenChat)
-	s.keys.InviteToChat.SetEnabled(private && s.canOpenChat)
-	s.keys.ChatSubject.SetEnabled(private)
+	s.keys.InviteToChat.SetEnabled(live && s.canOpenChat)
+	s.keys.ChatSubject.SetEnabled(live)
 }
 
 // roomStripRows is the height of the room strip across the top of the
@@ -261,6 +308,9 @@ func (s *ServerScreen) roomStrip(width int) (string, []roomRegion) {
 			label = "Private chat"
 		}
 		label = ansi.Truncate(label, maxRoomLabelWidth, "…")
+		if room.ended {
+			label += " (ended)"
+		}
 		var tab string
 		if i == s.activeRoom {
 			tab = activeStyle.Render(label)
@@ -321,6 +371,10 @@ func (s *ServerScreen) handleRoomKeys(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool
 		}
 		return nil, true
 	case "ctrl+x":
+		if room.ended {
+			s.closeRoom(s.activeRoom)
+			return nil, true
+		}
 		if room.isPrivate() {
 			id := room.id
 			return func() tea.Msg { return ServerLeavePrivateChatMsg{ChatID: id} }, true

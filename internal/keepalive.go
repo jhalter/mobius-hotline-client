@@ -71,7 +71,7 @@ func (m *Model) handleKeepaliveCheck(session *ServerSession, check keepaliveChec
 // otherwise. It sends none before the login is complete, or to servers too old
 // to know TranKeepAlive.
 func (m *Model) keepaliveIfQuiet(session *ServerSession, now time.Time) tea.Cmd {
-	if session.serverVersion < keepaliveMinVersion || session.awaitingAgreement() {
+	if session.offline || session.serverVersion < keepaliveMinVersion || session.awaitingAgreement() {
 		return nil
 	}
 	if now.Sub(session.lastTrafficTime()) < keepaliveAfterQuiet {

@@ -365,7 +365,10 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 
 	case agreedMsg:
 		m.clearPendingAgreement(session)
-		session.NavigateTo(ScreenServerUI)
+		resumed := session.connection > 0 // with whatever was open
+		if !resumed {
+			session.NavigateTo(ScreenServerUI)
+		}
 		if m.isAgreementModalForSession(session.ID) {
 			if cmd := m.advanceAgreementModal(); cmd != nil {
 				return m, cmd
@@ -374,7 +377,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		// An acknowledgement for a queued agreement can arrive before the
 		// agreement currently on screen. Do not let that background response
 		// dismiss the unresolved modal.
-		if session == m.activeSession() && !m.isShowingAgreementModal() {
+		if session == m.activeSession() && !m.isShowingAgreementModal() && !resumed {
 			m.NavigateTo(ScreenServerUI)
 		}
 		if !m.isShowingAgreementModal() {
@@ -498,6 +501,8 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 		UserID: serverMessage.userID,
 		Text:   serverMessage.text,
 		Time:   serverMessage.time,
+
+		connection: session.connection,
 	}
 	session.privateMessages = append(session.privateMessages, pm)
 	if session != m.activeSession() {
@@ -638,8 +643,22 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	isActive := session == m.activeSession()
 
 	// Pop loading screen if it's active
-	if isActive && m.CurrentScreen() == ScreenLoading {
+	if isActive && session.connection == 0 && m.CurrentScreen() == ScreenLoading {
 		m.PopScreen()
+	}
+
+	joined := fmt.Sprintf("joined as %s · %s", m.prefs.Username, m.now.Format("Mon Jan 2 2006"))
+	if session.connection > 0 {
+		// It has its screens already, and the user may be busy in one.
+		session.serverScreen.SetConnection(stateConnected)
+		if isActive && m.soundPlayer != nil {
+			m.soundPlayer.PlayAsync(SoundLoggedIn)
+		}
+		m.addSystemMessage(session, "→", "you re"+joined)
+		if m.prefs.RefusePrivateChat {
+			return m, m.sendUserOptions(session)
+		}
+		return m, nil
 	}
 
 	session.serverName = session.DisplayName
@@ -659,7 +678,7 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	// Add initial join message to chat viewport
-	m.addSystemMessage(session, "→", fmt.Sprintf("you joined as %s · %s", m.prefs.Username, m.now.Format("Mon Jan 2 2006")))
+	m.addSystemMessage(session, "→", "you "+joined)
 
 	// A server that shows no agreement never gets TranAgreed, which carries
 	// our options, so a refusal of private chats is sent on its own.

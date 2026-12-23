@@ -79,7 +79,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `c` | Start a private chat with the selected user while the user list has focus (requires Initiate Private Chat permission) |
 | `a` / `s` | In a private chat, with the member list focused: invite someone / set the chat's subject |
 | `ctrl+o` | Switch between public chat and your private chats |
-| `ctrl+x` | Leave the private chat on screen |
+| `ctrl+x` | Leave the private chat on screen, or close one that has ended |
 | `ctrl+f` | Files |
 | `ctrl+n` | News |
 | `ctrl+b` | Message board |
@@ -87,8 +87,11 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `ctrl+t` | Transfers |
 | `↑` / `↓`, `pgup` / `pgdn`, `home` / `end` | Scroll back through chat |
 | `esc` | Return to the latest chat message when scrolled back; otherwise disconnect |
+| `ctrl+r` | Reconnect, once the connection has dropped |
 
 A server's tab shows `●` when something new has happened there, and `@` when someone wants you: a mention, a private message or an invitation.
+
+**Dropped connections:** the server's tab stays, marked `✕`, with its chat and anything you were writing. `ctrl+r` reconnects in place and `esc` closes the tab; nothing reconnects by itself. Private chats end with the connection; their rooms stay to read, with any unsent text, until you close them with `ctrl+x`.
 
 **Bookmarks and tracker:** `enter` connects at once. `o` opens the join form filled in, to change the login or name first.
 

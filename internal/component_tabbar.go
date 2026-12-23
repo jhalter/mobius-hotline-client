@@ -103,11 +103,14 @@ func (m *Model) tabBar() (string, []tabRegion) {
 		label := tabLabel(session, isActive)
 
 		var tab string
+		if session.offline {
+			label += " ✕"
+		}
 		if isActive {
 			tab = m.capTab(activeStyle.Render(shortcut+" "+label), theme.Highlight)
 		} else {
 			content := shortcut + " " + label
-			if session.hasUnreadActivity {
+			if session.hasUnreadActivity && !session.offline {
 				// "F2 name ●", with the mark in the accent color: @ when
 				// someone wants us.
 				mark := "●"

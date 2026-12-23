@@ -372,19 +372,26 @@ func TestComposeMessageScreenCompletesCancelsSizesAndViewsQuote(t *testing.T) {
 	newsFormEnterText(t, screen.form, "Hello Alice")
 	// Typing then pressing enter sends: there is nothing to tab to.
 	_, cmd := screen.Update(specialKey(tea.KeyEnter))
-	for steps := 0; screen.form.State != huh.StateCompleted; steps++ {
+	var sent ComposeMessageSentMsg
+	for steps := 0; sent.Text == ""; steps++ {
 		if steps > 20 {
 			t.Fatal("enter did not send the message")
 		}
 		var next []tea.Cmd
 		for _, msg := range runCommands(t, cmd) {
+			if message, ok := msg.(ComposeMessageSentMsg); ok {
+				sent = message
+				continue
+			}
 			_, c := screen.Update(msg)
 			next = append(next, c)
 		}
 		cmd = tea.Batch(next...)
 	}
-	_, cmd = screen.Update(struct{}{})
-	sent := runCommandAs[ComposeMessageSentMsg](t, cmd)
+	// It may not go out, so the form still has it.
+	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "Hello Alice") {
+		t.Fatalf("the message is gone from the form:\n%s", view)
+	}
 	if sent.TargetID != targetID || sent.Text != "Hello Alice" || sent.QuoteText != "Earlier message" {
 		t.Fatalf("compose message = %#v", sent)
 	}

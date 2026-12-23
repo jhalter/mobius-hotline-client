@@ -52,6 +52,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerScreenActionHandler(ScreenAccountEdit, AccountsSaveMsg{}, m.handleAccountsSaveMsg)
 	m.registerHandler(discardExpiredMsg{}, m.handleDiscardExpired)
 	m.registerHandler(discardWarningMsg{}, m.handleDiscardWarning)
+	m.registerHandler(chatEndedMsg{}, m.handleChatEnded)
 	m.registerHandler(modalSettledMsg{}, m.handleModalSettled)
 	m.registerScreenActionHandler(ScreenAccountEdit, AccountsDeleteMsg{}, m.handleAccountsDeleteMsg)
 	m.registerHandler(taskProgressMsg{}, m.handleTaskProgressMsg)
@@ -170,6 +171,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.showSession(8)
 		case "f10":
 			return m, m.showSession(9)
+		case "ctrl+r":
+			// From any of the server's screens, so what is open or being
+			// written stays put.
+			if session := m.activeSession(); session != nil && session.offline && isServerScreen(m.visibleScreen()) {
+				return m, m.reconnect(session)
+			}
 		case "ctrl+k":
 			m.toggleGlobalScreen(ScreenQuickMenu, func() { m.quickMenuScreen = NewQuickMenuScreen(m) })
 			return m, nil
@@ -200,8 +207,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Handle session disconnect
 	if disconnectMsg, ok := msg.(disconnectSessionMsg); ok {
 		session := m.getSessionByID(disconnectMsg.sessionID)
-		if session == nil {
+		if session == nil || session.offline {
 			return m, nil
+		}
+		if !session.clientDisconnecting && session.loggedIn() {
+			return m, m.dropSession(session)
 		}
 		wasVisibleAgreementOrigin := m.isAgreementModalForSession(session.ID)
 		wasVisiblePrivateMessageOrigin := m.isShowingPrivateMessageModalForSession(session.ID)
@@ -213,7 +223,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !session.clientDisconnecting {
 			serverSaid = session.disconnectMessage
 			cmd = func() tea.Msg {
-				return errorMsg{text: "Server connection closed."}
+				return errorMsg{text: "The connection to " + session.tabName() + " was closed."}
 			}
 		}
 
@@ -252,7 +262,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.soundPlayer.PlayAsync(SoundError)
 			}
 			return m, tea.Batch(deferredModalCmd,
-				m.showOrDeferGlobalModal(ModalTypeError, "Disconnected", serverSaid, []string{"Close"}))
+				m.showOrDeferGlobalModal(ModalTypeError, "Disconnected from "+session.tabName(), serverSaid, []string{"Close"}))
 		}
 
 		// Do not replace an unresolved agreement with a generic disconnect

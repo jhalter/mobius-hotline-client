@@ -27,6 +27,7 @@ type outboundTransaction struct {
 // outboxSentMsg reports that a batch from a session's outbox was written, or
 // failed, and carries the result messages its transactions asked for.
 type outboxSentMsg struct {
+	client   *hotline.Client // the connection it was written to
 	failures []outboxFailure
 	results  []tea.Msg
 }
@@ -46,6 +47,13 @@ type outboxFailure struct {
 func (m *Model) queueSend(session *ServerSession, items ...outboundTransaction) tea.Cmd {
 	if session == nil || len(items) == 0 {
 		return nil
+	}
+	if session.offline {
+		var cmds []tea.Cmd
+		for _, item := range items {
+			cmds = append(cmds, unsentResult(item))
+		}
+		return tea.Batch(cmds...)
 	}
 	session.outbox = append(session.outbox, items...)
 	return m.flushOutbox(session)
@@ -80,7 +88,11 @@ func (m *Model) flushOutbox(session *ServerSession) tea.Cmd {
 // handleOutboxSent records a finished write, logs failures, delivers the
 // result messages and starts writing whatever was queued meanwhile.
 func (m *Model) handleOutboxSent(session *ServerSession, sent outboxSentMsg) tea.Cmd {
-	session.outboxSending = false
+	// A write to a connection that has since been replaced says nothing about
+	// the new one.
+	if sent.client == nil || sent.client == session.hlClient {
+		session.outboxSending = false
+	}
 	for _, failure := range sent.failures {
 		m.logger.Error("Failed to send to server", "action", failure.action, "err", failure.err, "sessionID", session.ID)
 	}
@@ -98,7 +110,7 @@ func (m *Model) handleOutboxSent(session *ServerSession, sent outboxSentMsg) tea
 // writeOutbox writes a batch in order. After a failure it stops writing and
 // reports the rest of the batch as unsent.
 func writeOutbox(client *hotline.Client, batch []outboundTransaction, timeout time.Duration) outboxSentMsg {
-	var sent outboxSentMsg
+	sent := outboxSentMsg{client: client}
 	var failed error
 	for _, item := range batch {
 		err := failed

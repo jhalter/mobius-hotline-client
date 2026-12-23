@@ -151,6 +151,24 @@ away. Private messages go through `submit` too but close at once, because a
 server may never answer one; `logPrivateMessage` keeps both sides in the
 public chat.
 
+### Dropped connections
+
+When the connection of a session that is logged in drops, `dropSession`
+([`internal/reconnect.go`](../internal/reconnect.go)) takes it offline instead
+of removing it: the tab, its screens and what was being written stay, and
+whatever waited for the server is settled. `refuseOffline` lists the actions
+that need the server; the screen action handlers check it first, so an action
+is refused with a toast and a form keeps its text. A new action that sends
+something belongs in that list.
+
+`ctrl+r` starts a connection attempt that `replaces` the session. The new
+connection gets a new `ServerSession` with the same ID, and `resume` moves
+over what the user sees. Fields it doesn't name start afresh, so a request
+made on the old connection can't match an answer on the new one. User IDs
+change with the connection too: anything that keeps one for later also keeps
+the session's `connection` number, and `findUserAgain` looks the user up by
+name if that has moved on.
+
 ### Dialogs
 
 `Model.confirm` asks before something that can't be undone, with the harmless
@@ -395,6 +413,12 @@ private messages, so one arriving on a background tab waits for that tab.
 Servers do not all tell a chat when a member leaves the server or changes
 their name; mobius does neither. The public user list's notices are applied
 to every private chat too, so members do not linger.
+
+Private chats end with the connection. After a reconnect `EndPrivateRooms`
+marks their rooms `ended` rather than removing them: the room on screen and
+its unsent text stay put, so nothing typed there can land in public chat. An
+ended room sends nothing, and `ctrl+x` closes it. Rooms are looked up by chat
+ID without the ended ones, since the server may use an ID again.
 
 ## Adding a screen
 

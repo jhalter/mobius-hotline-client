@@ -265,6 +265,9 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 		}
 		return m, nil
 	}
+	if attempt.replaces != "" {
+		return m, m.finishReconnect(attemptMsg, attempt)
+	}
 	if attemptMsg.err == nil && attemptMsg.session != nil && len(m.sessions) >= MaxSessions {
 		// Other connections completed while this one was in flight.
 		session := attemptMsg.session

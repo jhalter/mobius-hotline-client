@@ -32,6 +32,10 @@ type ServerSession struct {
 	// disconnectMessage is what the server said as it disconnected us, or
 	// empty if it has not.
 	disconnectMessage string
+	// offline is set once the connection has dropped, and connection counts
+	// the times the session has reconnected; see reconnect.go.
+	offline    bool
+	connection int
 
 	// Transactions waiting to be written, in order, and whether a write
 	// command is in flight; see queueSend.

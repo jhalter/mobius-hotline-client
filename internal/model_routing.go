@@ -218,6 +218,11 @@ func (m *Model) removeSession(index int) {
 	// terminal state even when no protocol reply can arrive.
 	session := m.sessions[index]
 	m.failPendingTransfersForSession(session)
+	m.closeQuickview(session)
+	clear(session.pendingQuickviews)
+	if id, trying := m.reconnectAttempt(session); trying {
+		m.endConnectAttempt(id)
+	}
 	// Closing can block (a TLS close writes to the server), so Update hands
 	// the connection to a command; see closePendingConnections.
 	if client := session.detach(); client != nil {

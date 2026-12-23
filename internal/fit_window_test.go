@@ -158,6 +158,20 @@ func fitCases() []screenCase {
 				m.addChatMessage(s, "alice: "+long)
 			}
 		}},
+		{"disconnected", func(t *testing.T, m *Model, s *ServerSession) {
+			s.DisplayName = long
+			for range 40 {
+				m.addChatMessage(s, "alice: "+long)
+			}
+			s.disconnectMessage = long + long
+			_ = m.dropSession(s)
+			m.PopScreen() // the dialog with the server's reason
+		}},
+		{"reconnecting with private chats", func(t *testing.T, m *Model, s *ServerSession) {
+			m.openPrivateChat(s, &privateChat{id: 1, subject: long})
+			_ = m.dropSession(s)
+			_ = m.reconnect(s)
+		}},
 		{"news categories", func(t *testing.T, m *Model, s *ServerSession) {
 			s.newsScreen = NewNewsScreen(m)
 			var items []newsItem
@@ -268,6 +282,16 @@ func fitCases() []screenCase {
 				m.addChatMessage(s, "alice: "+long)
 			}
 		}},
+		{"ended private chats", func(t *testing.T, m *Model, s *ServerSession) {
+			for i := range 3 {
+				id := hotline.ChatID(i + 1)
+				m.openPrivateChat(s, &privateChat{id: id, subject: long, members: []hotline.User{{Name: long}}})
+				for range 40 {
+					_ = m.reduceChatMessage(s, chatMsg{text: "alice: " + long, chatID: id})
+				}
+			}
+			m.endPrivateChats(s)
+		}},
 		{"chat invite", func(t *testing.T, m *Model, s *ServerSession) {
 			var users []hotline.User
 			for i := range 30 {
@@ -369,7 +393,8 @@ func TestDialogsFillTheirBackground(t *testing.T) {
 
 func TestFullWindowScreensSitOnASolidPanel(t *testing.T) {
 	for _, c := range fitCases() {
-		if c.name == "server" || c.name == "server with private chats" || c.name == "home" || c.name == "home without a name" {
+		switch c.name {
+		case "home", "home without a name", "server", "server with private chats", "ended private chats", "disconnected", "reconnecting with private chats":
 			continue // not drawn in a subscreen frame
 		}
 		t.Run(c.name, func(t *testing.T) {

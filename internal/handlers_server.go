@@ -10,6 +10,9 @@ import (
 // ServerScreen message handlers
 
 func (m *Model) handleServerDisconnectRequestedMsg() tea.Cmd {
+	if session := m.activeSession(); session != nil && session.offline {
+		return m.closeTab(session)
+	}
 	m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect from the server?", "", []string{"Cancel", "Disconnect"}, m)
 	m.PushScreen(ScreenModal)
 	return m.modalScreen.Init()
@@ -25,6 +28,13 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 	)
 	chatID := msg.ChatID
 	if chatID != 0 {
+		if session.findPrivateChat(chatID) == nil {
+			// It ended while the message was on its way here.
+			if session.serverScreen != nil {
+				session.serverScreen.restoreFailedChat(chatID, msg.Text, "")
+			}
+			return m.pushToast(toastInfo, "This chat has ended")
+		}
 		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldChatID, chatID.Bytes()))
 	}
 	sessionID := session.ID
@@ -80,6 +90,7 @@ func (m *Model) handleServerComposeMessageMsg(msg ServerComposeMessageMsg) tea.C
 		"", // No quote when composing new message
 		m,
 	)
+	session.composeMessageScreen.connection = session.connection
 	m.PushScreen(ScreenComposeMessage)
 	return cmd
 }
@@ -90,6 +101,10 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
 		return nil
+	}
+	var problem string
+	if msg.TargetID, problem = session.findUserAgain(msg.TargetID, msg.TargetName, msg.connection); problem != "" {
+		return m.pushToast(toastError, problem)
 	}
 	// Build transaction fields
 	fields := []hotline.Field{
