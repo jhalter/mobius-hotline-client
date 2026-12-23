@@ -191,15 +191,18 @@ func TestNewsAndFileResponseHandlersCoverNoSessionAndReuseEdges(t *testing.T) {
 	m.activeSessionIndex = 0
 	m.NavigateTo(ScreenServerUI)
 	articles := []newsArticleItem{{id: 1, title: "First"}}
+	awaitPanel(m, session, ScreenNews)
 	_, _ = m.handleNewsArticlesMsg(newsArticlesMsg{articles: articles})
 	if session.newsScreen == nil || m.CurrentScreen() != ScreenNews || len(session.newsScreen.list.Items()) != 1 {
 		t.Fatal("article response did not create and open a news screen")
 	}
 	historyLen := len(m.screenHistory)
+	awaitPanel(m, session, ScreenNews)
 	_, _ = m.handleNewsArticlesMsg(newsArticlesMsg{articles: articles})
 	if len(m.screenHistory) != historyLen {
 		t.Fatal("repeat article response pushed a duplicate news screen")
 	}
+	awaitPanel(m, session, ScreenNews)
 	_, _ = m.handleNewsCategoriesMsg(newsCategoriesMsg{categories: []newsItem{{name: "General"}}})
 	if len(m.screenHistory) != historyLen || session.newsScreen.IsViewingCategory() {
 		t.Fatal("category response failed to reuse the visible news screen")
@@ -213,15 +216,18 @@ func TestNewsAndFileResponseHandlersCoverNoSessionAndReuseEdges(t *testing.T) {
 	}
 	session.newsScreen = NewNewsScreen(m)
 	session.newsScreen.SetPath([]string{"General"})
-	session.newsScreen.pendingArticleID = 22
-	_, _ = m.handleNewsArticleDataMsg(newsArticleDataMsg{article: hotline.NewsArtData{Title: "Article", Poster: "Alice", Data: "Body"}})
+	session.pendingArticle = articleRequest{txID: 5, articleID: 22}
+	m.PushScreen(ScreenNews)
+	_, _ = m.handleNewsArticleDataMsg(newsArticleDataMsg{txID: 5, article: hotline.NewsArtData{Title: "Article", Poster: "Alice", Data: "Body"}})
 	if session.newsArticleViewScreen == nil || session.newsArticleViewScreen.articleID != 22 || session.newsArticleViewScreen.keys.Reply.Enabled() || m.CurrentScreen() != ScreenNewsArticleView {
 		t.Fatalf("article view without post access = %#v", session.newsArticleViewScreen)
 	}
 
 	m.NavigateTo(ScreenServerUI)
+	awaitPanel(m, session, ScreenFiles)
 	_, _ = m.handleFilesMsg(filesMsg{})
 	historyLen = len(m.screenHistory)
+	awaitPanel(m, session, ScreenFiles)
 	_, _ = m.handleFilesMsg(filesMsg{})
 	if len(m.screenHistory) != historyLen || session.filesScreen == nil {
 		t.Fatal("repeat file response pushed a duplicate files screen")

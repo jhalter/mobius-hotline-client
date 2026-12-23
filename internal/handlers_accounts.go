@@ -2,7 +2,6 @@ package internal
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"github.com/jhalter/hotline"
 )
 
 func (m *Model) handleAccountListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -19,26 +18,9 @@ func (m *Model) reduceAccountListMessage(session *ServerSession, accountListMess
 		return
 	}
 
-	if session == m.activeSession() {
-		// Refresh the session-owned screen in place even when the root history is
-		// showing a global overlay or only its generic server marker.
-		if session.CurrentScreen() == ScreenAccounts && session.accountsScreen != nil {
-			session.accountsScreen.UpdateAccounts(accountListMessage.accounts)
-			return
-		}
-
-		session.accountsScreen = NewAccountsScreen(accountListMessage.accounts, session.userAccess, m)
-		m.routeSessionResponseScreen(session, ScreenAccounts)
-		return
-	}
-
-	if session.accountsScreen != nil && session.CurrentScreen() == ScreenAccounts {
+	if _, ok := m.panelAnswered(session, accountListMessage.txID); ok {
 		session.accountsScreen.UpdateAccounts(accountListMessage.accounts)
-	} else {
-		session.accountsScreen = NewAccountsScreen(accountListMessage.accounts, session.userAccess, m)
-		m.routeSessionResponseScreen(session, ScreenAccounts)
 	}
-	session.hasUnreadActivity = true
 }
 
 func (m *Model) handleServerOpenAccountsMsg() tea.Cmd {
@@ -46,8 +28,9 @@ func (m *Model) handleServerOpenAccountsMsg() tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	// Request user accounts list
-	return m.sendRequest(session, "request account list", hotline.NewTransaction(hotline.TranListUsers))
+	session.accountsScreen = NewAccountsScreen(nil, session.userAccess, m)
+	m.PushScreen(ScreenAccounts)
+	return m.requestAccountList(session, "request account list")
 }
 
 // AccountsScreen message handlers

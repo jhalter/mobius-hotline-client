@@ -16,6 +16,7 @@ func (m *Model) registerSessionCoreActionHandlers() {
 	m.registerScreenActionHandler(ScreenFiles, FilesCancelledMsg{}, m.handleFilesCancelledAction)
 	m.registerScreenActionHandler(ScreenFiles, FilesDownloadMsg{}, m.handleFilesDownloadAction)
 	m.registerScreenActionHandler(ScreenFiles, FilesGetInfoMsg{}, m.handleFilesGetInfoAction)
+	m.registerScreenActionHandler(ScreenFiles, FilesOpenTasksMsg{}, m.handleServerOpenTasksAction)
 	m.registerScreenActionHandler(ScreenFiles, FilesUploadMsg{}, m.handleFilesUploadAction)
 	m.registerScreenActionHandler(ScreenFiles, FilesNavigateMsg{}, m.handleFilesNavigateAction)
 	m.registerScreenActionHandler(ScreenFiles, FilesQuickviewMsg{}, m.handleFilesQuickviewAction)

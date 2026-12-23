@@ -121,11 +121,11 @@ func TestSessionCoreActionsOnlyMutateActiveSession(t *testing.T) {
 	}
 	// The active session waits for the folder's list before moving to it.
 	var pending [][]string
-	for _, path := range active.pendingFileLists {
-		pending = append(pending, path)
+	for _, request := range active.panelRequests {
+		pending = append(pending, request.path)
 	}
-	if !reflect.DeepEqual(pending, [][]string{{"active", "only"}}) || len(inactive.pendingFileLists) != 0 {
-		t.Fatalf("pending file lists: active %v, inactive %v", active.pendingFileLists, inactive.pendingFileLists)
+	if !reflect.DeepEqual(pending, [][]string{{"active", "only"}}) || len(inactive.panelRequests) != 0 {
+		t.Fatalf("pending file lists: active %v, inactive %v", active.panelRequests, inactive.panelRequests)
 	}
 	if got := transactionTypes(inactiveConn.transactions(t)); len(got) != 0 {
 		t.Fatalf("inactive session received transactions %v", got)

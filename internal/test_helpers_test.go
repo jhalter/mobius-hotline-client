@@ -383,3 +383,54 @@ func (h handlerRecorder) HandleFunc(t hotline.TranType, handler hotline.ClientHa
 func settleModal(m *Model) {
 	_, _ = m.Update(modalSettledMsg{token: m.modalScreen.modalToken, keysHeld: m.modalScreen.keysHeld})
 }
+
+// awaitPanel opens one of a session's panels, unless it is open, and has it
+// wait for an answer with no transaction ID.
+func awaitPanel(m *Model, session *ServerSession, screen Screen) {
+	if sessionScreenModel(session, screen) == nil {
+		switch screen {
+		case ScreenFiles:
+			session.filesScreen = NewFilesScreen(m)
+		case ScreenNews:
+			session.newsScreen = NewNewsScreen(m)
+		case ScreenMessageBoard:
+			session.messageBoardScreen = NewMessageBoardScreen("", m)
+			session.messageBoardScreen.SetUserAccess(session.userAccess)
+		case ScreenAccounts:
+			session.accountsScreen = NewAccountsScreen(nil, session.userAccess, m)
+		}
+	}
+	if lastScreen(session.screenHistory, screen) < 0 {
+		if session == m.activeSession() && isServerScreen(m.CurrentScreen()) {
+			m.PushScreen(screen)
+		} else {
+			session.PushScreen(screen)
+		}
+	}
+	p := sessionScreenModel(session, screen).(panel)
+	var path []string
+	if session.newsScreen != nil && screen == ScreenNews {
+		path = session.newsScreen.GetPath()
+	}
+	session.panelRequests = map[uint32]panelRequest{0: {screen: screen, panel: p, path: path}}
+}
+
+// allAccess is the access of an account that may do everything.
+func allAccess() hotline.AccessBitmap {
+	var access hotline.AccessBitmap
+	for i := range access {
+		access[i] = 0xff
+	}
+	return access
+}
+
+// batched is the i-th command of a batch. It leaves out the rest, such as the
+// timers of a toast shown along with a request.
+func batched(t *testing.T, cmd tea.Cmd, i int) tea.Cmd {
+	t.Helper()
+	batch := runCommandAs[tea.BatchMsg](t, cmd)
+	if i >= len(batch) {
+		t.Fatalf("batch has %d commands, want more than %d", len(batch), i)
+	}
+	return batch[i]
+}

@@ -112,14 +112,13 @@ type ServerSession struct {
 	// their task IDs; see transfer_queue.go.
 	queuedDownloads map[[4]byte]string
 
-	// File list requests waiting for the server, by transaction ID, and the
-	// folder each asked for. The files screen moves to a folder only when its
-	// list arrives, so a refused request leaves it where it was.
-	pendingFileLists map[uint32][]string
+	// Requests that fill in a panel, by transaction ID; see panels.go. The
+	// files and the news move to a folder or path only when its list arrives,
+	// so a refused request leaves them where they were.
+	panelRequests map[uint32]panelRequest
 
-	// News list requests waiting for the server, by transaction ID, and the
-	// path each asked for, as for the files.
-	pendingNewsLists map[uint32][]string
+	// The news article asked for last.
+	pendingArticle articleRequest
 
 	// Changes the server has yet to accept or refuse, by transaction ID; see
 	// submissions.go.

@@ -94,8 +94,14 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 			if len(messages) != 1 {
 				t.Fatalf("handler emitted %d messages, want one error", len(messages))
 			}
-			got, ok := onlyScopedMessage(t, messages, "error-session").(errorMsg)
-			if !ok || got.text != "server rejected request" {
+			text := ""
+			switch got := onlyScopedMessage(t, messages, "error-session").(type) {
+			case errorMsg:
+				text = got.text
+			case panelRefusedMsg:
+				text = got.text
+			}
+			if text != "server rejected request" {
 				t.Fatalf("handler emitted %#v, want scoped server error", messages[0])
 			}
 		})
@@ -279,9 +285,7 @@ func TestNewsArticleListRejectsEveryTruncatedRecordBoundary(t *testing.T) {
 			if _, err := m.HandleGetNewsArtNameList(ctx, nil, tx); err == nil {
 				t.Fatal("HandleGetNewsArtNameList() accepted a truncated record")
 			}
-			if got := collector.all(); len(got) != 0 {
-				t.Fatalf("truncated record sent messages: %#v", got)
-			}
+			expectUnreadableList(t, collector)
 		})
 	}
 }

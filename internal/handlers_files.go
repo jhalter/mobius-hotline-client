@@ -28,19 +28,13 @@ func (m *Model) reduceFilesMessage(session *ServerSession, filesMessage filesMsg
 		return
 	}
 
-	// Create screen if needed
-	if session.filesScreen == nil {
-		session.filesScreen = NewFilesScreen(m)
-	}
-
 	// The list belongs to the folder its request asked for.
-	if path, ok := session.pendingFileLists[filesMessage.txID]; ok {
-		delete(session.pendingFileLists, filesMessage.txID)
-		session.filesScreen.SetFilePath(path)
+	request, ok := m.panelAnswered(session, filesMessage.txID)
+	if !ok {
+		return
 	}
+	session.filesScreen.SetFilePath(request.path)
 	session.filesScreen.SetFiles(filesMessage.files)
-
-	m.routeSessionResponseScreen(session, ScreenFiles)
 }
 
 // routeSessionResponseScreen makes a transaction result available in its
@@ -132,16 +126,13 @@ func (m *Model) handleServerOpenFilesMsg() tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	// Create fresh files screen
 	session.filesScreen = NewFilesScreen(m)
-	clear(session.pendingFileLists)
-	// Request file list (handler will push screen when response arrives)
+	m.PushScreen(ScreenFiles)
 	return m.requestFileList(session, nil)
 }
 
-// requestFileList asks for the list of a folder, and records which folder,
-// so the files screen moves there when the list arrives. The top folder is
-// asked for without a path: some servers refuse a path with an empty name.
+// requestFileList asks for the list of a folder. The top folder is asked for
+// without a path: some servers refuse a path with an empty name.
 func (m *Model) requestFileList(session *ServerSession, path []string) tea.Cmd {
 	t := hotline.NewTransaction(hotline.TranGetFileNameList)
 	if len(path) > 0 {
@@ -151,12 +142,7 @@ func (m *Model) requestFileList(session *ServerSession, path []string) tea.Cmd {
 		}
 		t.Fields = append(t.Fields, field)
 	}
-	if session.pendingFileLists == nil {
-		session.pendingFileLists = make(map[uint32][]string)
-	}
-	t.ID = session.newRequestID()
-	session.pendingFileLists[t.ID] = append([]string(nil), path...)
-	return m.sendRequest(session, "request file list", t)
+	return m.requestPanel(session, ScreenFiles, t, path, "request file list")
 }
 
 // FilesScreen message handlers
@@ -166,9 +152,6 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	// Pop back to previous screen
-	m.PopScreen()
-
 	filePath := append([]string(nil), msg.FilePath...)
 	task := &Task{
 		ID:        uuid.New().String(),
@@ -198,7 +181,7 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 	m.taskManager.Add(task)
 	sessionID := session.ID
 	taskID := task.ID
-	return m.queueSend(session, outboundTransaction{
+	return tea.Batch(m.pushToast(toastInfo, "Downloading "+task.DisplayName()), m.queueSend(session, outboundTransaction{
 		tran:   t,
 		action: "request download",
 		result: func(err error) tea.Msg {
@@ -212,7 +195,7 @@ func (m *Model) handleFilesDownloadMsg(msg FilesDownloadMsg) tea.Cmd {
 				err:       err,
 			}
 		},
-	})
+	}))
 }
 
 func (m *Model) handleFilesGetInfoMsg(msg FilesGetInfoMsg) tea.Cmd {

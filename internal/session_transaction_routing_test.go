@@ -21,6 +21,7 @@ func TestTransactionCallbackResultsSurviveTabSwitch(t *testing.T) {
 		{
 			name:    "files",
 			handler: func(m *Model) scopedCallback { return m.HandleGetFileNameList },
+			prepare: func(m *Model, origin, _ *ServerSession) { awaitPanel(m, origin, ScreenFiles) },
 			tx:      func() *hotline.Transaction { return &hotline.Transaction{} },
 			assert: func(t *testing.T, _ *Model, origin, other *ServerSession) {
 				t.Helper()
@@ -32,6 +33,7 @@ func TestTransactionCallbackResultsSurviveTabSwitch(t *testing.T) {
 		{
 			name:    "message board",
 			handler: func(m *Model) scopedCallback { return m.TranGetMsgs },
+			prepare: func(m *Model, origin, _ *ServerSession) { awaitPanel(m, origin, ScreenMessageBoard) },
 			tx: func() *hotline.Transaction {
 				return &hotline.Transaction{Fields: []hotline.Field{hotline.NewField(hotline.FieldData, []byte("origin board"))}}
 			},
@@ -60,6 +62,7 @@ func TestTransactionCallbackResultsSurviveTabSwitch(t *testing.T) {
 		{
 			name:    "news categories",
 			handler: func(m *Model) scopedCallback { return m.HandleGetNewsCatNameList },
+			prepare: func(m *Model, origin, _ *ServerSession) { awaitPanel(m, origin, ScreenNews) },
 			tx:      func() *hotline.Transaction { return &hotline.Transaction{} },
 			assert: func(t *testing.T, _ *Model, origin, other *ServerSession) {
 				t.Helper()
@@ -71,6 +74,7 @@ func TestTransactionCallbackResultsSurviveTabSwitch(t *testing.T) {
 		{
 			name:    "news articles",
 			handler: func(m *Model) scopedCallback { return m.HandleGetNewsArtNameList },
+			prepare: func(m *Model, origin, _ *ServerSession) { awaitPanel(m, origin, ScreenNews) },
 			tx: func() *hotline.Transaction {
 				return &hotline.Transaction{Fields: []hotline.Field{
 					hotline.NewField(hotline.FieldNewsArtListData, []byte{0, 0, 0, 1, 0, 0, 0, 0, 0, 0}),
@@ -87,7 +91,7 @@ func TestTransactionCallbackResultsSurviveTabSwitch(t *testing.T) {
 			name:    "news article data",
 			handler: func(m *Model) scopedCallback { return m.HandleGetNewsArtData },
 			tx: func() *hotline.Transaction {
-				return &hotline.Transaction{Fields: []hotline.Field{
+				return &hotline.Transaction{ID: 5, Fields: []hotline.Field{
 					hotline.NewField(hotline.FieldNewsArtTitle, []byte("Origin article")),
 					hotline.NewField(hotline.FieldNewsArtPoster, []byte("Alice")),
 					hotline.NewField(hotline.FieldNewsArtData, []byte("body")),
@@ -96,26 +100,28 @@ func TestTransactionCallbackResultsSurviveTabSwitch(t *testing.T) {
 			},
 			prepare: func(m *Model, origin, other *ServerSession) {
 				origin.newsScreen = NewNewsScreen(m)
-				origin.newsScreen.pendingArticleID = 42
+				origin.PushScreen(ScreenNews)
+				origin.pendingArticle = articleRequest{txID: 5, articleID: 42}
 				origin.newsScreen.SetPath([]string{"Origin"})
 				other.newsScreen = NewNewsScreen(m)
-				other.newsScreen.pendingArticleID = 99
+				other.pendingArticle = articleRequest{txID: 5, articleID: 99}
 				other.newsScreen.SetPath([]string{"Other"})
 			},
 			assert: func(t *testing.T, _ *Model, origin, other *ServerSession) {
 				t.Helper()
-				if origin.newsArticleViewScreen == nil || origin.newsScreen.GetPendingArticleID() != 0 ||
+				if origin.newsArticleViewScreen == nil || origin.pendingArticle.articleID != 0 ||
 					origin.CurrentScreen() != ScreenNewsArticleView || other.newsArticleViewScreen != nil ||
-					other.newsScreen.GetPendingArticleID() != 99 {
+					other.pendingArticle.articleID != 99 {
 					t.Fatalf("article-data routing: originView=%p originPending=%d originScreen=%v otherView=%p otherPending=%d",
-						origin.newsArticleViewScreen, origin.newsScreen.GetPendingArticleID(), origin.CurrentScreen(),
-						other.newsArticleViewScreen, other.newsScreen.GetPendingArticleID())
+						origin.newsArticleViewScreen, origin.pendingArticle.articleID, origin.CurrentScreen(),
+						other.newsArticleViewScreen, other.pendingArticle.articleID)
 				}
 			},
 		},
 		{
 			name:    "accounts",
 			handler: func(m *Model) scopedCallback { return m.HandleListUsers },
+			prepare: func(m *Model, origin, _ *ServerSession) { awaitPanel(m, origin, ScreenAccounts) },
 			tx:      func() *hotline.Transaction { return &hotline.Transaction{} },
 			assert: func(t *testing.T, _ *Model, origin, other *ServerSession) {
 				t.Helper()
@@ -152,6 +158,7 @@ func TestTransactionCallbackResultsSurviveTabSwitch(t *testing.T) {
 				t.Fatalf("emitted %#v, want origin SessionMsg", emitted)
 			}
 
+			m.screenHistory = []Screen{ScreenServerUI}
 			_ = m.switchToSession(1)
 			_, _ = m.Update(scoped)
 			if m.activeSession() != other || m.CurrentScreen() != ScreenServerUI {

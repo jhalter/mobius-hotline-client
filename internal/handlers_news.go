@@ -28,9 +28,9 @@ func (m *Model) reduceMessageBoardMessage(session *ServerSession, messageBoardMe
 	if session == nil {
 		return
 	}
-	session.messageBoardScreen = NewMessageBoardScreen(messageBoardMessage.text, m)
-	session.messageBoardScreen.SetUserAccess(session.userAccess)
-	m.routeSessionResponseScreen(session, ScreenMessageBoard)
+	if _, ok := m.panelAnswered(session, messageBoardMessage.txID); ok {
+		session.messageBoardScreen.SetContent(messageBoardMessage.text)
+	}
 }
 
 func (m *Model) handleNewsCategoriesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -46,12 +46,13 @@ func (m *Model) reduceNewsCategoriesMessage(session *ServerSession, newsCategori
 	if session == nil {
 		return
 	}
-	if session.newsScreen == nil {
-		session.newsScreen = NewNewsScreen(m)
+	request, ok := m.panelAnswered(session, newsCategoriesMessage.txID)
+	if !ok {
+		return
 	}
-	session.newsListArrived(newsCategoriesMessage.txID)
+	session.leaveNewsPath(request.path)
+	session.newsScreen.SetPath(request.path)
 	session.newsScreen.SetCategories(newsCategoriesMessage.categories)
-	m.routeSessionResponseScreen(session, ScreenNews)
 }
 
 func (m *Model) handleNewsArticlesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -67,12 +68,24 @@ func (m *Model) reduceNewsArticlesMessage(session *ServerSession, newsArticlesMe
 	if session == nil {
 		return
 	}
-	if session.newsScreen == nil {
-		session.newsScreen = NewNewsScreen(m)
+	request, ok := m.panelAnswered(session, newsArticlesMessage.txID)
+	if !ok {
+		return
 	}
-	session.newsListArrived(newsArticlesMessage.txID)
+	session.leaveNewsPath(request.path)
+	session.newsScreen.SetPath(request.path)
 	session.newsScreen.SetArticles(newsArticlesMessage.articles)
-	m.routeSessionResponseScreen(session, ScreenNews)
+	if session.pendingArticle.txID != 0 {
+		session.newsScreen.setLoading(true) // the list was only refreshed
+	}
+}
+
+// leaveNewsPath forgets the article being opened if the news goes to another
+// path, so it doesn't open there.
+func (s *ServerSession) leaveNewsPath(to []string) {
+	if !slices.Equal(s.newsScreen.GetPath(), to) {
+		s.pendingArticle = articleRequest{}
+	}
 }
 
 func (m *Model) handleNewsArticleDataMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -88,25 +101,35 @@ func (m *Model) reduceNewsArticleDataMessage(session *ServerSession, newsArticle
 	if session == nil {
 		return
 	}
-	if session.newsScreen != nil {
-		// Get pending article ID and path from news screen
-		articleID := session.newsScreen.GetPendingArticleID()
-		path := session.newsScreen.GetPath()
-		session.newsScreen.ClearPendingArticleID()
-
-		// Create and push the article view screen
-		session.newsArticleViewScreen = NewNewsArticleViewScreen(
-			articleID,
-			newsArticleData.article.Title,
-			newsArticleData.article.Poster,
-			newsArticleData.article.Date,
-			newsArticleData.article.Data,
-			path,
-			m,
-		)
-		session.newsArticleViewScreen.SetUserAccess(session.userAccess)
-		m.routeSessionResponseScreen(session, ScreenNewsArticleView)
+	// Only the article asked for last opens, and only from the news: the
+	// user may have gone on to something else.
+	request := session.pendingArticle
+	if session.newsScreen == nil || request.txID == 0 || request.txID != newsArticleData.txID {
+		return
 	}
+	session.pendingArticle = articleRequest{}
+	session.newsScreen.setLoading(false)
+	if session.CurrentScreen() != ScreenNews {
+		return
+	}
+	session.newsArticleViewScreen = NewNewsArticleViewScreen(
+		request.articleID,
+		newsArticleData.article.Title,
+		newsArticleData.article.Poster,
+		newsArticleData.article.Date,
+		newsArticleData.article.Data,
+		request.path,
+		m,
+	)
+	session.newsArticleViewScreen.SetUserAccess(session.userAccess)
+	m.routeSessionResponseScreen(session, ScreenNewsArticleView)
+}
+
+// articleRequest is a news article waiting for the server.
+type articleRequest struct {
+	txID      uint32
+	articleID uint32
+	path      []string
 }
 
 func (m *Model) handleNewsNavigateToCategoryMsg(msg NewsNavigateToCategoryMsg) tea.Cmd {
@@ -114,7 +137,7 @@ func (m *Model) handleNewsNavigateToCategoryMsg(msg NewsNavigateToCategoryMsg) t
 	if session == nil {
 		return nil
 	}
-	return m.queueSend(session, newsListRequest(session, hotline.TranGetNewsArtNameList, msg.Path, "request news articles"))
+	return m.requestNewsList(session, hotline.TranGetNewsArtNameList, msg.Path, "request news articles")
 }
 
 func (m *Model) handleNewsNavigateToBundleMsg(msg NewsNavigateToBundleMsg) tea.Cmd {
@@ -122,31 +145,37 @@ func (m *Model) handleNewsNavigateToBundleMsg(msg NewsNavigateToBundleMsg) tea.C
 	if session == nil {
 		return nil
 	}
-	return m.queueSend(session, newsListRequest(session, hotline.TranGetNewsCatNameList, msg.Path, "request news categories"))
+	if news := session.newsScreen; news != nil && len(msg.Path) < len(news.GetPath()) &&
+		(news.parentRefused || session.newsGoingUp()) {
+		// The level above isn't coming, or not soon: leave the news instead.
+		m.PopScreen()
+		return nil
+	}
+	return m.requestNewsList(session, hotline.TranGetNewsCatNameList, msg.Path, "request news categories")
 }
 
-// newsListRequest asks for what is at path in the news, its categories or its
-// articles, and records the path, so the news screen moves there when the
-// list arrives.
-func newsListRequest(session *ServerSession, kind hotline.TranType, path []string, action string) outboundTransaction {
+// newsGoingUp reports whether the news is waiting for the level above. A
+// refresh sent before going down a level doesn't count: its answer is ignored.
+func (s *ServerSession) newsGoingUp() bool {
+	for _, request := range s.panelRequests {
+		if request.screen == ScreenNews && s.showsPanel(request) && !request.stale() && len(request.path) < len(s.newsScreen.GetPath()) {
+			return true
+		}
+	}
+	return false
+}
+
+// requestNewsList asks for what is at path in the news, its categories or
+// its articles.
+func (m *Model) requestNewsList(session *ServerSession, kind hotline.TranType, path []string, action string) tea.Cmd {
+	if session.newsScreen != nil {
+		session.leaveNewsPath(path)
+	}
 	t := hotline.NewTransaction(kind)
 	if len(path) > 0 {
 		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldNewsPath, encodeNewsPath(path)))
 	}
-	if session.pendingNewsLists == nil {
-		session.pendingNewsLists = make(map[uint32][]string)
-	}
-	t.ID = session.newRequestID()
-	session.pendingNewsLists[t.ID] = slices.Clone(path)
-	return outboundTransaction{tran: t, action: action}
-}
-
-// newsListArrived moves the news screen to the path a list was asked for.
-func (s *ServerSession) newsListArrived(txID uint32) {
-	if path, ok := s.pendingNewsLists[txID]; ok {
-		delete(s.pendingNewsLists, txID)
-		s.newsScreen.SetPath(path)
-	}
+	return m.requestPanel(session, ScreenNews, t, path, action)
 }
 
 func (m *Model) handleNewsRequestArticleMsg(msg NewsRequestArticleMsg) tea.Cmd {
@@ -159,10 +188,14 @@ func (m *Model) handleNewsRequestArticleMsg(msg NewsRequestArticleMsg) tea.Cmd {
 	articleIDBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(articleIDBytes, msg.ArticleID)
 
-	return m.sendRequest(session, "request article data", hotline.NewTransaction(hotline.TranGetNewsArtData,
+	t := hotline.NewTransaction(hotline.TranGetNewsArtData,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
 		hotline.NewField(hotline.FieldNewsArtID, articleIDBytes),
-	))
+	)
+	t.ID = session.newRequestID()
+	session.pendingArticle = articleRequest{txID: t.ID, articleID: msg.ArticleID, path: msg.Path}
+	session.newsScreen.setLoading(true)
+	return m.sendRequest(session, "request article data", t)
 }
 
 func (m *Model) handleNewsPostArticleMsg(msg NewsPostArticleMsg) tea.Cmd {
@@ -234,9 +267,7 @@ func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) tea.Cmd {
 		screen:  ScreenNewsArticlePost,
 		success: "Article posted",
 		list:    ScreenNews,
-		refresh: func() []outboundTransaction {
-			return []outboundTransaction{newsListRequest(session, hotline.TranGetNewsArtNameList, session.newsScreen.GetPath(), "refetch news articles")}
-		},
+		refresh: m.refreshNews(session, hotline.TranGetNewsArtNameList, msg.Path),
 	})
 }
 
@@ -257,7 +288,7 @@ func (m *Model) handleNewsBundleCreatedMsg(msg NewsBundleCreatedMsg) tea.Cmd {
 		screen:  ScreenNewsBundleForm,
 		success: "Bundle created",
 		list:    ScreenNews,
-		refresh: func() []outboundTransaction { return []outboundTransaction{refetchNewsCategories(session)} },
+		refresh: m.refreshNews(session, hotline.TranGetNewsCatNameList, msg.Path),
 	})
 }
 
@@ -278,13 +309,18 @@ func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) tea.Cmd
 		screen:  ScreenNewsCategoryForm,
 		success: "Category created",
 		list:    ScreenNews,
-		refresh: func() []outboundTransaction { return []outboundTransaction{refetchNewsCategories(session)} },
+		refresh: m.refreshNews(session, hotline.TranGetNewsCatNameList, msg.Path),
 	})
 }
 
-// refetchNewsCategories requests the categories at the news screen's path.
-func refetchNewsCategories(session *ServerSession) outboundTransaction {
-	return newsListRequest(session, hotline.TranGetNewsCatNameList, session.newsScreen.GetPath(), "refetch news categories")
+// refreshNews asks again for the list at path, if the news is still there.
+func (m *Model) refreshNews(session *ServerSession, kind hotline.TranType, path []string) func() tea.Cmd {
+	return func() tea.Cmd {
+		if !slices.Equal(session.newsScreen.GetPath(), path) {
+			return nil
+		}
+		return m.requestNewsList(session, kind, path, "refresh the news")
+	}
 }
 
 func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) tea.Cmd {
@@ -301,8 +337,8 @@ func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) tea.Cmd {
 		screen:  ScreenLegacyNewsPost,
 		success: "Posted",
 		list:    ScreenMessageBoard,
-		refresh: func() []outboundTransaction {
-			return []outboundTransaction{{tran: hotline.NewTransaction(hotline.TranGetMsgs), action: "refresh message board"}}
+		refresh: func() tea.Cmd {
+			return m.requestPanel(session, ScreenMessageBoard, hotline.NewTransaction(hotline.TranGetMsgs), nil, "refresh message board")
 		},
 	})
 }
@@ -312,10 +348,11 @@ func (m *Model) handleServerOpenNewsMsg() tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	// Request threaded news - create fresh screen (handler will initialize when response arrives)
 	session.newsScreen = NewNewsScreen(m)
-	clear(session.pendingNewsLists)
-	return m.queueSend(session, newsListRequest(session, hotline.TranGetNewsCatNameList, nil, "request news categories"))
+	session.pendingArticle = articleRequest{} // of an earlier visit
+	session.newsScreen.SetUserAccess(session.userAccess)
+	m.PushScreen(ScreenNews)
+	return m.requestNewsList(session, hotline.TranGetNewsCatNameList, nil, "request news categories")
 }
 
 func (m *Model) handleServerOpenMessageBoardMsg() tea.Cmd {
@@ -323,8 +360,10 @@ func (m *Model) handleServerOpenMessageBoardMsg() tea.Cmd {
 	if session == nil {
 		return nil
 	}
-	// Request messageboard
-	return m.sendRequest(session, "request message board", hotline.NewTransaction(hotline.TranGetMsgs))
+	session.messageBoardScreen = NewMessageBoardScreen("", m)
+	session.messageBoardScreen.SetUserAccess(session.userAccess)
+	m.PushScreen(ScreenMessageBoard)
+	return m.requestPanel(session, ScreenMessageBoard, hotline.NewTransaction(hotline.TranGetMsgs), nil, "request message board")
 }
 
 // MessageBoardScreen message handlers

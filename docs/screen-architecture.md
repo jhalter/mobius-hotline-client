@@ -128,6 +128,15 @@ Forms start from `newFormKeyMap`, which turns off Huh's `ctrl+c`. A submitted
 Huh form draws nothing, so a form the user can come back to, when connecting
 or saving fails, is built again from its values as it is submitted.
 
+### Panels the server fills in
+
+Files, News, the message board and Accounts open at once and say they are
+loading ([`internal/panels.go`](../internal/panels.go)). `requestPanel` sends
+the request and remembers, by transaction ID, the panel instance that asked.
+The answer fills that panel in only while it is still open, so a slow server
+can't take the user away from what they went on to do. A refusal closes a
+panel that has nothing to show yet and leaves a filled one as it was.
+
 ### Requests the server can refuse
 
 A request that changes something, such as posting an article or saving an

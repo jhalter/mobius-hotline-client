@@ -130,6 +130,10 @@ func newFileDelegate(inFolder bool) columnDelegate {
 			key.WithKeys("ctrl+u"),
 			key.WithHelp("ctrl+u", "upload"),
 		),
+		key.NewBinding(
+			key.WithKeys("ctrl+t"),
+			key.WithHelp("ctrl+t", "transfers"),
+		),
 	)
 	return newColumnDelegate(fileColumns, bindings...)
 }

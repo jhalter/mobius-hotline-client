@@ -39,6 +39,29 @@ func fitCases() []screenCase {
 			m.homeScreen = NewHomeScreen(m)
 			m.NavigateTo(ScreenHome)
 		}},
+		{"files loading", func(t *testing.T, m *Model, s *ServerSession) {
+			attachRecordingClient(m, s)
+			_, _ = m.Update(ServerOpenFilesMsg{})
+		}},
+		{"news loading", func(t *testing.T, m *Model, s *ServerSession) {
+			attachRecordingClient(m, s)
+			_, _ = m.Update(ServerOpenNewsMsg{})
+		}},
+		{"message board loading", func(t *testing.T, m *Model, s *ServerSession) {
+			attachRecordingClient(m, s)
+			_, _ = m.Update(ServerOpenMessageBoardMsg{})
+		}},
+		{"accounts loading", func(t *testing.T, m *Model, s *ServerSession) {
+			attachRecordingClient(m, s)
+			_, _ = m.Update(ServerOpenAccountsMsg{})
+		}},
+		{"finished tasks", func(t *testing.T, m *Model, s *ServerSession) {
+			for i := range 20 {
+				m.taskManager.Add(&Task{ID: fmt.Sprint("task", i), FileName: long, LocalPath: "/" + long + "/" + long, Status: TaskCompleted, TotalBytes: 100, TransferredBytes: 100})
+			}
+			m.tasksScreen = NewTasksScreen(m)
+			push(m, ScreenTasks)
+		}},
 		{"join server", func(t *testing.T, m *Model, s *ServerSession) {
 			m.joinServerScreen, _ = NewJoinServerScreen(m)
 			push(m, ScreenJoinServer)

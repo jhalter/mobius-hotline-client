@@ -18,11 +18,11 @@ import (
 
 // submission is a request waiting for the server's answer.
 type submission struct {
-	screen  Screen                       // the form it was sent from
-	form    submittingForm               // that form, to tell it from a later one
-	success string                       // what to say when the server accepts
-	list    Screen                       // the screen listing what the request changes
-	refresh func() []outboundTransaction // asks for that list again
+	screen  Screen         // the form it was sent from
+	form    submittingForm // that form, to tell it from a later one
+	success string         // what to say when the server accepts
+	list    Screen         // the screen listing what the request changes
+	refresh func() tea.Cmd // asks for that list again
 
 	// For a private message, which has no form to keep: who it is for. A
 	// server may never answer one.
@@ -198,7 +198,7 @@ func (m *Model) reduceSubmissionAnswered(session *ServerSession, answer submissi
 	cmd := m.pushToast(toastSuccess, sub.success)
 	// Elsewhere, the list would open over what the user went on to do.
 	if session.CurrentScreen() == sub.list {
-		cmd = tea.Batch(cmd, m.queueSend(session, sub.refresh()...))
+		cmd = tea.Batch(cmd, sub.refresh())
 	}
 	return cmd
 }

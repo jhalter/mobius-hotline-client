@@ -84,7 +84,7 @@ func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *h
 }
 
 func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
+	if m.checkPanelRefused(ctx, t) {
 		return nil, nil
 	}
 
@@ -118,7 +118,7 @@ func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t 
 }
 
 func (m *Model) TranGetMsgs(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
+	if m.checkPanelRefused(ctx, t) {
 		return nil, nil
 	}
 
@@ -128,7 +128,7 @@ func (m *Model) TranGetMsgs(ctx context.Context, c *hotline.Client, t *hotline.T
 	// Send message to Bubble Tea program to update UI
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       messageBoardMsg{text: messageBoardText},
+		Msg:       messageBoardMsg{txID: t.ID, text: messageBoardText},
 	})
 
 	return res, err
@@ -505,7 +505,7 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 }
 
 func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
+	if m.checkPanelRefused(ctx, t) {
 		return nil, nil
 	}
 
@@ -571,13 +571,14 @@ func validateNewsCategoryListData15(data []byte) error {
 }
 
 func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
+	if m.checkPanelRefused(ctx, t) {
 		return nil, nil
 	}
 
 	var artListData hotline.NewsArtListData
 	if err := artListData.UnmarshalBinary(t.Field(hotline.FieldNewsArtListData).Data); err != nil {
 		m.logger.Error("Error parsing article list data", "err", err)
+		m.refusePanel(ctx, t, "The server's list of articles couldn't be read.")
 		return res, err
 	}
 
@@ -602,7 +603,7 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 }
 
 func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
+	if m.checkPanelRefused(ctx, t) {
 		return nil, nil
 	}
 
@@ -621,7 +622,7 @@ func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *
 	// Send article to UI
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       newsArticleDataMsg{article: article},
+		Msg:       newsArticleDataMsg{txID: t.ID, article: article},
 	})
 
 	return res, err

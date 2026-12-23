@@ -84,7 +84,7 @@ func TestFilesStayInTheirFolderWhenTheServerRefusesAListing(t *testing.T) {
 	if got := session.filesScreen.GetFilePath(); !reflect.DeepEqual(got, []string{"Hotline", "Client"}) {
 		t.Fatalf("after the list arrived the screen is in %q, want Hotline/Client", got)
 	}
-	if len(session.pendingFileLists) != 1 {
-		t.Fatalf("pending file lists = %v, want only the refused one", session.pendingFileLists)
+	if len(session.panelRequests) != 0 {
+		t.Fatalf("requests still waiting = %v, want none", session.panelRequests)
 	}
 }

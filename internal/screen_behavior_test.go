@@ -119,10 +119,10 @@ func TestFileItemPresentationAndDelegate(t *testing.T) {
 	if cells := file.Cells(); cells[0] != "📝 File" || cells[1] != "12.0 KB" {
 		t.Fatalf("file presentation = %q", cells)
 	}
-	if delegate := newFileDelegate(false); len(delegate.ShortHelp()) != 5 || len(delegate.FullHelp()) != 1 {
+	if delegate := newFileDelegate(false); len(delegate.ShortHelp()) != 6 || len(delegate.FullHelp()) != 1 {
 		t.Fatal("file delegate help is incomplete")
 	}
-	if delegate := newFileDelegate(true); len(delegate.ShortHelp()) != 6 || delegate.ShortHelp()[1].Help().Desc != "up a folder" {
+	if delegate := newFileDelegate(true); len(delegate.ShortHelp()) != 7 || delegate.ShortHelp()[1].Help().Desc != "up a folder" {
 		t.Fatal("file delegate in a folder does not offer going up")
 	}
 }
@@ -189,6 +189,7 @@ func TestNewsScreenCategoryAndArticleKeys(t *testing.T) {
 		}
 
 		root := NewNewsScreen(m)
+		root.SetUserAccess(allAccess())
 		_, cmd = root.handleKeys(ctrlKey('b'))
 		runCommandAs[NewsCreateBundleMsg](t, cmd)
 		_, cmd = root.handleKeys(ctrlKey('c'))
@@ -200,6 +201,7 @@ func TestNewsScreenCategoryAndArticleKeys(t *testing.T) {
 	t.Run("thread expansion and article request", func(t *testing.T) {
 		m := newTestModel(t)
 		screen := NewNewsScreen(m)
+		screen.SetUserAccess(allAccess())
 		screen.SetPath([]string{"Category"})
 		screen.SetArticles([]newsArticleItem{
 			{id: 1, title: "root", poster: "Alice"},
@@ -218,13 +220,6 @@ func TestNewsScreenCategoryAndArticleKeys(t *testing.T) {
 		request := runCommandAs[NewsRequestArticleMsg](t, cmd)
 		if request.ArticleID != 2 || !reflect.DeepEqual(request.Path, []string{"Category"}) {
 			t.Fatalf("article request = %#v", request)
-		}
-		if screen.GetPendingArticleID() != 2 {
-			t.Fatalf("pending article = %d, want 2", screen.GetPendingArticleID())
-		}
-		screen.ClearPendingArticleID()
-		if screen.GetPendingArticleID() != 0 {
-			t.Fatal("pending article was not cleared")
 		}
 
 		_, cmd = screen.handleKeys(ctrlKey('p'))
@@ -279,7 +274,7 @@ func TestNewsScreenVisibilityAndPresentation(t *testing.T) {
 	if view := ansi.Strip(screen.View().Content); !strings.Contains(view, "News") {
 		t.Fatalf("news view omitted title: %q", view)
 	}
-	if len(newNewsBundleDelegate().ShortHelp()) == 0 || len(newNewsArticleDelegate().FullHelp()) == 0 {
+	if len(newNewsBundleDelegate(hotline.AccessBitmap{}).ShortHelp()) == 0 || len(newNewsArticleDelegate(hotline.AccessBitmap{}).FullHelp()) == 0 {
 		t.Fatal("news delegate help is empty")
 	}
 }

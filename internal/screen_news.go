@@ -122,15 +122,18 @@ const newsDateLayout = "Jan 2, 2006 15:04"
 
 // NewsScreen is a self-contained BubbleTea model for browsing threaded news
 type NewsScreen struct {
+	panelState
+	parentRefused bool // the server refused to list the level above
+
 	list          list.Model
 	width, height int
 
 	// News state
-	newsPath          []string          // Track current location in news hierarchy
-	isViewingCategory bool              // true = viewing category (articles), false = viewing bundle/root
-	pendingArticleID  uint32            // Article ID of pending request for tracking
-	allArticles       []newsArticleItem // Complete article set
-	expandedArticles  map[uint32]bool   // Track expanded state
+	newsPath          []string             // Track current location in news hierarchy
+	isViewingCategory bool                 // true = viewing category (articles), false = viewing bundle/root
+	access            hotline.AccessBitmap // what the account may do
+	allArticles       []newsArticleItem    // Complete article set
+	expandedArticles  map[uint32]bool      // Track expanded state
 }
 
 // NewNewsScreen creates a new news screen
@@ -176,9 +179,16 @@ func (s *NewsScreen) listSize(width, height int) (int, int) {
 // delegate draws the table for the screen's current view.
 func (s *NewsScreen) delegate() columnDelegate {
 	if s.isViewingCategory {
-		return newNewsArticleDelegate()
+		return newNewsArticleDelegate(s.access)
 	}
-	return newNewsBundleDelegate()
+	return newNewsBundleDelegate(s.access)
+}
+
+// SetUserAccess offers only what the account may do.
+func (s *NewsScreen) SetUserAccess(access hotline.AccessBitmap) {
+	s.access = access
+	s.parentRefused = false // the server may allow it now
+	s.list.SetDelegate(s.delegate())
 }
 
 // SetCategories initializes the screen with news categories
@@ -190,6 +200,7 @@ func (s *NewsScreen) SetCategories(categories []newsItem) {
 
 	s.isViewingCategory = false
 	s.list = s.newList(items)
+	s.fill()
 }
 
 // SetArticles initializes the screen with news articles
@@ -209,16 +220,7 @@ func (s *NewsScreen) SetArticles(articles []newsArticleItem) {
 
 	s.isViewingCategory = true
 	s.list = s.newList(items)
-}
-
-// GetPendingArticleID returns the pending article ID
-func (s *NewsScreen) GetPendingArticleID() uint32 {
-	return s.pendingArticleID
-}
-
-// ClearPendingArticleID clears the pending article ID
-func (s *NewsScreen) ClearPendingArticleID() {
-	s.pendingArticleID = 0
+	s.fill()
 }
 
 // Init implements tea.Model
@@ -262,7 +264,7 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 	case "ctrl+p":
 		// Only allow posting when viewing a category (not bundles/root)
-		if s.isViewingCategory {
+		if s.isViewingCategory && s.access.IsSet(hotline.AccessNewsPostArt) {
 			parentID := uint32(0)
 			return s, func() tea.Msg {
 				return NewsPostArticleMsg{Subject: "", ParentID: parentID}
@@ -271,7 +273,7 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		return s, nil
 
 	case "ctrl+r":
-		if article, ok := s.list.SelectedItem().(newsArticleItem); ok {
+		if article, ok := s.list.SelectedItem().(newsArticleItem); ok && s.access.IsSet(hotline.AccessNewsPostArt) {
 			return s, func() tea.Msg {
 				return NewsPostArticleMsg{Subject: replySubject(article.title), ParentID: article.id}
 			}
@@ -280,14 +282,14 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 
 	case "ctrl+b":
 		// Only allow creating bundles when viewing bundle/root (not categories)
-		if !s.isViewingCategory {
+		if !s.isViewingCategory && s.access.IsSet(hotline.AccessNewsCreateFldr) {
 			return s, func() tea.Msg { return NewsCreateBundleMsg{} }
 		}
 		return s, nil
 
 	case "ctrl+c":
 		// Only allow creating categories when viewing bundle/root (not articles)
-		if !s.isViewingCategory {
+		if !s.isViewingCategory && s.access.IsSet(hotline.AccessNewsCreateCat) {
 			return s, func() tea.Msg { return NewsCreateCategoryMsg{} }
 		}
 		return s, nil
@@ -354,9 +356,6 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 				s.refreshArticleList()
 			}
 
-			// Store pending article ID and request full article data
-			s.pendingArticleID = item.id
-
 			pathCopy := make([]string, len(s.newsPath))
 			copy(pathCopy, s.newsPath)
 			articleID := item.id
@@ -387,8 +386,8 @@ func (s *NewsScreen) View() tea.View {
 	if s.isViewingCategory {
 		parts = append(parts, "") // where a filter would go; see listSize
 	}
-	content := lipgloss.JoinVertical(lipgloss.Left, append(parts, s.list.View())...)
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, s.title(), content))
+	content := lipgloss.JoinVertical(lipgloss.Left, append(parts, s.body(s.list.View(), "esc back"))...)
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, s.loadingTitle(s.title()), content))
 }
 
 // title is the panel's title: where the user is in the news, as a
@@ -423,6 +422,7 @@ func (s *NewsScreen) GetPath() []string {
 // SetPath sets the current news path
 func (s *NewsScreen) SetPath(path []string) {
 	s.newsPath = path
+	s.parentRefused = false
 }
 
 // IsViewingCategory returns true if viewing articles in a category
@@ -614,13 +614,29 @@ var newsBundleColumns = []listColumn{
 }
 
 // newNewsBundleDelegate draws the table of bundles and categories.
-func newNewsBundleDelegate() columnDelegate {
-	return newColumnDelegate(newsBundleColumns,
-		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "select")),
-		key.NewBinding(key.WithKeys("ctrl+b"), key.WithHelp("ctrl+b", "new bundle")),
-		key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "new category")),
-		key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
-	)
+func newNewsBundleDelegate(access hotline.AccessBitmap) columnDelegate {
+	return newColumnDelegate(newsBundleColumns, allowedKeys(
+		allowedKey{"enter", "select", true},
+		allowedKey{"ctrl+b", "new bundle", access.IsSet(hotline.AccessNewsCreateFldr)},
+		allowedKey{"ctrl+c", "new category", access.IsSet(hotline.AccessNewsCreateCat)},
+		allowedKey{"esc", "back", true},
+	)...)
+}
+
+// allowedKey is a key for the help to list if the account may use it.
+type allowedKey struct {
+	key, help string
+	allowed   bool
+}
+
+func allowedKeys(keys ...allowedKey) []key.Binding {
+	var bindings []key.Binding
+	for _, k := range keys {
+		if k.allowed {
+			bindings = append(bindings, key.NewBinding(key.WithKeys(k.key), key.WithHelp(k.key, k.help)))
+		}
+	}
+	return bindings
 }
 
 // newsArticleColumns are the columns of a category's articles table.
@@ -631,14 +647,15 @@ var newsArticleColumns = []listColumn{
 }
 
 // newNewsArticleDelegate draws the table of a category's articles.
-func newNewsArticleDelegate() columnDelegate {
-	return newColumnDelegate(newsArticleColumns,
-		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "select")),
-		key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "expand/collapse")),
-		key.NewBinding(key.WithKeys("ctrl+p"), key.WithHelp("ctrl+p", "new article")),
-		key.NewBinding(key.WithKeys("ctrl+r"), key.WithHelp("ctrl+r", "reply")),
-		key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
-	)
+func newNewsArticleDelegate(access hotline.AccessBitmap) columnDelegate {
+	canPost := access.IsSet(hotline.AccessNewsPostArt)
+	return newColumnDelegate(newsArticleColumns, allowedKeys(
+		allowedKey{"enter", "select", true},
+		allowedKey{"space", "expand/collapse", true},
+		allowedKey{"ctrl+p", "new article", canPost},
+		allowedKey{"ctrl+r", "reply", canPost},
+		allowedKey{"esc", "back", true},
+	)...)
 }
 
 // restyle takes on the current theme after it changes.

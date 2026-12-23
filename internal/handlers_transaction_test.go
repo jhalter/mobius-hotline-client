@@ -681,8 +681,8 @@ func TestNewsArticleListRejectsMalformedLists(t *testing.T) {
 			if (err != nil) != tt.err {
 				t.Fatalf("HandleGetNewsArtNameList() error = %v, want error %v", err, tt.err)
 			}
-			if tt.err && len(collector.all()) != 0 {
-				t.Fatalf("a malformed list sent %d messages to the screen, want none", len(collector.all()))
+			if tt.err {
+				expectUnreadableList(t, collector)
 			}
 		})
 	}
@@ -739,6 +739,19 @@ func onlyMessage(t *testing.T, messages []tea.Msg) tea.Msg {
 		t.Fatalf("got %d messages, want 1", len(messages))
 	}
 	return messages[0]
+}
+
+// expectUnreadableList checks that a list that can't be read is reported, so
+// the news stops waiting for it, and that nothing of it is shown.
+func expectUnreadableList(t *testing.T, collector *messageCollector) {
+	t.Helper()
+	msg, ok := onlyMessage(t, collector.all()).(SessionMsg)
+	if !ok {
+		t.Fatalf("sent %#v, want a SessionMsg", msg)
+	}
+	if refused, ok := msg.Msg.(panelRefusedMsg); !ok || refused.text == "" {
+		t.Fatalf("an unreadable list sent %#v, want it reported", msg.Msg)
+	}
 }
 
 func onlyScopedMessage(t *testing.T, messages []tea.Msg, wantSessionID string) tea.Msg {

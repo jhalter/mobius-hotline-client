@@ -27,6 +27,7 @@ func TestAccountListHandlerOpensAndRefreshesScreen(t *testing.T) {
 		{login: "z", name: "Zulu"},
 		{login: "a", name: "Alpha"},
 	}
+	awaitPanel(m, session, ScreenAccounts)
 	_, _ = m.handleAccountListMsg(accountListMsg{accounts: first})
 	if session.accountsScreen == nil || m.CurrentScreen() != ScreenAccounts {
 		t.Fatalf("account list did not open screen: screen=%v model=%p", m.CurrentScreen(), session.accountsScreen)
@@ -38,6 +39,7 @@ func TestAccountListHandlerOpensAndRefreshesScreen(t *testing.T) {
 	originalScreen := session.accountsScreen
 	m.PushScreen(ScreenModal)
 	updated := []accountItem{{login: "b", name: "Bravo"}}
+	awaitPanel(m, session, ScreenAccounts)
 	_, _ = m.handleAccountListMsg(accountListMsg{accounts: updated})
 	if session.accountsScreen != originalScreen || m.CurrentScreen() != ScreenModal {
 		t.Fatal("account refresh replaced the screen or dismissed its modal")

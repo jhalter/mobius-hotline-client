@@ -581,6 +581,7 @@ func TestMessageBoardHandlerPropagatesEstablishedAccess(t *testing.T) {
 			m.sessions = []*ServerSession{session}
 			m.activeSessionIndex = 0
 
+			awaitPanel(m, session, ScreenMessageBoard)
 			_, _ = m.handleMessageBoardMsg(messageBoardMsg{text: "existing content"})
 			if session.messageBoardScreen == nil {
 				t.Fatal("message-board handler did not create a screen")

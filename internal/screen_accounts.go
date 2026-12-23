@@ -146,6 +146,8 @@ var (
 
 // AccountsScreen is a self-contained BubbleTea model for managing user accounts
 type AccountsScreen struct {
+	panelState
+
 	// Bubble Tea components
 	list list.Model
 
@@ -243,11 +245,11 @@ func (s *AccountsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View renders the screen
 func (s *AccountsScreen) View() tea.View {
-	content := style.RenderSubscreen(s.width, s.height, "Accounts",
+	content := style.RenderSubscreen(s.width, s.height, s.loadingTitle("Accounts"),
 		lipgloss.JoinVertical(
 			lipgloss.Left,
 			newAccountDelegate().Header(s.list.Width()),
-			s.list.View(),
+			s.body(s.list.View(), ""),
 			" ",
 			lipgloss.JoinHorizontal(
 				lipgloss.Left,
@@ -275,8 +277,9 @@ func (s *AccountsScreen) UpdateAccounts(accounts []accountItem) {
 	for i, acct := range accounts {
 		items[i] = acct
 	}
-	s.list.SetItems(items)
+	setListItems(&s.list, items)
 	s.allAccounts = accounts
+	s.fill()
 }
 
 // handleKeys handles keyboard input
@@ -310,7 +313,7 @@ func (s *AccountsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) 
 
 // HandleListUsers handles the transaction response for listing user accounts
 func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
+	if m.checkPanelRefused(ctx, t) {
 		return nil, nil
 	}
 
@@ -374,7 +377,7 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       accountListMsg{accounts: accounts},
+		Msg:       accountListMsg{txID: t.ID, accounts: accounts},
 	})
 	return res, err
 }
@@ -420,7 +423,7 @@ func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg
 		screen:  ScreenAccountEdit,
 		success: "Account saved",
 		list:    ScreenAccounts,
-		refresh: accountListRequest,
+		refresh: func() tea.Cmd { return m.requestAccountList(session, "refresh account list") },
 	})
 }
 
@@ -433,12 +436,12 @@ func (m *Model) deleteAccount(session *ServerSession, login string) tea.Cmd {
 		screen:  ScreenAccountEdit,
 		success: "Account deleted",
 		list:    ScreenAccounts,
-		refresh: accountListRequest,
+		refresh: func() tea.Cmd { return m.requestAccountList(session, "refresh account list") },
 	})
 }
 
-func accountListRequest() []outboundTransaction {
-	return []outboundTransaction{{tran: hotline.NewTransaction(hotline.TranListUsers), action: "refresh account list"}}
+func (m *Model) requestAccountList(session *ServerSession, action string) tea.Cmd {
+	return m.requestPanel(session, ScreenAccounts, hotline.NewTransaction(hotline.TranListUsers), nil, action)
 }
 
 // restyle takes on the current theme after it changes.

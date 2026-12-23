@@ -187,6 +187,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case accountListMsg:
 		m.reduceAccountListMessage(session, sessionUpdate)
 
+	case panelRefusedMsg:
+		return m, m.reducePanelRefused(session, sessionUpdate)
+
 	case userChangedMsg:
 		newUser := sessionUpdate.user
 		updated := false
@@ -246,6 +249,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		}
 		if session.messageBoardScreen != nil {
 			session.messageBoardScreen.SetUserAccess(session.userAccess)
+		}
+		if session.newsScreen != nil {
+			session.newsScreen.SetUserAccess(session.userAccess)
 		}
 
 	case outboxSentMsg:

@@ -35,6 +35,7 @@ func newsModel(t *testing.T) (*Model, *ServerSession, *recordingConn) {
 	t.Helper()
 	m, session := newServerUITestModel(t)
 	conn := attachRecordingClient(m, session)
+	session.userAccess = allAccess()
 	play(t, m, ServerOpenNewsMsg{})
 	play(t, m, SessionMsg{SessionID: session.ID, Msg: newsCategoriesMsg{
 		txID:       lastTransaction(t, conn).ID,

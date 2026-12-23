@@ -32,36 +32,41 @@ func TestIncomingMessagesBuildSessionScreens(t *testing.T) {
 		t.Fatalf("chat content = %q", session.serverScreen.chatContent)
 	}
 
+	awaitPanel(m, session, ScreenMessageBoard)
 	_, _ = m.Update(messageBoardMsg{text: "Welcome"})
 	if session.messageBoardScreen == nil || m.CurrentScreen() != ScreenMessageBoard {
 		t.Fatal("message board response did not open its screen")
 	}
 	m.NavigateTo(ScreenServerUI)
 
+	awaitPanel(m, session, ScreenFiles)
 	_, _ = m.Update(filesMsg{})
 	if session.filesScreen == nil || m.CurrentScreen() != ScreenFiles {
 		t.Fatal("file list response did not open files")
 	}
+	awaitPanel(m, session, ScreenFiles)
 	_, _ = m.Update(filesMsg{})
 	if got := len(m.screenHistory); got != 2 {
 		t.Fatalf("repeat file response pushed duplicate screen, history = %#v", m.screenHistory)
 	}
 	m.NavigateTo(ScreenServerUI)
 
+	awaitPanel(m, session, ScreenNews)
 	_, _ = m.Update(newsCategoriesMsg{categories: []newsItem{{name: "General"}}})
 	if session.newsScreen == nil || session.newsScreen.IsViewingCategory() || m.CurrentScreen() != ScreenNews {
 		t.Fatal("news categories did not open bundle view")
 	}
+	awaitPanel(m, session, ScreenNews)
 	_, _ = m.Update(newsArticlesMsg{articles: []newsArticleItem{{id: 1, title: "Post"}}})
 	if !session.newsScreen.IsViewingCategory() || len(session.newsScreen.list.Items()) != 1 {
 		t.Fatal("news articles did not update category view")
 	}
 
-	session.newsScreen.pendingArticleID = 1
+	session.pendingArticle = articleRequest{txID: 5, articleID: 1}
 	session.userAccess.Set(hotline.AccessNewsPostArt)
 	article := hotline.NewsArtData{Title: "Post", Poster: "Alice", Data: "Body"}
-	_, _ = m.Update(newsArticleDataMsg{article: article})
-	if session.newsArticleViewScreen == nil || m.CurrentScreen() != ScreenNewsArticleView || session.newsScreen.pendingArticleID != 0 {
+	_, _ = m.Update(newsArticleDataMsg{txID: 5, article: article})
+	if session.newsArticleViewScreen == nil || m.CurrentScreen() != ScreenNewsArticleView || session.pendingArticle.txID != 0 {
 		t.Fatal("article data did not open article view")
 	}
 }
@@ -281,7 +286,7 @@ func TestFileHandlersPrepareAndSendTransactions(t *testing.T) {
 	m.screenHistory = []Screen{ScreenServerUI, ScreenFiles}
 
 	downloadCmd := m.handleFilesDownloadMsg(FilesDownloadMsg{FileName: "file.bin", FilePath: []string{"Uploads"}})
-	result := runOutboxAs[transferRequestResultMsg](t, m, session, downloadCmd)
+	result := runOutboxAs[transferRequestResultMsg](t, m, session, batched(t, downloadCmd, 1))
 	if result.err != nil || result.sessionID != session.ID || len(session.pendingDownloads) != 1 || len(m.taskManager.GetActive()) != 1 {
 		t.Fatalf("download result = %#v", result)
 	}

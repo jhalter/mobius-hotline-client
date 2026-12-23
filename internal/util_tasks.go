@@ -2,6 +2,9 @@ package internal
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +36,7 @@ type Task struct {
 	LastBytes        int64
 	Error            error
 	LocalPath        string
+	Upload           bool
 
 	// Folder transfers
 	IsFolder       bool
@@ -57,6 +61,21 @@ type Task struct {
 // the server's bytes, which may be Mac Roman, for requests and local paths.
 func (t *Task) DisplayName() string {
 	return hotlineText([]byte(t.FileName))
+}
+
+// savedIn is the folder a finished download is in, with the home folder as
+// ~, or "" if there is none to name.
+func (t *Task) savedIn() string {
+	if t.Upload || t.LocalPath == "" {
+		return ""
+	}
+	dir := filepath.Dir(t.LocalPath)
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if rest, ok := strings.CutPrefix(dir, home); ok && (rest == "" || rest[0] == filepath.Separator) {
+			dir = "~" + rest
+		}
+	}
+	return singleLineText(dir)
 }
 
 type TaskManager struct {

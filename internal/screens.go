@@ -283,3 +283,11 @@ func listOwnsKey(l list.Model, msg tea.KeyPressMsg) bool {
 	}
 	return false
 }
+
+// setListItems replaces a list's items. A filter that is on is applied to
+// them at once; left to a command, it would show nothing until that ran.
+func setListItems(l *list.Model, items []list.Item) {
+	if filter := l.SetItems(items); filter != nil {
+		*l, _ = l.Update(filter())
+	}
+}

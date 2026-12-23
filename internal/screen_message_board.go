@@ -41,6 +41,8 @@ func (k messageBoardScreenKeyMap) FullHelp() [][]key.Binding {
 
 // MessageBoardScreen is a self-contained BubbleTea model for viewing the message board
 type MessageBoardScreen struct {
+	panelState
+
 	viewport      viewport.Model
 	width, height int
 	help          help.Model
@@ -113,7 +115,16 @@ func (s *MessageBoardScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *MessageBoardScreen) View() tea.View {
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, "Message Board", scrollingPanel(s.viewport, s.help.View(s.keys))))
+	return tea.NewView(style.RenderSubscreen(s.width, s.height, s.loadingTitle("Message Board"),
+		s.body(scrollingPanel(s.viewport, s.help.View(s.keys)), "esc back")))
+}
+
+// SetContent shows the board's posts, from the newest.
+func (s *MessageBoardScreen) SetContent(content string) {
+	s.content = content
+	s.fill()
+	s.layout()
+	s.viewport.GotoTop()
 }
 
 // SetSize updates dimensions

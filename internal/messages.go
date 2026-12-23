@@ -63,6 +63,7 @@ type userInfoMsg struct {
 func (userInfoMsg) String() string { return "user info" }
 
 type messageBoardMsg struct {
+	txID uint32 // the request this answers
 	text string
 }
 
@@ -248,6 +249,7 @@ type newsArticlesMsg struct {
 }
 
 type newsArticleDataMsg struct {
+	txID    uint32 // the request this answers
 	article hotline.NewsArtData
 }
 
@@ -266,6 +268,7 @@ type fileInfoMsg struct {
 // Account management types
 
 type accountListMsg struct {
+	txID     uint32 // the request this answers
 	accounts []accountItem
 }
 

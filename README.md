@@ -92,7 +92,7 @@ A server's tab shows `●` when something new has happened there, and `@` when s
 
 **Bookmarks and tracker:** `enter` connects at once. `o` opens the join form filled in, to change the login or name first.
 
-**Files:** `enter` opens a folder or downloads a file, `ctrl+d` downloads the selected file or folder, `space` previews a text file or picture without saving it (Quickview), or shows the server a Hotline bookmark file names, which `enter` joins and `s` saves to your bookmarks, `tab` shows file info, and `ctrl+u` uploads. In the upload picker, `enter` opens a folder or uploads a file, and `ctrl+u` uploads the highlighted file or folder.
+**Files:** `enter` opens a folder or downloads a file, `ctrl+d` downloads the selected file or folder, `space` previews a text file or picture without saving it (Quickview), or shows the server a Hotline bookmark file names, which `enter` joins and `s` saves to your bookmarks, `tab` shows file info, `ctrl+u` uploads, and `ctrl+t` opens the transfers. The files stay open while a download runs. In the upload picker, `enter` opens a folder or uploads a file, and `ctrl+u` uploads the highlighted file or folder.
 
 **Private messages:** a message opens in a dialog and is also kept in the chat, as are the ones you send. While you are writing something else it waits until you are done. A dialog that opens by itself ignores the keyboard until you stop typing for a moment. `↑` / `↓` scroll a long one.
 

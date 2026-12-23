@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/jhalter/mobius-hotline-client/internal/style"
@@ -155,12 +156,34 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.soundPlayer.PlayAsync(SoundTransferComplete)
 			}
 			if taskStatusMessage.status == TaskCompleted {
-				return m, m.pushToast(toastSuccess, "Transfer complete: "+task.DisplayName())
+				if task.Upload {
+					return m, tea.Batch(m.pushToast(toastSuccess, "Uploaded "+task.DisplayName()), m.refreshFilesAfterUpload(task))
+				}
+				text := "Downloaded " + task.DisplayName()
+				if dir := task.savedIn(); dir != "" {
+					text += " to " + dir
+				}
+				return m, m.pushToast(toastSuccess, text)
 			}
-			return m, m.pushToast(toastError, "Transfer failed: "+task.DisplayName())
+			text := task.DisplayName() + " failed"
+			if task.Error != nil {
+				text += ": " + task.Error.Error()
+			}
+			return m, m.pushToast(toastError, text)
 		}
 	}
 	return m, nil
+}
+
+// refreshFilesAfterUpload shows an uploaded file in the files, if they are
+// still open on the folder it went to.
+func (m *Model) refreshFilesAfterUpload(task *Task) tea.Cmd {
+	session := m.getSessionByID(task.SessionID)
+	if session == nil || session.filesScreen == nil || lastScreen(session.screenHistory, ScreenFiles) < 0 ||
+		!slices.Equal(session.filesScreen.GetFilePath(), task.FilePath) {
+		return nil
+	}
+	return m.requestFileList(session, task.FilePath)
 }
 
 // handleProgressFrameMsg advances every transfer progress bar's animation,
@@ -247,6 +270,7 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		TotalBytes: prepared.fileSize,
 		StartTime:  time.Now(),
 		LocalPath:  prepared.localPath,
+		Upload:     true,
 		SessionID:  session.ID,
 	}
 	// The size field is 32 bits; a larger folder total is only advisory, so
@@ -278,7 +302,7 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	sessionID := session.ID
 	taskID := task.ID
-	return m, m.queueSend(session, outboundTransaction{
+	return m, tea.Batch(m.pushToast(toastInfo, "Uploading "+task.DisplayName()), m.queueSend(session, outboundTransaction{
 		tran:   t,
 		action: "request upload",
 		result: func(err error) tea.Msg {
@@ -293,7 +317,7 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 				err:       err,
 			}
 		},
-	})
+	}))
 }
 
 func (m *Model) handleDownloadReplyMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

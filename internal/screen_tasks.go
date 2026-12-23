@@ -325,6 +325,9 @@ func (s *TasksScreen) renderCompletedTask(task *Task, width int) string {
 		if task.IsFolder {
 			status = fmt.Sprintf("%d items • %s", task.TotalItems, status)
 		}
+		if dir := task.savedIn(); dir != "" {
+			status += " • " + dir
+		}
 	case TaskCancelled:
 		icon, status = mutedStyle.Render("–"), "Cancelled"
 	default:

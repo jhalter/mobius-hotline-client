@@ -35,7 +35,6 @@ func TestFilesScreenUpdateRoutesMessages(t *testing.T) {
 	if cmd == nil || len(m.taskManager.GetActive()) != 1 {
 		t.Fatal("download message did not create task and command")
 	}
-	m.PushScreen(ScreenFiles)
 	_, cmd = m.Update(FilesUploadMsg{})
 	if cmd == nil || m.CurrentScreen() != ScreenFilePicker {
 		t.Fatal("upload message did not open picker")
@@ -116,9 +115,13 @@ func TestServerScreenUpdateRoutesMessages(t *testing.T) {
 	var sends []tea.Cmd
 	sends = append(sends, updateCmd(m.Update(ServerSendChatMsg{Text: "hello"})))
 	sends = append(sends, updateCmd(m.Update(ServerOpenNewsMsg{})))
+	m.NavigateTo(ScreenServerUI)
 	sends = append(sends, updateCmd(m.Update(ServerOpenMessageBoardMsg{})))
+	m.NavigateTo(ScreenServerUI)
 	sends = append(sends, updateCmd(m.Update(ServerOpenFilesMsg{})))
+	m.NavigateTo(ScreenServerUI)
 	sends = append(sends, updateCmd(m.Update(ServerOpenAccountsMsg{})))
+	m.NavigateTo(ScreenServerUI)
 	runOutbox(t, m, session, tea.Batch(sends...))
 	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, []hotline.TranType{
 		hotline.TranChatSend,

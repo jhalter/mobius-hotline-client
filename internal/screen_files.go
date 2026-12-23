@@ -33,6 +33,9 @@ type FilesGetInfoMsg struct {
 // FilesUploadMsg signals user wants to upload a file
 type FilesUploadMsg struct{}
 
+// FilesOpenTasksMsg signals user wants to see the transfers
+type FilesOpenTasksMsg struct{}
+
 // FilesQuickviewMsg signals user wants to preview a file without saving it
 type FilesQuickviewMsg struct {
 	FileName string // the server's bytes for the name
@@ -49,6 +52,8 @@ type FilesNavigateMsg struct {
 
 // FilesScreen is a self-contained BubbleTea model for browsing files
 type FilesScreen struct {
+	panelState
+
 	model         *Model
 	list          list.Model
 	width, height int
@@ -122,9 +127,9 @@ func (s *FilesScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 func (s *FilesScreen) View() tea.View {
 	content := lipgloss.JoinVertical(lipgloss.Left,
 		newFileDelegate(false).Header(s.list.Width()),
-		s.list.View(),
+		s.body(s.list.View(), "esc close"),
 	)
-	panel, images := s.placeFileIcons(style.RenderSubscreen(s.width, s.height, s.title(), content))
+	panel, images := s.placeFileIcons(style.RenderSubscreen(s.width, s.height, s.loadingTitle(s.title()), content))
 	view := tea.NewView(panel)
 	view.Images = images
 	return view
@@ -239,6 +244,9 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		}
 		return s, nil
 
+	case "ctrl+t":
+		return s, func() tea.Msg { return FilesOpenTasksMsg{} }
+
 	case "ctrl+u":
 		return s, func() tea.Msg { return FilesUploadMsg{} }
 
@@ -316,12 +324,17 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	return s, cmd
 }
 
-// SetFiles updates the file list with new files
+// SetFiles updates the file list with new files. A new list of the same
+// folder keeps the cursor on the file it is on.
 func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
 	var items []list.Item
-	cursor := -1 // a list of the same folder keeps the cursor where it is
+	cursor := -1
+	selected := ""
 	if s.moved {
 		cursor = 0
+		s.list.ResetFilter() // it was for the other folder's names
+	} else if item, ok := s.list.SelectedItem().(fileItem); ok && s.list.FilterState() == list.Unfiltered {
+		selected = item.name
 	}
 	for _, f := range files {
 		item := fileItem{
@@ -335,14 +348,18 @@ func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
 		if s.cameFrom != "" && item.isFolder && item.name == s.cameFrom {
 			cursor = len(items)
 		}
+		if selected != "" && item.name == selected {
+			cursor = len(items)
+		}
 		items = append(items, item)
 	}
 
-	s.list.SetItems(items)
+	setListItems(&s.list, items)
 	if cursor >= 0 {
 		s.list.Select(cursor)
 	}
 	s.moved, s.cameFrom = false, ""
+	s.fill()
 }
 
 // GetFilePath returns the current file path
