@@ -173,6 +173,7 @@ const (
 	chatMention                   // speech that mentions the user
 	chatBroadcast                 // a server notice, wrapped in <<< >>>
 	chatSystem                    // the client's own notice, such as a join
+	chatPrivate                   // a private message, sent or received
 )
 
 // ServerScreen represents the main server UI after connecting
@@ -1045,6 +1046,17 @@ func (s *ServerScreen) appendToActiveRoom(text string, kind chatKind) {
 	s.syncScrollback()
 }
 
+// typeInChat adds typing to the chat line while a dialog covers the screen,
+// if the chat line had the keyboard.
+func (s *ServerScreen) typeInChat(msg tea.Msg) tea.Cmd {
+	if !s.chatInput.Focused() {
+		return nil
+	}
+	var cmd tea.Cmd
+	s.chatInput, cmd = s.chatInput.Update(msg)
+	return cmd
+}
+
 // FocusChatInput sets focus to the chat input
 func (s *ServerScreen) FocusChatInput() {
 	s.setFocusOnUserList(false)
@@ -1124,6 +1136,10 @@ func renderChatEntry(text string, kind chatKind) string {
 		return style.BroadcastLabelStyle.Render(" ✦ SERVER ") + " " + style.BroadcastTextStyle.Render(body)
 	case chatSystem:
 		return style.SystemMessageStyle.Render(text)
+	case chatPrivate:
+		// "✉ name: text", or "✉ to name: text" for one we sent.
+		who, body, _ := strings.Cut(text, ": ")
+		return style.PrivateMessageStyle.Render(who+":") + " " + body
 	}
 	return text
 }

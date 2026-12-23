@@ -128,11 +128,23 @@ Forms start from `newFormKeyMap`, which turns off Huh's `ctrl+c`. A submitted
 Huh form draws nothing, so a form the user can come back to, when connecting
 or saving fails, is built again from its values as it is submitted.
 
+### Dialogs
+
+`Model.confirm` asks before something that can't be undone, with the harmless
+button as the default. Dialogs that open by themselves (`opensUnasked`:
+private messages, invitations, agreements and errors) ignore the keyboard
+until no key has been pressed for `modalSettleTime`, so a word being typed
+can't answer one; text typed meanwhile still reaches the chat line. No dialog
+has letter shortcuts. While the user is in a form (`Model.writing`), private
+messages and invitations wait, with a toast, and `showHeldDialogs` shows them
+once the form closes. Content scrolls when it is too long for the window.
+
 ## Root update and view routing
 
 `Model.Update` processes a message in this order:
 
-1. Handle global key bindings such as quit, logs, quick menu, and session tabs.
+1. Handle global key bindings such as quit, logs, quick menu, and session tabs,
+   then hold any other key back from a dialog that has just opened by itself.
 2. Route mouse input: clicks on the tab bar switch sessions, and other mouse
    events reach the visible server screen in its own coordinates.
 3. Handle session disconnect messages.

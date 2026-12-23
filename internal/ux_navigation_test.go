@@ -137,6 +137,7 @@ func TestErrorsElsewhereKeepTheConnectingScreen(t *testing.T) {
 			if m.CurrentScreen() != ScreenModal {
 				t.Fatalf("screen = %v, want the error", m.CurrentScreen())
 			}
+			settleModal(m)
 			play(t, m, specialKey(tea.KeyEscape))
 			if m.CurrentScreen() != ScreenLoading {
 				t.Fatalf("after the error: %v, want the connection still shown", m.CurrentScreen())

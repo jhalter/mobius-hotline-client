@@ -51,6 +51,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerScreenActionHandler(ScreenAccountEdit, AccountEditCancelledMsg{}, m.handleAccountEditCancelledMsg)
 	m.registerScreenActionHandler(ScreenAccountEdit, AccountsSaveMsg{}, m.handleAccountsSaveMsg)
 	m.registerHandler(accountSaveSuccessMsg{}, m.handleAccountSaveSuccessMsg)
+	m.registerHandler(modalSettledMsg{}, m.handleModalSettled)
 	m.registerScreenActionHandler(ScreenAccountEdit, AccountsDeleteMsg{}, m.handleAccountsDeleteMsg)
 	m.registerHandler(accountDeleteSuccessMsg{}, m.handleAccountDeleteSuccessMsg)
 	m.registerHandler(taskProgressMsg{}, m.handleTaskProgressMsg)
@@ -89,6 +90,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !m.bannerAnimating && m.visibleScreen() == ScreenHome {
 		m.bannerAnimating = true
 		cmd = tea.Batch(cmd, homeBannerFrame())
+	}
+	if heldCmd := m.showHeldDialogs(); heldCmd != nil {
+		cmd = tea.Batch(cmd, heldCmd)
 	}
 	// Close the connections of sessions this update removed.
 	if closeCmd := m.closePendingConnections(); closeCmd != nil {
@@ -130,9 +134,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Handle global keybindings
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
+		if keyMsg.String() != "ctrl+q" {
+			m.quitWarned = false
+		}
 		switch keyMsg.String() {
 		case "ctrl+q":
-			return m, m.quit()
+			return m, m.askToQuit()
 		case "ctrl+l":
 			m.toggleGlobalScreen(ScreenLogs, func() { m.logsScreen = NewLogsScreen(m.debugBuffer, m) })
 			return m, nil
@@ -174,6 +181,13 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.switchToNextSession()
 		case "shift+left", "ctrl+shift+tab":
 			return m, m.switchToPreviousSession()
+		}
+	}
+
+	if m.CurrentScreen() == ScreenModal && m.modalScreen != nil && m.modalScreen.settling {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.PasteMsg:
+			return m, m.holdKey(msg)
 		}
 	}
 

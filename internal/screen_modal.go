@@ -2,6 +2,7 @@ package internal
 
 import (
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -10,7 +11,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
-	"github.com/muesli/reflow/wordwrap"
 )
 
 // ModalType identifies the type of modal for proper handling
@@ -25,6 +25,8 @@ const (
 	ModalTypeUserInfo
 	ModalTypeChatInvite // an invitation to a private chat: Decline or Join
 	ModalTypeLeaveChat  // confirms leaving a private chat
+	ModalTypeConfirm    // asks before doing something; see Model.confirm
+	ModalTypeQuit       // the same, for quitting during a transfer
 )
 
 // Messages sent from ModalScreen to parent
@@ -46,7 +48,7 @@ type ModalButtonClickedMsg struct {
 type ModalScreen struct {
 	// Bubble Tea components
 	form *huh.Form
-	info *viewport.Model
+	text viewport.Model // the content, which scrolls when it is too long
 
 	// Screen dimensions
 	width, height int
@@ -61,6 +63,44 @@ type ModalScreen struct {
 	agreementToken uint64
 	modalToken     uint64
 	errorText      string
+	onConfirm      func() tea.Cmd // what a ModalTypeConfirm dialog asks about
+
+	// settling is set while a dialog nobody asked for ignores the keyboard:
+	// it may have opened in the middle of a word. It ends once no key has
+	// been pressed for a moment; keysHeld tells the latest wait from the
+	// ones each key cut short.
+	settling bool
+	keysHeld int
+}
+
+// modalSettleTime is how long the keyboard must be quiet before a dialog that
+// opened by itself takes keys.
+const modalSettleTime = 700 * time.Millisecond
+
+// modalSettledMsg reports that a dialog's wait for a quiet keyboard is over.
+type modalSettledMsg struct {
+	token    uint64
+	keysHeld int
+}
+
+// opensUnasked reports whether a type of dialog can open by itself, rather
+// than in answer to a key.
+func (t ModalType) opensUnasked() bool {
+	switch t {
+	case ModalTypePrivateMessage, ModalTypeAgreement, ModalTypeError, ModalTypeChatInvite:
+		return true
+	}
+	return false
+}
+
+// settle waits for the keyboard to be quiet.
+func (s *ModalScreen) settle() tea.Cmd {
+	if !s.settling {
+		return nil
+	}
+	s.keysHeld++
+	settled := modalSettledMsg{token: s.modalToken, keysHeld: s.keysHeld}
+	return tea.Tick(modalSettleTime, func(time.Time) tea.Msg { return settled })
 }
 
 // NewModalScreen creates a new modal screen instance
@@ -78,14 +118,12 @@ func NewModalScreen(modalType ModalType, title, content string, buttons []string
 		width:      m.width,
 		height:     m.height,
 		modalToken: m.nextModalToken,
+		settling:   modalType.opensUnasked(),
+		text:       viewport.New(),
 	}
 
 	s.initForm()
-	if modalType == ModalTypeUserInfo {
-		info := viewport.New()
-		s.info = &info
-		s.SetSize(m.width, m.height)
-	}
+	s.SetSize(m.width, m.height)
 	return s
 }
 
@@ -101,17 +139,23 @@ func (s *ModalScreen) initForm() {
 			Affirmative(s.buttons[0]).
 			Negative("")
 	} else if len(s.buttons) >= 2 {
-		// Two button modal - second button is affirmative (default), first is negative
+		// Two button modal - second button is affirmative, first is negative.
+		// The second is the default, unless it does something that can't be
+		// taken back.
+		confirmed := s.modalType != ModalTypeConfirm && s.modalType != ModalTypeQuit
 		confirmField = huh.NewConfirm().
 			Key("confirm").
-			Value(func() *bool { t := true; return &t }()).
+			Value(&confirmed).
 			Affirmative(s.buttons[1]).
 			Negative(s.buttons[0])
 	}
 
-	// Get default key map and add Tab to toggle binding
+	// Letters do nothing in a dialog. Huh's y, n, h and l would let a word
+	// typed as one opens answer it.
 	keyMap := newFormKeyMap()
-	keyMap.Confirm.Toggle.SetKeys("left", "right", "h", "l", "tab")
+	keyMap.Confirm.Toggle.SetKeys("left", "right", "tab", "shift+tab")
+	keyMap.Confirm.Accept.SetEnabled(false)
+	keyMap.Confirm.Reject.SetEnabled(false)
 
 	// Create custom theme function that modifies the base theme
 	modalTheme := huh.ThemeFunc(func(isDark bool) *huh.Styles {
@@ -135,8 +179,7 @@ func (s *ModalScreen) initForm() {
 // Init returns initial commands
 func (s *ModalScreen) Init() tea.Cmd {
 	if s.form != nil {
-		cmd := s.form.Init()
-		return cmd
+		return tea.Batch(s.form.Init(), s.settle())
 	}
 	return nil
 }
@@ -152,14 +195,17 @@ func (s *ModalScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		return s.handleKeys(msg)
 
 	case tea.MouseWheelMsg:
-		if s.info != nil {
-			*s.info, _ = s.info.Update(msg)
-		}
+		s.text, _ = s.text.Update(msg)
 		return s, nil
 
 	case tea.MouseClickMsg:
-		// The root model sends clicks in the dialog's own coordinates.
-		if i, ok := labelAt(s.View().Content, msg.X, msg.Y, 2, s.buttons...); ok {
+		// The root model sends clicks in the dialog's own coordinates. Only
+		// the last rows have the buttons: the text can hold the same words.
+		view := s.View().Content
+		if msg.Y < lipgloss.Height(view)-lipgloss.Height(s.form.View())-2 {
+			return s, nil
+		}
+		if i, ok := labelAt(view, msg.X, msg.Y, 2, s.buttons...); ok {
 			return s, s.buttonClicked(s.buttons[i])
 		}
 		return s, nil
@@ -192,15 +238,16 @@ func (s *ModalScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		return s, func() tea.Msg { return ModalCancelledMsg{SessionID: sessionID, ModalToken: modalToken} }
 	}
 
-	if s.info != nil && msg.String() != "enter" {
-		switch msg.String() {
-		case "home":
-			s.info.GotoTop()
-		case "end":
-			s.info.GotoBottom()
-		default:
-			*s.info, _ = s.info.Update(msg)
-		}
+	switch msg.String() {
+	case "enter", "left", "right", "tab", "shift+tab": // the buttons' keys
+	case "home":
+		s.text.GotoTop()
+		return s, nil
+	case "end":
+		s.text.GotoBottom()
+		return s, nil
+	default:
+		s.text, _ = s.text.Update(msg)
 		return s, nil
 	}
 
@@ -266,7 +313,7 @@ func (s *ModalScreen) footer() []string {
 			lipgloss.NewStyle().
 				Foreground(style.CurrentTheme.Error).
 				Width(contentWidth).
-				Render("✗ "+wordwrap.String(s.errorText, contentWidth-2)),
+				Render("✗ "+s.shortError(contentWidth-2)),
 			"",
 		)
 	}
@@ -282,6 +329,21 @@ func (s *ModalScreen) footer() []string {
 	return tail
 }
 
+// errorRows is the most lines of an error shown under an agreement, so that
+// the buttons stay on screen.
+const errorRows = 4
+
+// shortError is the error text wrapped to width, and cut short after a few
+// lines.
+func (s *ModalScreen) shortError(width int) string {
+	lines := strings.Split(ansi.Wrap(s.errorText, width, ""), "\n")
+	if len(lines) > errorRows {
+		lines = lines[:errorRows]
+		lines[errorRows-1] = ansi.Truncate(lines[errorRows-1], width-1, "") + "…"
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (s *ModalScreen) contentRoom(tail []string) int {
 	// Leave a row above and below the dialog and one before the buttons.
 	frame := s.render(lipgloss.JoinVertical(lipgloss.Left, tail...))
@@ -293,22 +355,12 @@ func (s *ModalScreen) contentRoom(tail []string) int {
 func (s *ModalScreen) View() tea.View {
 	tail := s.footer()
 	parts := tail
-	if s.info != nil {
+	if s.content != "" {
 		hint := ""
-		if s.info.TotalLineCount() > s.info.Height() {
+		if s.text.TotalLineCount() > s.text.Height() {
 			hint = lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Render("↑/↓ scroll")
 		}
-		parts = append([]string{s.info.View(), hint}, tail...)
-	} else if s.content != "" {
-		// Text too long for the window is cut short, so the buttons stay
-		// on screen.
-		contentWidth := s.contentWidth()
-		lines := strings.Split(lipgloss.NewStyle().MaxWidth(contentWidth).Render(wordwrap.String(s.content, contentWidth)), "\n")
-		if room := s.contentRoom(tail); len(lines) > room {
-			lines = lines[:room]
-			lines[room-1] = ansi.Truncate(lines[room-1], contentWidth-1, "") + "…"
-		}
-		parts = append([]string{strings.Join(lines, "\n"), ""}, tail...)
+		parts = append([]string{s.text.View(), hint}, tail...)
 	}
 
 	return tea.NewView(s.render(lipgloss.JoinVertical(lipgloss.Left, parts...)))
@@ -317,27 +369,27 @@ func (s *ModalScreen) View() tea.View {
 // render draws body in the dialog box for the modal's type.
 func (s *ModalScreen) render(body string) string {
 	if s.modalType == ModalTypeError {
-		return style.RenderErrorDialog(s.title, body)
+		return style.RenderErrorDialog(ansi.Truncate(s.title, s.contentWidth()-2, "…"), body)
 	}
-	if s.modalType == ModalTypeUserInfo {
-		return style.RenderDialog(ansi.Truncate(s.title, s.contentWidth(), "…"), body)
-	}
-	return style.RenderDialog(s.title, body)
+	return style.RenderDialog(ansi.Truncate(s.title, s.contentWidth(), "…"), body)
 }
 
 // SetSize updates dimensions
 func (s *ModalScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	if s.info != nil {
-		// Transfer lists can run to many pages. Wrap long paths as well as
-		// ordinary text so the entire report is reachable by scrolling.
-		offset := s.info.YOffset()
-		s.info.SetWidth(s.contentWidth())
-		s.info.SetContent(ansi.Wrap(s.content, s.info.Width(), ""))
-		s.info.SetHeight(min(s.contentRoom(s.footer()), s.info.TotalLineCount()))
-		s.info.SetYOffset(offset)
+	// Long words, such as paths, are wrapped as well as ordinary text, so
+	// everything can be reached by scrolling.
+	offset := s.text.YOffset()
+	content := strings.Split(ansi.Wrap(s.content, s.contentWidth(), ""), "\n")
+	widest := 0
+	for _, line := range content {
+		widest = max(widest, ansi.StringWidth(line))
 	}
+	s.text.SetWidth(max(widest, 1))
+	s.text.SetContentLines(content)
+	s.text.SetHeight(min(s.contentRoom(s.footer()), len(content)))
+	s.text.SetYOffset(offset)
 }
 
 // GetTitle returns the modal title (for parent context)
@@ -362,9 +414,11 @@ func (s *ModalScreen) bindChat(id hotline.ChatID) {
 func (s *ModalScreen) setAgreementError(text string) tea.Cmd {
 	s.errorText = text
 	s.initForm()
+	s.SetSize(s.width, s.height) // the error takes room from the text
 	return s.Init()
 }
 
 func (s *ModalScreen) setAgreementNotice(text string) {
 	s.errorText = text
+	s.SetSize(s.width, s.height) // the error takes room from the text
 }

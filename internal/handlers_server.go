@@ -112,6 +112,7 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 			return SessionMsg{SessionID: sessionID, Msg: privateMessageSentMsg{to: to, err: err}}
 		},
 	})
+	m.logPrivateMessage(session, "to "+displayedName(msg.TargetName), msg.Text)
 
 	m.PopScreen()
 	return tea.Batch(sendCmd, m.showNextDeferredModal())

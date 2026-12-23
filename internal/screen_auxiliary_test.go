@@ -67,17 +67,16 @@ func TestBookmarkScreenItemsKeysAndDeletion(t *testing.T) {
 	}
 
 	_, cmd := screen.Update(keyPress("x"))
-	if len(screen.list.Items()) != 1 {
-		t.Fatalf("bookmark count after deletion = %d, want 1", len(screen.list.Items()))
+	if len(screen.list.Items()) != 2 {
+		t.Fatalf("bookmark count before confirming = %d, want 2", len(screen.list.Items()))
 	}
-	deleteResult := cmd()
-	batch, ok := deleteResult.(tea.BatchMsg)
-	if !ok || len(batch) != 2 {
-		t.Fatalf("delete command returned %T with %d children, want two-command batch", deleteResult, len(batch))
-	}
-	deleted := runCommandAs[BookmarkDeletedMsg](t, batch[1])
+	deleted := runCommandAs[BookmarkDeleteRequestedMsg](t, cmd)
 	if deleted.Bookmark != bookmarks[0] {
 		t.Fatalf("deleted bookmark = %#v, want %#v", deleted.Bookmark, bookmarks[0])
+	}
+	_ = screen.deleteBookmark(deleted.Index)
+	if len(screen.list.Items()) != 1 {
+		t.Fatalf("bookmark count after deletion = %d, want 1", len(screen.list.Items()))
 	}
 
 	screen.list.SetItems(nil)

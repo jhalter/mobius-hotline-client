@@ -90,6 +90,8 @@ type Model struct {
 	activeSessionIndex int              // Index of currently active session (-1 = no session)
 	agreementQueue     []string         // Session IDs in agreement arrival order
 	nextAgreementToken uint64           // Monotonic identity for stale modal actions
+	dialogHeld         bool             // a dialog waits for the user to finish writing
+	quitWarned         bool             // ctrl+q was just pressed during a transfer
 	nextModalToken     uint64           // Monotonic identity for every modal presentation
 	deferredModals     []deferredGlobalModal
 

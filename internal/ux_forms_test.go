@@ -57,6 +57,7 @@ func TestJoinFormSurvivesAFailedConnection(t *testing.T) {
 	if dials != 1 || m.CurrentScreen() != ScreenModal {
 		t.Fatalf("after enter: %d dials, screen %v, want one failure", dials, m.CurrentScreen())
 	}
+	settleModal(m)
 	play(t, m, specialKey(tea.KeyEscape))
 	if m.CurrentScreen() != ScreenJoinServer {
 		t.Fatalf("after the error: screen %v, want the form", m.CurrentScreen())
@@ -161,6 +162,7 @@ func TestFormsSurviveAFailedSave(t *testing.T) {
 		if m.CurrentScreen() != ScreenModal {
 			t.Fatalf("screen = %v, want the error", m.CurrentScreen())
 		}
+		settleModal(m)
 		play(t, m, specialKey(tea.KeyEscape))
 		if text := screenText(m); m.CurrentScreen() != ScreenSettings || !strings.Contains(text, "carol") {
 			t.Fatalf("settings after a failed save, screen %v:\n%s", m.CurrentScreen(), text)
@@ -173,6 +175,7 @@ func TestFormsSurviveAFailedSave(t *testing.T) {
 		play(t, m, HomeBookmarksMsg{})
 		play(t, m, keyPress("e"))
 		play(t, m, specialKey(tea.KeyEnter))
+		settleModal(m)
 		play(t, m, specialKey(tea.KeyEscape))
 		if text := screenText(m); m.CurrentScreen() != ScreenJoinServer || !strings.Contains(text, m.prefs.Bookmarks[0].Addr) {
 			t.Fatalf("bookmark form after a failed save, screen %v:\n%s", m.CurrentScreen(), text)
@@ -189,6 +192,7 @@ func TestCtrlCDoesNotBreakForms(t *testing.T) {
 		if text := screenText(m); !strings.Contains(text, "Agree") || !strings.Contains(text, "Disagree") {
 			t.Fatalf("the agreement lost its buttons:\n%s", text)
 		}
+		settleModal(m)
 		play(t, m, specialKey(tea.KeyEnter))
 		if !session.agreementSubmitting {
 			t.Fatal("Agree no longer works")

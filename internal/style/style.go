@@ -35,6 +35,7 @@ var (
 	DialogBoxStyle           lipgloss.Style
 	ScrollbackIndicatorStyle lipgloss.Style
 	SystemMessageStyle       lipgloss.Style
+	PrivateMessageStyle      lipgloss.Style
 	TimestampStyle           lipgloss.Style
 	LinkStyle                lipgloss.Style
 	SelectedRowStyle         lipgloss.Style
@@ -153,6 +154,10 @@ func regenerateStyles() {
 	SystemMessageStyle = lipgloss.NewStyle().
 		Foreground(t.TextMuted).
 		Italic(true)
+
+	PrivateMessageStyle = lipgloss.NewStyle().
+		Foreground(t.Highlight).
+		Bold(true)
 
 	TimestampStyle = lipgloss.NewStyle().
 		Foreground(t.TextDim)

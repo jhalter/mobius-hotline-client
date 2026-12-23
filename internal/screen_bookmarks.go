@@ -31,6 +31,10 @@ type BookmarkCreateMsg struct{}
 
 type BookmarkCancelledMsg struct{}
 
+// BookmarkDeleteRequestedMsg asks to delete a bookmark, once the user has
+// confirmed it.
+type BookmarkDeleteRequestedMsg BookmarkDeletedMsg
+
 type BookmarkDeletedMsg struct {
 	Bookmark Bookmark
 	// Index is the bookmark's position in the saved bookmarks.
@@ -110,25 +114,8 @@ func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 			case "x":
 				if item, ok := s.list.SelectedItem().(bookmarkItem); ok {
-					bm := item.bookmark
-					idx := item.index
-					// Remove from list UI. GlobalIndex is the item's position
-					// in the unfiltered list; Index is its position among the
-					// filtered items.
-					filterCmd := s.removeBookmark(s.list.GlobalIndex())
-					s.fitList()
-					// Emit message for parent to handle persistence
-					var statusCmd tea.Cmd
-					if len(s.list.Items()) == 0 {
-						statusCmd = s.list.NewStatusMessage("All bookmarks deleted")
-					} else {
-						statusCmd = s.list.NewStatusMessage("Deleted bookmark")
-					}
-					return s, tea.Batch(
-						filterCmd,
-						statusCmd,
-						func() tea.Msg { return BookmarkDeletedMsg{Bookmark: bm, Index: idx} },
-					)
+					request := BookmarkDeleteRequestedMsg{Bookmark: item.bookmark, Index: item.index}
+					return s, func() tea.Msg { return request }
 				}
 				return s, nil
 			}
@@ -298,6 +285,18 @@ func (d bookmarkDelegate) naturalWidth() int {
 		}
 	}
 	return width + d.loginWidth
+}
+
+// deleteBookmark removes the row of the bookmark at index in the unfiltered
+// list, and says so.
+func (s *BookmarkScreen) deleteBookmark(index int) tea.Cmd {
+	filterCmd := s.removeBookmark(index)
+	s.fitList()
+	status := "Deleted bookmark"
+	if len(s.list.Items()) == 0 {
+		status = "All bookmarks deleted"
+	}
+	return tea.Batch(filterCmd, s.list.NewStatusMessage(status))
 }
 
 // removeBookmark removes the item at position globalIndex of the unfiltered

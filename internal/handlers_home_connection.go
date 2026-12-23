@@ -379,6 +379,17 @@ func (m *Model) closeBookmarkForm(index int) tea.Cmd {
 	return nil
 }
 
+// handleBookmarkDeleteRequestedMsg asks before deleting a bookmark.
+func (m *Model) handleBookmarkDeleteRequestedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	request := msg.(BookmarkDeleteRequestedMsg)
+	return m, m.confirm(ModalTypeConfirm, "Delete the bookmark "+serverName(request.Bookmark)+"?", "",
+		[]string{"Cancel", "Delete"}, func() tea.Cmd {
+			row := m.bookmarkScreen.deleteBookmark(request.Index)
+			_, save := m.handleBookmarkDeletedMsg(BookmarkDeletedMsg(request))
+			return tea.Batch(row, save)
+		})
+}
+
 func (m *Model) handleBookmarkDeletedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	bookmarkMsg := msg.(BookmarkDeletedMsg)
 	bm := bookmarkMsg.Bookmark

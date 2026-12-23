@@ -28,7 +28,7 @@ func pressBookmarkKey(t *testing.T, screen *BookmarkScreen, key tea.KeyPressMsg)
 			pending = append(pending, msg...)
 		case list.FilterMatchesMsg:
 			_, _ = screen.Update(msg)
-		case BookmarkDeletedMsg, BookmarkEditMsg:
+		case BookmarkDeleteRequestedMsg, BookmarkEditMsg:
 			parentMsgs = append(parentMsgs, msg)
 		}
 	}
@@ -41,7 +41,8 @@ func deleteSelectedBookmark(t *testing.T, m *Model) {
 	if len(msgs) != 1 {
 		t.Fatalf("delete produced %d parent messages, want 1", len(msgs))
 	}
-	_, _ = m.handleBookmarkDeletedMsg(msgs[0])
+	_, _ = m.handleBookmarkDeleteRequestedMsg(msgs[0])
+	_ = m.handleModalButtonClickedMsg(modalButtonMessage(m, ModalTypeConfirm, "Delete", ""))
 	finishPreferenceSaves(t, m)
 }
 

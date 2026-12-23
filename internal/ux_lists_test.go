@@ -85,6 +85,7 @@ func TestNewsStaysPutWhenTheServerRefuses(t *testing.T) {
 		t.Fatalf("path moved to %q before the server answered", path)
 	}
 	play(t, m, SessionMsg{SessionID: session.ID, Msg: errorMsg{text: "You can't read that."}})
+	settleModal(m)
 	play(t, m, specialKey(tea.KeyEscape))
 	if path := session.newsScreen.GetPath(); len(path) != 0 || m.visibleScreen() != ScreenNews {
 		t.Fatalf("after a refusal: path %q, screen %v", path, m.visibleScreen())

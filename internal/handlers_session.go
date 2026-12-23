@@ -444,7 +444,25 @@ func (m *Model) handleServerMsgMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, m.reducePrivateMessage(session, msg.(serverMsgMsg))
 }
 
+// displayedName is the name to show for a user, who may have none.
+func displayedName(name string) string {
+	if name = singleLineText(name); name != "" {
+		return name
+	}
+	return "someone"
+}
+
+// logPrivateMessage records a private message, sent or received, in the
+// session's chat: the dialog that shows one is gone once it is closed.
+func (m *Model) logPrivateMessage(session *ServerSession, who, text string) {
+	if session.serverScreen != nil {
+		session.serverScreen.AddChatEntry("✉ "+who+": "+text, chatPrivate)
+	}
+}
+
 func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serverMsgMsg) tea.Cmd {
+	m.logPrivateMessage(session, displayedName(serverMessage.from), serverMessage.text)
+
 	// Add to private message stack
 	pm := PrivateMessage{
 		From:   serverMessage.from,
@@ -462,6 +480,10 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 	}
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundServerMsg)
+	}
+	if m.writing() {
+		return tea.Batch(m.showPrivateMessageModal(session),
+			m.pushToast(toastMention, "Message from "+displayedName(serverMessage.from)))
 	}
 	return m.showPrivateMessageModal(session)
 }

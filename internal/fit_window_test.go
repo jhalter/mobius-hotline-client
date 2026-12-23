@@ -100,6 +100,14 @@ func fitCases() []screenCase {
 			m.modalScreen = NewModalScreen(ModalTypeError, "Connection Error", strings.Repeat(long, 4), []string{"OK"}, m)
 			push(m, ScreenModal)
 		}},
+		{"long agreement", func(t *testing.T, m *Model, s *ServerSession) {
+			m.modalScreen = NewModalScreen(ModalTypeAgreement, "Server Agreement", strings.Repeat(long+"\n", 60), []string{"Disagree", "Agree"}, m)
+			m.modalScreen.setAgreementNotice(strings.Repeat(long, 2))
+			push(m, ScreenModal)
+		}},
+		{"private message", func(t *testing.T, m *Model, s *ServerSession) {
+			_ = m.reducePrivateMessage(s, serverMsgMsg{from: long + long, text: strings.Repeat(long+" ", 30), time: long})
+		}},
 		{"connecting", func(t *testing.T, m *Model, s *ServerSession) {
 			m.loadingScreen, _ = NewConnectingScreen(long, long, true, m)
 			push(m, ScreenLoading)

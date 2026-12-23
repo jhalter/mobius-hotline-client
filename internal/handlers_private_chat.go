@@ -277,6 +277,9 @@ func (m *Model) reduceChatInvite(session *ServerSession, msg chatInviteMsg) tea.
 		m.soundPlayer.PlayAsync(SoundServerMsg)
 	}
 	cmd := m.showChatInviteModal(session)
+	if m.writing() {
+		cmd = m.pushToast(toastMention, from+" invited you to a private chat")
+	}
 	if m.prefs.EnableBell && (!m.focusReported || m.blurred) {
 		cmd = tea.Batch(cmd, m.ringBell())
 	}
@@ -329,6 +332,9 @@ func (m *Model) isShowingChatInviteModalForSession(sessionID string) bool {
 // showNextDeferredModal brings it back.
 func (m *Model) showChatInviteModal(session *ServerSession) tea.Cmd {
 	if session == nil || len(session.chatInvites) == 0 {
+		return nil
+	}
+	if m.holdDialog() {
 		return nil
 	}
 	replace := false

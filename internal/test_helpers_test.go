@@ -378,3 +378,8 @@ type handlerRecorder map[hotline.TranType]hotline.ClientHandler
 func (h handlerRecorder) HandleFunc(t hotline.TranType, handler hotline.ClientHandler) {
 	h[t] = handler
 }
+
+// settleModal ends the moment in which a new dialog ignores keys.
+func settleModal(m *Model) {
+	_, _ = m.Update(modalSettledMsg{token: m.modalScreen.modalToken, keysHeld: m.modalScreen.keysHeld})
+}

@@ -78,6 +78,25 @@ func (m *Model) serversToRejoin() []Bookmark {
 	return servers
 }
 
+// askToQuit quits, but asks first if that would cut off a transfer. Pressing
+// ctrl+q again is as good as a yes.
+func (m *Model) askToQuit() tea.Cmd {
+	active := len(m.taskManager.GetActive())
+	asked := m.quitWarned || m.CurrentScreen() == ScreenModal && m.modalScreen.modalType == ModalTypeQuit
+	if active == 0 || asked {
+		return m.quit()
+	}
+	running := "1 transfer is running"
+	if active > 1 {
+		running = fmt.Sprintf("%d transfers are running", active)
+	}
+	if m.CurrentScreen() == ScreenModal {
+		m.quitWarned = true
+		return m.pushToast(toastInfo, running+": ctrl+q again quits")
+	}
+	return m.confirm(ModalTypeQuit, "Quit now?", running+" and would stop.", []string{"Stay", "Quit"}, m.quit)
+}
+
 // quit saves the servers we are on for the next start, then quits. With no
 // servers it leaves the saved list as it is, so that quitting from the home
 // screen does not forget them.

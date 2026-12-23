@@ -2,10 +2,92 @@ package internal
 
 import (
 	"fmt"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/jhalter/hotline"
 )
+
+// confirm asks before doing something. confirmed runs if the second button is
+// chosen; the first, which is the default, and esc do nothing.
+func (m *Model) confirm(modalType ModalType, title, content string, buttons []string, confirmed func() tea.Cmd) tea.Cmd {
+	m.modalScreen = NewModalScreen(modalType, title, content, buttons, m)
+	m.modalScreen.onConfirm = confirmed
+	m.PushScreen(ScreenModal)
+	return m.modalScreen.Init()
+}
+
+// isWritingScreen reports whether a screen is a form with text of the
+// user's in it.
+func isWritingScreen(screen Screen) bool {
+	switch screen {
+	case ScreenComposeMessage, ScreenNewsArticlePost, ScreenLegacyNewsPost, ScreenNewsBundleForm,
+		ScreenNewsCategoryForm, ScreenAccountEdit, ScreenChatSubject, ScreenJoinServer, ScreenSettings:
+		return true
+	}
+	return false
+}
+
+// writing reports whether the user is filling in a form, even one that
+// something else, such as the quick menu, is over for now.
+func (m *Model) writing() bool {
+	if session := m.activeSession(); session != nil && isWritingScreen(session.CurrentScreen()) {
+		return true
+	}
+	return slices.ContainsFunc(m.screenHistory, func(screen Screen) bool {
+		return !isServerScreen(screen) && isWritingScreen(screen)
+	})
+}
+
+// holdDialog reports whether a message or invitation has to wait for the
+// user to finish writing. showHeldDialogs shows it then.
+func (m *Model) holdDialog() bool {
+	held := m.writing()
+	m.dialogHeld = m.dialogHeld || held
+	return held
+}
+
+// showHeldDialogs shows what waited for the user to finish writing. Update
+// calls it after every message.
+func (m *Model) showHeldDialogs() tea.Cmd {
+	if !m.dialogHeld || m.CurrentScreen() == ScreenModal || m.writing() {
+		return nil
+	}
+	m.dialogHeld = false
+	return m.showNextDeferredModal()
+}
+
+// holdKey handles typing while a dialog that opened by itself waits for the
+// keyboard to be quiet. Text goes on to the chat line it was meant for.
+func (m *Model) holdKey(msg tea.Msg) tea.Cmd {
+	cmd := m.modalScreen.settle()
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.Text == "" {
+		return cmd
+	}
+	session := m.activeSession()
+	if session == nil || session.serverScreen == nil || session.CurrentScreen() != ScreenServerUI ||
+		!isServerScreen(m.PreviousScreen()) {
+		return cmd
+	}
+	return tea.Batch(cmd, session.serverScreen.typeInChat(msg))
+}
+
+func (m *Model) handleModalSettled(msg tea.Msg) (tea.Model, tea.Cmd) {
+	settled := msg.(modalSettledMsg)
+	if m.modalScreen != nil && m.modalScreen.modalToken == settled.token && m.modalScreen.keysHeld == settled.keysHeld {
+		m.modalScreen.settling = false
+	}
+	return m, nil
+}
+
+// afterDialog lets a dialog that follows straight on from another take keys
+// at once: the user is answering dialogs, not typing.
+func (m *Model) afterDialog(answered *ModalScreen, cmd tea.Cmd) tea.Cmd {
+	if m.CurrentScreen() == ScreenModal && m.modalScreen != answered {
+		m.modalScreen.settling = false
+	}
+	return cmd
+}
 
 type deferredGlobalModal struct {
 	modalType ModalType
@@ -131,6 +213,9 @@ func (m *Model) showPrivateMessageModal(session *ServerSession) tea.Cmd {
 	if session == nil || len(session.privateMessages) == 0 {
 		return nil
 	}
+	if session == m.activeSession() && m.holdDialog() {
+		return nil
+	}
 	if m.CurrentScreen() == ScreenModal {
 		if !m.isShowingPrivateMessageModalForSession(session.ID) {
 			return nil
@@ -172,12 +257,14 @@ func (m *Model) showNextDeferredModal() tea.Cmd {
 
 // handleModalCancelledMsgHandler wraps handleModalCancelledMsg for the msgHandler signature
 func (m *Model) handleModalCancelledMsgHandler(msg tea.Msg) (tea.Model, tea.Cmd) {
-	return m, m.handleModalCancelledMsgForSession(msg.(ModalCancelledMsg))
+	answered := m.modalScreen
+	return m, m.afterDialog(answered, m.handleModalCancelledMsgForSession(msg.(ModalCancelledMsg)))
 }
 
 // handleModalButtonClickedMsgHandler wraps handleModalButtonClickedMsg for the msgHandler signature
 func (m *Model) handleModalButtonClickedMsgHandler(msg tea.Msg) (tea.Model, tea.Cmd) {
-	return m, m.handleModalButtonClickedMsg(msg.(ModalButtonClickedMsg))
+	answered := m.modalScreen
+	return m, m.afterDialog(answered, m.handleModalButtonClickedMsg(msg.(ModalButtonClickedMsg)))
 }
 
 // handleModalCancelledMsg handles when the modal is cancelled (ESC pressed)
@@ -382,7 +469,8 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 					current.Text,
 					m,
 				)
-				m.ReplaceScreen(ScreenComposeMessage)
+				m.PopScreen()
+				m.PushScreen(ScreenComposeMessage)
 				return cmd
 			}
 		}
@@ -395,6 +483,15 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 
 	case ModalTypeChatInvite:
 		return m.answerChatInvite(msg.SessionID, msg.ButtonClicked == "Join")
+
+	case ModalTypeConfirm, ModalTypeQuit:
+		dialog := m.modalScreen
+		m.PopScreen()
+		var cmd tea.Cmd
+		if msg.ButtonClicked == dialog.buttons[1] {
+			cmd = dialog.onConfirm()
+		}
+		return tea.Batch(cmd, m.showNextDeferredModal())
 
 	case ModalTypeLeaveChat:
 		chatID := m.modalScreen.chatID
