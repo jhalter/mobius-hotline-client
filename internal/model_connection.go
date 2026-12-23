@@ -45,8 +45,6 @@ func (m *Model) registerHandlers(c handlerRegistrar, sid string) {
 	c.HandleFunc(hotline.TranKeepAlive, m.makeSessionHandler(sid, m.HandleKeepAlive))
 	c.HandleFunc(hotline.TranListUsers, m.makeSessionHandler(sid, m.HandleListUsers))
 	c.HandleFunc(hotline.TranNewMsg, m.makeSessionHandler(sid, m.HandleNewMsg))
-	c.HandleFunc(hotline.TranNewNewsCat, m.makeSessionHandler(sid, m.HandleNewNewsCat))
-	c.HandleFunc(hotline.TranNewNewsFldr, m.makeSessionHandler(sid, m.HandleNewNewsFldr))
 	c.HandleFunc(hotline.TranNotifyChangeUser, m.makeSessionHandler(sid, m.HandleNotifyChangeUser))
 	c.HandleFunc(hotline.TranInviteNewChat, m.makeSessionHandler(sid, m.HandleInviteNewChat))
 	c.HandleFunc(hotline.TranInviteToChat, m.makeSessionHandler(sid, m.HandleInviteToChat))
@@ -55,7 +53,17 @@ func (m *Model) registerHandlers(c handlerRegistrar, sid string) {
 	c.HandleFunc(hotline.TranNotifyChatDeleteUser, m.makeSessionHandler(sid, m.HandleNotifyChatDeleteUser))
 	c.HandleFunc(hotline.TranNotifyChatSubject, m.makeSessionHandler(sid, m.HandleNotifyChatSubject))
 	c.HandleFunc(hotline.TranNotifyDeleteUser, m.makeSessionHandler(sid, m.HandleNotifyDeleteUser))
-	c.HandleFunc(hotline.TranPostNewsArt, m.makeSessionHandler(sid, m.HandlePostNewsArt))
+	for _, submission := range []hotline.TranType{
+		hotline.TranDeleteUser,
+		hotline.TranNewNewsCat,
+		hotline.TranNewNewsFldr,
+		hotline.TranOldPostNews,
+		hotline.TranPostNewsArt,
+		hotline.TranSendInstantMsg,
+		hotline.TranUpdateUser,
+	} {
+		c.HandleFunc(submission, m.makeSessionHandler(sid, m.HandleSubmissionReply))
+	}
 	c.HandleFunc(hotline.TranServerMsg, m.makeSessionHandler(sid, m.HandleTranServerMsg))
 	c.HandleFunc(hotline.TranShowAgreement, m.makeSessionHandler(sid, m.HandleClientTranShowAgreement))
 	c.HandleFunc(hotline.TranUploadFile, m.makeSessionHandler(sid, m.HandleUploadFile))

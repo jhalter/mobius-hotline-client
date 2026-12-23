@@ -230,14 +230,14 @@ func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) tea.Cmd {
 		hotline.NewField(hotline.FieldNewsArtData, []byte(msg.Body)),
 	)
 
-	m.PopScreen()
-
-	// Refetch the article list to show the new post. The outbox sends the
-	// refetch after the post.
-	return m.queueSend(session,
-		outboundTransaction{tran: t, action: "post news article"},
-		newsListRequest(session, hotline.TranGetNewsArtNameList, session.newsScreen.GetPath(), "refetch news articles"),
-	)
+	return m.submit(session, t, "post the article", submission{
+		screen:  ScreenNewsArticlePost,
+		success: "Article posted",
+		list:    ScreenNews,
+		refresh: func() []outboundTransaction {
+			return []outboundTransaction{newsListRequest(session, hotline.TranGetNewsArtNameList, session.newsScreen.GetPath(), "refetch news articles")}
+		},
+	})
 }
 
 func (m *Model) handleNewsBundleCreatedMsg(msg NewsBundleCreatedMsg) tea.Cmd {
@@ -253,13 +253,12 @@ func (m *Model) handleNewsBundleCreatedMsg(msg NewsBundleCreatedMsg) tea.Cmd {
 		hotline.NewField(hotline.FieldFileName, []byte(msg.Name)),
 	)
 
-	m.PopScreen()
-
-	// Refetch current location
-	return m.queueSend(session,
-		outboundTransaction{tran: t, action: "create news bundle"},
-		m.refetchNewsCategories(session),
-	)
+	return m.submit(session, t, "create the bundle", submission{
+		screen:  ScreenNewsBundleForm,
+		success: "Bundle created",
+		list:    ScreenNews,
+		refresh: func() []outboundTransaction { return []outboundTransaction{refetchNewsCategories(session)} },
+	})
 }
 
 func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) tea.Cmd {
@@ -275,17 +274,16 @@ func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) tea.Cmd
 		hotline.NewField(hotline.FieldNewsCatName, []byte(msg.Name)),
 	)
 
-	m.PopScreen()
-
-	// Refetch current location
-	return m.queueSend(session,
-		outboundTransaction{tran: t, action: "create news category"},
-		m.refetchNewsCategories(session),
-	)
+	return m.submit(session, t, "create the category", submission{
+		screen:  ScreenNewsCategoryForm,
+		success: "Category created",
+		list:    ScreenNews,
+		refresh: func() []outboundTransaction { return []outboundTransaction{refetchNewsCategories(session)} },
+	})
 }
 
 // refetchNewsCategories requests the categories at the news screen's path.
-func (m *Model) refetchNewsCategories(session *ServerSession) outboundTransaction {
+func refetchNewsCategories(session *ServerSession) outboundTransaction {
 	return newsListRequest(session, hotline.TranGetNewsCatNameList, session.newsScreen.GetPath(), "refetch news categories")
 }
 
@@ -299,14 +297,16 @@ func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) tea.Cmd {
 		hotline.NewField(hotline.FieldData, []byte(msg.Content)),
 	)
 
-	m.PopScreen()
-
-	// Post, then refresh the message board content.
-	return m.queueSend(session,
-		outboundTransaction{tran: t, action: "post news"},
-		outboundTransaction{tran: hotline.NewTransaction(hotline.TranGetMsgs), action: "refresh message board"},
-	)
+	return m.submit(session, t, "post the message", submission{
+		screen:  ScreenLegacyNewsPost,
+		success: "Posted",
+		list:    ScreenMessageBoard,
+		refresh: func() []outboundTransaction {
+			return []outboundTransaction{{tran: hotline.NewTransaction(hotline.TranGetMsgs), action: "refresh message board"}}
+		},
+	})
 }
+
 func (m *Model) handleServerOpenNewsMsg() tea.Cmd {
 	session := m.activeSession()
 	if session == nil {

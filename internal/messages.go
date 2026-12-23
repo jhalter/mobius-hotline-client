@@ -40,13 +40,6 @@ type chatMsg struct {
 	chatID hotline.ChatID
 }
 
-// privateMessageSentMsg reports whether a private message to the user named
-// to was sent; err is nil when it was.
-type privateMessageSentMsg struct {
-	to  string
-	err error
-}
-
 // chatSendResultMsg restores a failed outbound chat message to the session
 // screen that produced it. It is always carried inside SessionMsg.
 type chatSendResultMsg struct {
@@ -84,6 +77,9 @@ type serverMsgMsg struct {
 	userID hotline.ClientID
 	text   string
 	time   string
+	// refused is set when the text says that the user takes no private
+	// messages, in answer to one we sent.
+	refused bool
 }
 
 // PrivateMessage represents a pending private message in the stack

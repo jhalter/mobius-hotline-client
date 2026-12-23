@@ -1,6 +1,8 @@
 package internal
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
@@ -15,6 +17,9 @@ type LegacyNewsPostCancelledMsg struct{}
 
 // LegacyNewsPostScreen is a self-contained BubbleTea model for legacy messageboard-style news posts
 type LegacyNewsPostScreen struct {
+	writingState
+	text string // kept up to date by the form
+
 	form          *huh.Form
 	fit           formFit // keeps the form inside the screen
 	width, height int
@@ -22,15 +27,28 @@ type LegacyNewsPostScreen struct {
 
 // NewLegacyNewsPostScreen creates a new screen for posting legacy-style news
 func NewLegacyNewsPostScreen(m *Model) (*LegacyNewsPostScreen, tea.Cmd) {
-	form := huh.NewForm(
+	screen := &LegacyNewsPostScreen{
+		width:  m.width,
+		height: m.sessionScreenHeight(),
+	}
+	cmd := screen.buildForm()
+	return screen, cmd
+}
+
+// buildForm makes the form with what has been written so far. Submitting a
+// Huh form ends it, so it is made again then, in case the server refuses.
+func (s *LegacyNewsPostScreen) buildForm() tea.Cmd {
+	post := true
+	s.form = huh.NewForm(
 		huh.NewGroup(
 			huh.NewText().
 				Key("newsPost").
+				Value(&s.text).
 				CharLimit(1000),
 
 			newFormConfirm().
 				Key("done").
-				Value(func() *bool { t := true; return &t }()).
+				Value(&post).
 				Affirmative("Post").
 				Negative("Cancel"),
 		),
@@ -41,16 +59,10 @@ func NewLegacyNewsPostScreen(m *Model) (*LegacyNewsPostScreen, tea.Cmd) {
 		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
-	screen := &LegacyNewsPostScreen{
-		form:   form,
-		width:  m.width,
-		height: m.sessionScreenHeight(),
-	}
-
-	cmd := form.Init()
-	screen.fit = newFormFit(screen.form, 45, 4)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+	cmd := s.form.Init()
+	s.fit = newFormFit(s.form, 45, 4)
+	s.form = s.fit.apply(s.form, s.width, s.height)
+	return cmd
 }
 
 // Init implements tea.Model
@@ -61,16 +73,13 @@ func (s *LegacyNewsPostScreen) Init() tea.Cmd {
 
 // Update implements ScreenModel
 func (s *LegacyNewsPostScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
+	if msg, ok := msg.(tea.WindowSizeMsg); ok {
 		s.width = msg.Width
 		s.height = msg.Height
 		return s, nil
-
-	case tea.KeyPressMsg:
-		if msg.String() == "esc" {
-			return s, func() tea.Msg { return LegacyNewsPostCancelledMsg{} }
-		}
+	}
+	if cmd, handled := s.intercept(msg, strings.TrimSpace(s.text) != "", LegacyNewsPostCancelledMsg{}); handled {
+		return s, cmd
 	}
 
 	// Update the form
@@ -85,6 +94,7 @@ func (s *LegacyNewsPostScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		confirmed := s.form.GetBool("done")
 
 		if newsText != "" && confirmed {
+			_ = s.buildForm() // only starts the cursor blinking
 			return s, func() tea.Msg {
 				return LegacyNewsPostedMsg{
 					Content: newsText,
@@ -103,7 +113,7 @@ func (s *LegacyNewsPostScreen) View() tea.View {
 	return tea.NewView(style.RenderSubscreen(
 		s.width,
 		s.height,
-		"New Messageboard Post",
+		s.sendingTitle("New Messageboard Post"),
 		s.form.View(),
 	))
 }

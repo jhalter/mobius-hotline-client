@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -9,6 +10,7 @@ import (
 	"charm.land/huh/v2"
 	"github.com/jhalter/hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
+	"golang.org/x/text/encoding/charmap"
 )
 
 // AccountEditCancelledMsg signals user cancelled account editing
@@ -33,11 +35,14 @@ func (k accountEditScreenKeyMap) FullHelp() [][]key.Binding {
 
 // AccountEditScreen is a full-screen view for editing a single user account
 type AccountEditScreen struct {
+	writingState
+
 	width, height int
 
 	// Account data
 	isNewAccount   bool
-	originalLogin  string
+	originalLogin  string // as the server sent it, maybe in Mac Roman
+	shownLogin     string // the same as text
 	editedLogin    string
 	editedName     string
 	editedPassword string
@@ -146,7 +151,8 @@ func NewAccountEditScreen(account *accountItem, userAccess hotline.AccessBitmap,
 		// Editing existing account
 		screen.isNewAccount = false
 		screen.originalLogin = account.login
-		screen.editedLogin = account.login
+		screen.shownLogin = singleLineText(decodeHotlineText([]byte(account.login)))
+		screen.editedLogin = screen.shownLogin
 		screen.editedName = account.name
 		screen.editedPassword = ""
 		accessBits = account.access
@@ -222,7 +228,7 @@ func (s *AccountEditScreen) View() tea.View {
 		title = fmt.Sprintf("Edit Account: %s", singleLineText(decodeHotlineText([]byte(s.originalLogin))))
 	}
 
-	content := style.RenderSubscreen(s.width, s.height, title,
+	content := style.RenderSubscreen(s.width, s.height, s.sendingTitle(title),
 		s.form.View()+"\n"+s.help.View(s.keys))
 	return tea.NewView(content)
 }
@@ -241,8 +247,8 @@ func (s *AccountEditScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cm
 	canEdit := s.userAccess.IsSet(hotline.AccessModifyUser) || s.isNewAccount
 
 	// ESC always cancels
-	if msg.String() == "esc" {
-		return s, func() tea.Msg { return AccountEditCancelledMsg{} }
+	if cmd, handled := s.intercept(msg, false, AccountEditCancelledMsg{}); handled {
+		return s, cmd
 	}
 
 	// Enter always saves (when editable)
@@ -255,7 +261,8 @@ func (s *AccountEditScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cm
 		// Copy the values now: the command runs off the Update goroutine.
 		// A non-empty password means it was changed for an existing account.
 		save := AccountsSaveMsg{
-			Login:           s.editedLogin,
+			Login:           s.login(),
+			OriginalLogin:   s.originalLogin,
 			Name:            s.editedName,
 			Password:        s.editedPassword,
 			PasswordChanged: s.editedPassword != "",
@@ -281,6 +288,19 @@ func (s *AccountEditScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cm
 	}
 
 	return s, cmd
+}
+
+// login is the login to save, in the server's own bytes unless it was changed.
+func (s *AccountEditScreen) login() string {
+	if !s.isNewAccount && s.editedLogin == s.shownLogin {
+		return s.originalLogin
+	}
+	if !utf8.ValidString(s.originalLogin) {
+		if encoded, err := charmap.Macintosh.NewEncoder().String(s.editedLogin); err == nil {
+			return encoded
+		}
+	}
+	return s.editedLogin
 }
 
 // selectedAccessBits combines the selections of every permission category.

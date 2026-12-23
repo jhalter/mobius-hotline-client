@@ -108,6 +108,14 @@ func fitCases() []screenCase {
 		{"private message", func(t *testing.T, m *Model, s *ServerSession) {
 			_ = m.reducePrivateMessage(s, serverMsgMsg{from: long + long, text: strings.Repeat(long+" ", 30), time: long})
 		}},
+		{"delete account", func(t *testing.T, m *Model, s *ServerSession) {
+			_, _ = m.handleAccountsDeleteMsg(AccountsDeleteMsg{Login: long + long})
+		}},
+		{"article being sent", func(t *testing.T, m *Model, s *ServerSession) {
+			s.newsArticlePostScreen, _ = NewNewsArticlePostScreen([]string{long}, 1, long, m)
+			s.newsArticlePostScreen.setSending(true)
+			push(m, ScreenNewsArticlePost)
+		}},
 		{"connecting", func(t *testing.T, m *Model, s *ServerSession) {
 			m.loadingScreen, _ = NewConnectingScreen(long, long, true, m)
 			push(m, ScreenLoading)

@@ -75,18 +75,6 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 			_, err := m.HandleGetNewsArtData(ctx, nil, tx)
 			return err
 		}},
-		{name: "post article", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
-			_, err := m.HandlePostNewsArt(ctx, nil, tx)
-			return err
-		}},
-		{name: "new folder", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
-			_, err := m.HandleNewNewsFldr(ctx, nil, tx)
-			return err
-		}},
-		{name: "new category", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
-			_, err := m.HandleNewNewsCat(ctx, nil, tx)
-			return err
-		}},
 		{name: "agreed", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
 			_, err := m.HandleTranAgreed(ctx, nil, tx)
 			return err
@@ -293,22 +281,6 @@ func TestNewsArticleListRejectsEveryTruncatedRecordBoundary(t *testing.T) {
 			}
 			if got := collector.all(); len(got) != 0 {
 				t.Fatalf("truncated record sent messages: %#v", got)
-			}
-		})
-	}
-}
-
-func TestNewsMutationStatusHandlersAcceptSuccessfulReplies(t *testing.T) {
-	m := newTestModel(t)
-	tx := &hotline.Transaction{}
-	for name, handler := range map[string]func() error{
-		"post article": func() error { _, err := m.HandlePostNewsArt(context.Background(), nil, tx); return err },
-		"new folder":   func() error { _, err := m.HandleNewNewsFldr(context.Background(), nil, tx); return err },
-		"new category": func() error { _, err := m.HandleNewNewsCat(context.Background(), nil, tx); return err },
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := handler(); err != nil {
-				t.Fatalf("handler error = %v", err)
 			}
 		})
 	}

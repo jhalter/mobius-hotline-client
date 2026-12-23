@@ -21,6 +21,10 @@ type NewsArticlePostCancelledMsg struct{}
 
 // NewsArticlePostScreen is a self-contained BubbleTea model for posting/replying to news articles
 type NewsArticlePostScreen struct {
+	writingState
+	subject, body string // kept up to date by the form
+	givenSubject  string // the subject the form opened with
+
 	form          *huh.Form
 	fit           formFit // keeps the form inside the screen
 	parentID      uint32
@@ -34,15 +38,29 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 	pathCopy := make([]string, len(path))
 	copy(pathCopy, path)
 
-	subject := prefillSubject
+	screen := &NewsArticlePostScreen{
+		subject:      prefillSubject,
+		givenSubject: prefillSubject,
+		parentID:     parentID,
+		path:         pathCopy,
+		width:        m.width,
+		height:       m.sessionScreenHeight(),
+	}
+	cmd := screen.buildForm()
+	return screen, cmd
+}
 
-	form := huh.NewForm(
+// buildForm makes the form with what has been written so far. Submitting a
+// Huh form ends it, so it is made again then, in case the server refuses.
+func (s *NewsArticlePostScreen) buildForm() tea.Cmd {
+	post := true
+	s.form = huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Key("subject").
 				Title("Subject").
 				Placeholder("Enter article subject").
-				Value(&subject).
+				Value(&s.subject).
 				CharLimit(255).
 				Validate(func(str string) error {
 					if len(strings.TrimSpace(str)) == 0 {
@@ -54,6 +72,7 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 			huh.NewText().
 				Key("body").
 				Title("Body").
+				Value(&s.body).
 				CharLimit(4000).
 				Validate(func(str string) error {
 					if len(strings.TrimSpace(str)) == 0 {
@@ -65,6 +84,7 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 			newFormConfirm().
 				Key("confirm").
 				Title("Post this article?").
+				Value(&post).
 				Affirmative("Post").
 				Negative("Cancel"),
 		),
@@ -75,18 +95,15 @@ func NewNewsArticlePostScreen(path []string, parentID uint32, prefillSubject str
 		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
-	screen := &NewsArticlePostScreen{
-		form:     form,
-		parentID: parentID,
-		path:     pathCopy,
-		width:    m.width,
-		height:   m.sessionScreenHeight(),
-	}
+	cmd := s.form.Init()
+	s.fit = newFormFit(s.form, 60, 4)
+	s.form = s.fit.apply(s.form, s.width, s.height)
+	return cmd
+}
 
-	cmd := form.Init()
-	screen.fit = newFormFit(screen.form, 60, 4)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+// unsent reports whether anything has been written.
+func (s *NewsArticlePostScreen) unsent() bool {
+	return s.subject != s.givenSubject || strings.TrimSpace(s.body) != ""
 }
 
 // Init implements tea.Model
@@ -97,16 +114,13 @@ func (s *NewsArticlePostScreen) Init() tea.Cmd {
 
 // Update implements ScreenModel
 func (s *NewsArticlePostScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
+	if msg, ok := msg.(tea.WindowSizeMsg); ok {
 		s.width = msg.Width
 		s.height = msg.Height
 		return s, nil
-
-	case tea.KeyPressMsg:
-		if msg.String() == "esc" {
-			return s, func() tea.Msg { return NewsArticlePostCancelledMsg{} }
-		}
+	}
+	if cmd, handled := s.intercept(msg, s.unsent(), NewsArticlePostCancelledMsg{}); handled {
+		return s, cmd
 	}
 
 	// Update the form
@@ -125,6 +139,7 @@ func (s *NewsArticlePostScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 			pathCopy := make([]string, len(s.path))
 			copy(pathCopy, s.path)
 			parentID := s.parentID
+			_ = s.buildForm() // only starts the cursor blinking
 
 			return s, func() tea.Msg {
 				return NewsArticlePostedMsg{
@@ -152,7 +167,7 @@ func (s *NewsArticlePostScreen) View() tea.View {
 	return tea.NewView(style.RenderSubscreen(
 		s.width,
 		s.height,
-		title,
+		s.sendingTitle(title),
 		s.form.View(),
 	))
 }

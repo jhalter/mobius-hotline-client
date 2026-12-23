@@ -128,6 +128,20 @@ Forms start from `newFormKeyMap`, which turns off Huh's `ctrl+c`. A submitted
 Huh form draws nothing, so a form the user can come back to, when connecting
 or saving fails, is built again from its values as it is submitted.
 
+### Requests the server can refuse
+
+A request that changes something, such as posting an article or saving an
+account, goes through `submit`
+([`internal/submissions.go`](../internal/submissions.go)). It waits in the
+session's `submissions` by transaction ID until the server answers. Only then
+does a toast say it worked, the form close (`closeSessionScreen`, wherever the
+form is by then) and the list behind it refresh. If the server refuses, the
+form is still open with its text. The forms embed `writingState`, which holds
+the waiting state and asks for a second `esc` before unsent text is thrown
+away. Private messages go through `submit` too but close at once, because a
+server may never answer one; `logPrivateMessage` keeps both sides in the
+public chat.
+
 ### Dialogs
 
 `Model.confirm` asks before something that can't be undone, with the harmless

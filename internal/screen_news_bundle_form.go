@@ -19,6 +19,9 @@ type NewsBundleFormCancelledMsg struct{}
 
 // NewsBundleFormScreen is a self-contained BubbleTea model for creating news bundles
 type NewsBundleFormScreen struct {
+	writingState
+	name string // kept up to date by the form
+
 	form          *huh.Form
 	fit           formFit // keeps the form inside the screen
 	path          []string
@@ -31,15 +34,26 @@ func NewNewsBundleFormScreen(path []string, m *Model) (*NewsBundleFormScreen, te
 	pathCopy := make([]string, len(path))
 	copy(pathCopy, path)
 
-	bundleName := ""
+	screen := &NewsBundleFormScreen{
+		path:   pathCopy,
+		width:  m.width,
+		height: m.sessionScreenHeight(),
+	}
+	cmd := screen.buildForm()
+	return screen, cmd
+}
 
-	form := huh.NewForm(
+// buildForm makes the form with the name typed so far. Submitting a Huh form
+// ends it, so it is made again then, in case the server refuses.
+func (s *NewsBundleFormScreen) buildForm() tea.Cmd {
+	create := true
+	s.form = huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Key("bundleName").
 				Title("Bundle Name").
 				Placeholder("Enter bundle name").
-				Value(&bundleName).
+				Value(&s.name).
 				CharLimit(255).
 				Validate(func(str string) error {
 					if len(strings.TrimSpace(str)) == 0 {
@@ -51,6 +65,7 @@ func NewNewsBundleFormScreen(path []string, m *Model) (*NewsBundleFormScreen, te
 			newFormConfirm().
 				Key("confirm").
 				Title("Create this bundle?").
+				Value(&create).
 				Affirmative("Create").
 				Negative("Cancel"),
 		),
@@ -61,17 +76,10 @@ func NewNewsBundleFormScreen(path []string, m *Model) (*NewsBundleFormScreen, te
 		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
-	screen := &NewsBundleFormScreen{
-		form:   form,
-		path:   pathCopy,
-		width:  m.width,
-		height: m.sessionScreenHeight(),
-	}
-
-	cmd := form.Init()
-	screen.fit = newFormFit(screen.form, 60, 4)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+	cmd := s.form.Init()
+	s.fit = newFormFit(s.form, 60, 4)
+	s.form = s.fit.apply(s.form, s.width, s.height)
+	return cmd
 }
 
 // Init implements tea.Model
@@ -82,16 +90,13 @@ func (s *NewsBundleFormScreen) Init() tea.Cmd {
 
 // Update implements ScreenModel
 func (s *NewsBundleFormScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
+	if msg, ok := msg.(tea.WindowSizeMsg); ok {
 		s.width = msg.Width
 		s.height = msg.Height
 		return s, nil
-
-	case tea.KeyPressMsg:
-		if msg.String() == "esc" {
-			return s, func() tea.Msg { return NewsBundleFormCancelledMsg{} }
-		}
+	}
+	if cmd, handled := s.intercept(msg, false, NewsBundleFormCancelledMsg{}); handled {
+		return s, cmd
 	}
 
 	// Update the form
@@ -108,6 +113,7 @@ func (s *NewsBundleFormScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		if confirmed && strings.TrimSpace(bundleName) != "" {
 			pathCopy := make([]string, len(s.path))
 			copy(pathCopy, s.path)
+			_ = s.buildForm() // only starts the cursor blinking
 
 			return s, func() tea.Msg {
 				return NewsBundleCreatedMsg{
@@ -128,7 +134,7 @@ func (s *NewsBundleFormScreen) View() tea.View {
 	return tea.NewView(style.RenderSubscreen(
 		s.width,
 		s.height,
-		"New News Bundle",
+		s.sendingTitle("New News Bundle"),
 		s.form.View(),
 	))
 }

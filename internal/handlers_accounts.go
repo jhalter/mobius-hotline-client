@@ -1,8 +1,6 @@
 package internal
 
 import (
-	"fmt"
-
 	tea "charm.land/bubbletea/v2"
 	"github.com/jhalter/hotline"
 )
@@ -88,41 +86,23 @@ func (m *Model) handleAccountsSaveMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if session == nil {
 		return m, func() tea.Msg { return errorMsg{text: "No active server connection"} }
 	}
-	m.PopScreen()
 	return m, m.submitAccountChanges(session, saveMsg)
 }
 
-func (m *Model) handleAccountSaveSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	return m, tea.Batch(m.pushToast(toastSuccess, "Account saved"), m.refreshAccountList())
-}
-
+// handleAccountsDeleteMsg asks before deleting an account.
 func (m *Model) handleAccountsDeleteMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	deleteMsg := msg.(AccountsDeleteMsg)
+	login := msg.(AccountsDeleteMsg).Login
 	session := m.activeSession()
 	if session == nil {
 		return m, func() tea.Msg { return errorMsg{text: "No active server connection"} }
 	}
-	m.PopScreen()
-	return m, m.deleteAccount(session, deleteMsg.Login)
-}
-
-func (m *Model) handleAccountDeleteSuccessMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	return m, tea.Batch(m.pushToast(toastSuccess, "Account deleted"), m.refreshAccountList())
-}
-
-func (m *Model) refreshAccountList() tea.Cmd {
-	session := m.activeSession()
-	if session == nil {
-		return nil
-	}
-	return m.queueSend(session, outboundTransaction{
-		tran:   hotline.NewTransaction(hotline.TranListUsers),
-		action: "refresh account list",
-		result: func(err error) tea.Msg {
-			if err != nil {
-				return errorMsg{text: fmt.Sprintf("Error refreshing account list: %v", err)}
+	name := singleLineText(decodeHotlineText([]byte(login)))
+	return m, m.confirm(ModalTypeConfirm, "Delete the account "+name+"?",
+		"Anyone using it is disconnected. This can't be undone.", []string{"Cancel", "Delete"},
+		func() tea.Cmd {
+			if m.getSessionByID(session.ID) != session {
+				return nil // disconnected meanwhile
 			}
-			return nil
-		},
-	})
+			return m.deleteAccount(session, login)
+		})
 }

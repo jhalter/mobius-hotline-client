@@ -121,6 +121,10 @@ type ServerSession struct {
 	// path each asked for, as for the files.
 	pendingNewsLists map[uint32][]string
 
+	// Changes the server has yet to accept or refuse, by transaction ID; see
+	// submissions.go.
+	submissions map[uint32]submission
+
 	// Quickview requests waiting for the server, by transaction ID, and the
 	// number of the latest one.
 	pendingQuickviews map[uint32]quickviewRequest

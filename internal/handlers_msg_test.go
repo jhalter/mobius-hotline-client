@@ -261,13 +261,9 @@ func TestServerAndNewsHandlersSendExpectedTransactions(t *testing.T) {
 		hotline.TranGetNewsCatNameList,
 		hotline.TranGetNewsArtData,
 		hotline.TranPostNewsArt,
-		hotline.TranGetNewsArtNameList,
 		hotline.TranNewNewsFldr,
-		hotline.TranGetNewsCatNameList,
 		hotline.TranNewNewsCat,
-		hotline.TranGetNewsCatNameList,
 		hotline.TranOldPostNews,
-		hotline.TranGetMsgs,
 	}
 	if !reflect.DeepEqual(types, want) {
 		t.Fatalf("transaction types = %v, want %v", types, want)

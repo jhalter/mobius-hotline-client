@@ -92,7 +92,9 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 
 **Private messages:** a message opens in a dialog and is also kept in the chat, as are the ones you send. While you are writing something else it waits until you are done. A dialog that opens by itself ignores the keyboard until you stop typing for a moment. `↑` / `↓` scroll a long one.
 
-**Bookmarks:** `x` asks before deleting one.
+**Writing:** in a message, article or board post, `esc` asks for a second `esc` before discarding text. A post or account stays open until the server accepts it, so nothing is lost if it refuses.
+
+**Accounts and bookmarks:** `ctrl+d` in an account and `x` on a bookmark ask before deleting.
 
 **News:** `ctrl+p` posts a new article, `ctrl+r` replies to the article open or selected, and `space` expands or collapses a thread.
 

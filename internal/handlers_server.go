@@ -103,14 +103,8 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 	}
 
 	t := hotline.NewTransaction(hotline.TranSendInstantMsg, fields...)
-	sessionID := session.ID
-	to := msg.TargetName
-	sendCmd := m.queueSend(session, outboundTransaction{
-		tran:   t,
-		action: "send private message",
-		result: func(err error) tea.Msg {
-			return SessionMsg{SessionID: sessionID, Msg: privateMessageSentMsg{to: to, err: err}}
-		},
+	sendCmd := m.submit(session, t, "send private message", submission{
+		message: true, to: msg.TargetID, toName: msg.TargetName,
 	})
 	m.logPrivateMessage(session, "to "+displayedName(msg.TargetName), msg.Text)
 

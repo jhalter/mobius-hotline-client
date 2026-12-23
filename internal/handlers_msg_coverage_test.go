@@ -82,55 +82,6 @@ func TestAccountEditNewCancelHandlers(t *testing.T) {
 	}
 }
 
-func TestAccountSaveDeleteSuccessAndRefreshFlow(t *testing.T) {
-	m := newTestModel(t)
-	session := newTestSession("accounts")
-	conn := attachRecordingClient(m, session)
-	session.accountsScreen = NewAccountsScreen(nil, session.userAccess, m)
-	m.sessions = []*ServerSession{session}
-	m.activeSessionIndex = 0
-	m.screenHistory = []Screen{ScreenServerUI, ScreenAccounts, ScreenAccountEdit}
-
-	_, saveCmd := m.handleAccountsSaveMsg(AccountsSaveMsg{
-		Login:           "alice",
-		Name:            "Alice",
-		Password:        "new-secret",
-		PasswordChanged: true,
-		IsNew:           true,
-	})
-	if m.CurrentScreen() != ScreenAccounts {
-		t.Fatalf("save did not close edit screen: %v", m.CurrentScreen())
-	}
-	saved := runOutboxAs[accountSaveSuccessMsg](t, m, session, saveCmd)
-	_, successCmd := m.handleAccountSaveSuccessMsg(saved)
-	if m.CurrentScreen() != ScreenAccounts || len(m.toasts) == 0 || m.toasts[len(m.toasts)-1].text != "Account saved" {
-		t.Fatal("account save success did not show a confirmation toast")
-	}
-	runOutbox(t, m, session, handlerBatchCommand(t, successCmd, 1))
-
-	m.PushScreen(ScreenAccountEdit)
-	_, deleteCmd := m.handleAccountsDeleteMsg(AccountsDeleteMsg{Login: "alice"})
-	if m.CurrentScreen() != ScreenAccounts {
-		t.Fatalf("delete did not close edit screen: %v", m.CurrentScreen())
-	}
-	deleted := runOutboxAs[accountDeleteSuccessMsg](t, m, session, deleteCmd)
-	_, successCmd = m.handleAccountDeleteSuccessMsg(deleted)
-	if m.CurrentScreen() != ScreenAccounts || m.toasts[len(m.toasts)-1].text != "Account deleted" {
-		t.Fatal("account delete success did not show a confirmation toast")
-	}
-	runOutbox(t, m, session, handlerBatchCommand(t, successCmd, 1))
-
-	want := []hotline.TranType{
-		hotline.TranUpdateUser,
-		hotline.TranListUsers,
-		hotline.TranDeleteUser,
-		hotline.TranListUsers,
-	}
-	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, want) {
-		t.Fatalf("account transaction types = %v, want %v", got, want)
-	}
-}
-
 func TestAccountSaveDeleteCommandsReportWriteErrors(t *testing.T) {
 	m := newTestModel(t)
 	session := newTestSession("accounts")
@@ -140,20 +91,18 @@ func TestAccountSaveDeleteCommandsReportWriteErrors(t *testing.T) {
 	m.activeSessionIndex = 0
 
 	m.screenHistory = []Screen{ScreenAccounts, ScreenAccountEdit}
+	unsent := func(cmd tea.Cmd) submissionAnsweredMsg {
+		t.Helper()
+		return runOutboxAs[SessionMsg](t, m, session, cmd).Msg.(submissionAnsweredMsg)
+	}
 	_, cmd := m.handleAccountsSaveMsg(AccountsSaveMsg{Login: "alice", Name: "Alice"})
-	if got := runOutboxAs[errorMsg](t, m, session, cmd); !strings.Contains(got.text, wantErr.Error()) {
-		t.Fatalf("save error = %q", got.text)
+	if got := unsent(cmd); !got.unsent || !strings.Contains(got.text, wantErr.Error()) {
+		t.Fatalf("save error = %#v", got)
 	}
 	// A failed write disconnects the client, so each command gets a connection of its own.
-	m.PushScreen(ScreenAccountEdit)
 	session.hlClient = loggedInClient(m, &handlerWriteErrorConn{err: wantErr})
-	_, cmd = m.handleAccountsDeleteMsg(AccountsDeleteMsg{Login: "alice"})
-	if got := runOutboxAs[errorMsg](t, m, session, cmd); !strings.Contains(got.text, wantErr.Error()) {
-		t.Fatalf("delete error = %q", got.text)
-	}
-	session.hlClient = loggedInClient(m, &handlerWriteErrorConn{err: wantErr})
-	if got := runOutboxAs[errorMsg](t, m, session, m.refreshAccountList()); !strings.Contains(got.text, wantErr.Error()) {
-		t.Fatalf("refresh error = %q", got.text)
+	if got := unsent(m.deleteAccount(session, "alice")); !got.unsent || !strings.Contains(got.text, wantErr.Error()) {
+		t.Fatalf("delete error = %#v", got)
 	}
 }
 
@@ -311,14 +260,17 @@ func TestComposeMessageHandlersSendAndRestorePrivateMessageStack(t *testing.T) {
 
 	cmd = m.handleComposeMessageSentMsg(ComposeMessageSentMsg{TargetID: targetID, TargetName: "Alice", Text: "Hello", QuoteText: "Earlier"})
 	results := runOutbox(t, m, session, cmd)
-	if len(results) != 1 || results[0] != (SessionMsg{SessionID: "messages", Msg: privateMessageSentMsg{to: "Alice"}}) {
-		t.Fatalf("compose send without pending messages produced %#v", results)
+	if len(results) != 0 || len(m.toasts) != 0 {
+		t.Fatalf("a message nobody has answered yet produced %#v, toasts %#v", results, m.toasts)
 	}
-	_, _ = m.Update(results[0])
+	for txID := range session.submissions {
+		_ = m.reduceSubmissionAnswered(session, submissionAnsweredMsg{txID: txID})
+	}
 	if len(m.toasts) != 1 || m.toasts[0].kind != toastSuccess || m.toasts[0].text != "Message sent to Alice" {
 		t.Fatalf("sent message toasts = %#v", m.toasts)
 	}
-	_ = m.reducePrivateMessageSent(privateMessageSentMsg{to: "Alice", err: errors.New("broken pipe")})
+	session.submissions[99] = submission{message: true, toName: "Alice"}
+	_ = m.reduceSubmissionAnswered(session, submissionAnsweredMsg{txID: 99, refused: true, unsent: true, text: "broken pipe"})
 	if len(m.toasts) != 2 || m.toasts[1].kind != toastError || m.toasts[1].text != "Message to Alice not sent" {
 		t.Fatalf("failed message toasts = %#v", m.toasts)
 	}

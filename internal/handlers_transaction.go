@@ -62,17 +62,22 @@ func (m *Model) HandleDisconnectMsg(ctx context.Context, c *hotline.Client, t *h
 	return nil, c.Close()
 }
 
+// serverMsgRefused is the option of a server message that says the user it is
+// from takes no private messages, or no private chats.
+const serverMsgRefused = 2
+
 func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	now := time.Now().Format(time.RFC850)
 
 	msg := strings.ReplaceAll(hotlineText(t.Field(hotline.FieldData).Data), "\r", "\n")
 	from := hotlineText(t.Field(hotline.FieldUserName).Data)
 	userID := fieldClientID(t.Field(hotline.FieldUserID))
+	refused := fieldUint16(t.Field(hotline.FieldOptions)) == serverMsgRefused
 
 	// Send message to Bubble Tea program to update the originating session.
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       serverMsgMsg{from: from, userID: userID, text: msg, time: now},
+		Msg:       serverMsgMsg{from: from, userID: userID, text: msg, time: now, refused: refused},
 	})
 
 	return res, err
@@ -619,36 +624,6 @@ func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *
 		Msg:       newsArticleDataMsg{article: article},
 	})
 
-	return res, err
-}
-
-func (m *Model) HandlePostNewsArt(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
-		m.logger.Error("Error posting news article")
-		return nil, nil
-	}
-
-	m.logger.Info("News article posted successfully")
-	return res, err
-}
-
-func (m *Model) HandleNewNewsFldr(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
-		m.logger.Error("Error creating news bundle")
-		return nil, nil
-	}
-
-	m.logger.Info("News bundle created successfully")
-	return res, err
-}
-
-func (m *Model) HandleNewNewsCat(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
-	if m.checkTransactionError(ctx, t) {
-		m.logger.Error("Error creating news category")
-		return nil, nil
-	}
-
-	m.logger.Info("News category created successfully")
 	return res, err
 }
 

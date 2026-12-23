@@ -30,6 +30,8 @@ type ComposeMessageCancelledMsg struct{}
 
 // ComposeMessageScreen is a self-contained BubbleTea model for composing private messages
 type ComposeMessageScreen struct {
+	writingState
+
 	form          *huh.Form
 	fit           formFit // keeps the form inside the screen
 	help          help.Model
@@ -137,16 +139,13 @@ func (s *ComposeMessageScreen) Init() tea.Cmd {
 
 // Update implements ScreenModel
 func (s *ComposeMessageScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
+	if msg, ok := msg.(tea.WindowSizeMsg); ok {
 		s.width = msg.Width
 		s.height = msg.Height
 		return s, nil
-
-	case tea.KeyPressMsg:
-		if msg.String() == "esc" {
-			return s, func() tea.Msg { return ComposeMessageCancelledMsg{} }
-		}
+	}
+	if cmd, handled := s.intercept(msg, strings.TrimSpace(s.message) != "", ComposeMessageCancelledMsg{}); handled {
+		return s, cmd
 	}
 
 	// Update the form

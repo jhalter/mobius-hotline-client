@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 
@@ -259,8 +260,8 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case keepaliveCheckMsg:
 		return m, m.handleKeepaliveCheck(session, sessionUpdate)
 
-	case privateMessageSentMsg:
-		return m, m.reducePrivateMessageSent(sessionUpdate)
+	case submissionAnsweredMsg:
+		return m, m.reduceSubmissionAnswered(session, sessionUpdate)
 
 	case chatSendResultMsg:
 		if sessionUpdate.err != nil && session.serverScreen != nil {
@@ -460,7 +461,32 @@ func (m *Model) logPrivateMessage(session *ServerSession, who, text string) {
 	}
 }
 
+// reducePrivateMessageRefused reports that a user takes no private messages.
+// The server accepts the request itself all the same, so the messages sent to
+// them are no longer waiting for an answer.
+func (m *Model) reducePrivateMessageRefused(session *ServerSession, serverMessage serverMsgMsg) tea.Cmd {
+	// An invitation to a private chat is refused in the same way, and only
+	// the text tells the two apart.
+	text := strings.ToLower(serverMessage.text)
+	invitation := strings.Contains(text, "private chat") && !strings.Contains(text, "private message")
+	refused := false
+	if !invitation {
+		maps.DeleteFunc(session.submissions, func(_ uint32, sub submission) bool {
+			forUser := sub.message && sub.to == serverMessage.userID
+			refused = refused || forUser
+			return forUser
+		})
+	}
+	if refused {
+		m.addSystemMessage(session, "✖", "message to "+displayedName(serverMessage.from)+" not sent")
+	}
+	return m.reduceSessionError(session, errorMsg{text: serverMessage.text})
+}
+
 func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serverMsgMsg) tea.Cmd {
+	if serverMessage.refused {
+		return m.reducePrivateMessageRefused(session, serverMessage)
+	}
 	m.logPrivateMessage(session, displayedName(serverMessage.from), serverMessage.text)
 
 	// Add to private message stack
@@ -637,17 +663,4 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.sendUserOptions(session)
 	}
 	return m, nil
-}
-
-// reducePrivateMessageSent confirms a sent private message, or reports that
-// it was not sent.
-func (m *Model) reducePrivateMessageSent(msg privateMessageSentMsg) tea.Cmd {
-	to := ""
-	if msg.to != "" {
-		to = " to " + msg.to
-	}
-	if msg.err != nil {
-		return m.pushToast(toastError, "Message"+to+" not sent")
-	}
-	return m.pushToast(toastSuccess, "Message sent"+to)
 }

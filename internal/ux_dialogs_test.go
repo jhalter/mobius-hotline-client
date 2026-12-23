@@ -99,6 +99,55 @@ func TestLongDialogsScroll(t *testing.T) {
 	}
 }
 
+func TestEscKeepsUnsentText(t *testing.T) {
+	forms := map[string]func(*testing.T, *Model, *ServerSession){
+		"message": func(t *testing.T, m *Model, _ *ServerSession) { play(t, m, ServerComposeMessageMsg{TargetUserID: 1}) },
+		"article": func(t *testing.T, m *Model, s *ServerSession) {
+			s.newsScreen = NewNewsScreen(m)
+			m.PushScreen(ScreenNews)
+			play(t, m, NewsPostArticleMsg{Subject: "Re: Hello", ParentID: 1})
+		},
+		"board": func(t *testing.T, m *Model, s *ServerSession) {
+			s.messageBoardScreen = NewMessageBoardScreen("", m)
+			m.PushScreen(ScreenMessageBoard)
+			play(t, m, MessageBoardPostRequestedMsg{})
+		},
+	}
+	for name, open := range forms {
+		t.Run(name, func(t *testing.T) {
+			m, session, _ := submitModel(t)
+			open(t, m, session)
+			form := m.visibleScreen()
+			play(t, m, tea.PasteMsg{Content: "precious"})
+			play(t, m, specialKey(tea.KeyEscape))
+			if m.visibleScreen() != form || !strings.Contains(screenText(m), "precious") {
+				t.Fatalf("esc threw the text away, screen %v", m.visibleScreen())
+			}
+			if texts := toastTexts(m); len(texts) != 1 || texts[0] != "esc again to discard" {
+				t.Fatalf("toasts = %q", texts)
+			}
+			play(t, m, keyPress("x")) // still writing, so the next esc asks again
+			play(t, m, specialKey(tea.KeyEscape))
+			if m.visibleScreen() != form {
+				t.Fatal("esc after more typing threw the text away")
+			}
+			play(t, m, specialKey(tea.KeyEscape))
+			if m.visibleScreen() == form {
+				t.Fatal("esc twice didn't close the form")
+			}
+		})
+		t.Run(name+" untouched", func(t *testing.T) {
+			m, session, _ := submitModel(t)
+			open(t, m, session)
+			form := m.visibleScreen()
+			play(t, m, specialKey(tea.KeyEscape))
+			if m.visibleScreen() == form {
+				t.Fatal("esc didn't close a form with nothing written")
+			}
+		})
+	}
+}
+
 func TestDeletingABookmarkAsks(t *testing.T) {
 	m := newTestModel(t)
 	m.width, m.height = 100, 30

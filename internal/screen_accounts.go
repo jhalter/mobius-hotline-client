@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/binary"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -27,18 +26,13 @@ type AccountsCancelledMsg struct{}
 // AccountsSaveMsg signals user wants to save account changes
 type AccountsSaveMsg struct {
 	Login           string
+	OriginalLogin   string // the login the account has now; "" for a new one
 	Name            string
 	Password        string
 	PasswordChanged bool
 	AccessBits      hotline.AccessBitmap
 	IsNew           bool
 }
-
-// accountSaveSuccessMsg signals account was saved successfully
-type accountSaveSuccessMsg struct{}
-
-// accountDeleteSuccessMsg signals account was deleted successfully
-type accountDeleteSuccessMsg struct{}
 
 // AccountsDeleteMsg signals user wants to delete an account
 type AccountsDeleteMsg struct {
@@ -385,68 +379,66 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 	return res, err
 }
 
-// submitAccountChanges queues the account update for the session's server.
-func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg) tea.Cmd {
-	// Build sub-fields
-	subFields := []hotline.Field{
-		hotline.NewField(hotline.FieldUserLogin,
-			hotline.Obfuscate([]byte(msg.Login))),
+// accountUpdate is the request that creates or changes an account.
+func accountUpdate(msg AccountsSaveMsg) hotline.Transaction {
+	var subFields []hotline.Field
+	// To rename an account, the server needs its old login too. Without it,
+	// the new login makes a second account.
+	if !msg.IsNew && msg.OriginalLogin != "" && msg.OriginalLogin != msg.Login {
+		subFields = append(subFields,
+			hotline.NewField(hotline.FieldData, hotline.Obfuscate([]byte(msg.OriginalLogin))))
+	}
+	subFields = append(subFields,
+		hotline.NewField(hotline.FieldUserLogin, hotline.Obfuscate([]byte(msg.Login))),
 		hotline.NewField(hotline.FieldUserName, []byte(msg.Name)),
 		hotline.NewField(hotline.FieldUserAccess, msg.AccessBits[:]),
-	}
+	)
 
-	// Handle password
-	if msg.PasswordChanged {
-		if len(msg.Password) > 0 {
-			subFields = append(subFields,
-				hotline.NewField(hotline.FieldUserPassword, []byte(msg.Password)))
-		}
-		// If password is empty and changed, don't include field (removes password)
-	} else {
-		// Keep existing password
+	// An account sent without the password field has no password. A single
+	// zero byte leaves the password of an existing account as it is, but
+	// would become the password of a new one.
+	switch {
+	case msg.Password != "":
+		subFields = append(subFields,
+			hotline.NewField(hotline.FieldUserPassword, []byte(msg.Password)))
+	case !msg.PasswordChanged && !msg.IsNew:
 		subFields = append(subFields,
 			hotline.NewField(hotline.FieldUserPassword, []byte{0}))
 	}
 
-	// Serialize sub-fields
-	var fieldData []byte
-	subFieldCount := make([]byte, 2)
-	binary.BigEndian.PutUint16(subFieldCount, uint16(len(subFields)))
-	fieldData = append(fieldData, subFieldCount...)
-
+	fieldData := binary.BigEndian.AppendUint16(nil, uint16(len(subFields)))
 	for _, field := range subFields {
 		b, _ := field.MarshalBinary()
 		fieldData = append(fieldData, b...)
 	}
+	return hotline.NewTransaction(hotline.TranUpdateUser, hotline.NewField(hotline.FieldData, fieldData))
+}
 
-	return m.queueSend(session, outboundTransaction{
-		tran: hotline.NewTransaction(hotline.TranUpdateUser,
-			hotline.NewField(hotline.FieldData, fieldData),
-		),
-		action: "update account",
-		result: func(err error) tea.Msg {
-			if err != nil {
-				return errorMsg{text: fmt.Sprintf("Error updating account: %v", err)}
-			}
-			return accountSaveSuccessMsg{}
-		},
+// submitAccountChanges saves the account on the session's server.
+func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg) tea.Cmd {
+	return m.submit(session, accountUpdate(msg), "save the account", submission{
+		screen:  ScreenAccountEdit,
+		success: "Account saved",
+		list:    ScreenAccounts,
+		refresh: accountListRequest,
 	})
 }
 
-// deleteAccount queues the deletion of the account on the session's server.
+// deleteAccount deletes the account from the session's server.
 func (m *Model) deleteAccount(session *ServerSession, login string) tea.Cmd {
-	return m.queueSend(session, outboundTransaction{
-		tran: hotline.NewTransaction(hotline.TranDeleteUser,
-			hotline.NewField(hotline.FieldUserLogin, hotline.Obfuscate([]byte(login))),
-		),
-		action: "delete account",
-		result: func(err error) tea.Msg {
-			if err != nil {
-				return errorMsg{text: fmt.Sprintf("Error deleting account: %v", err)}
-			}
-			return accountDeleteSuccessMsg{}
-		},
+	t := hotline.NewTransaction(hotline.TranDeleteUser,
+		hotline.NewField(hotline.FieldUserLogin, hotline.Obfuscate([]byte(login))),
+	)
+	return m.submit(session, t, "delete the account", submission{
+		screen:  ScreenAccountEdit,
+		success: "Account deleted",
+		list:    ScreenAccounts,
+		refresh: accountListRequest,
 	})
+}
+
+func accountListRequest() []outboundTransaction {
+	return []outboundTransaction{{tran: hotline.NewTransaction(hotline.TranListUsers), action: "refresh account list"}}
 }
 
 // restyle takes on the current theme after it changes.

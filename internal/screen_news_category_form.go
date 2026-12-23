@@ -19,6 +19,9 @@ type NewsCategoryFormCancelledMsg struct{}
 
 // NewsCategoryFormScreen is a self-contained BubbleTea model for creating news categories
 type NewsCategoryFormScreen struct {
+	writingState
+	name string // kept up to date by the form
+
 	form          *huh.Form
 	fit           formFit // keeps the form inside the screen
 	path          []string
@@ -31,15 +34,26 @@ func NewNewsCategoryFormScreen(path []string, m *Model) (*NewsCategoryFormScreen
 	pathCopy := make([]string, len(path))
 	copy(pathCopy, path)
 
-	categoryName := ""
+	screen := &NewsCategoryFormScreen{
+		path:   pathCopy,
+		width:  m.width,
+		height: m.sessionScreenHeight(),
+	}
+	cmd := screen.buildForm()
+	return screen, cmd
+}
 
-	form := huh.NewForm(
+// buildForm makes the form with the name typed so far. Submitting a Huh form
+// ends it, so it is made again then, in case the server refuses.
+func (s *NewsCategoryFormScreen) buildForm() tea.Cmd {
+	create := true
+	s.form = huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Key("categoryName").
 				Title("Category Name").
 				Placeholder("Enter category name").
-				Value(&categoryName).
+				Value(&s.name).
 				CharLimit(255).
 				Validate(func(str string) error {
 					if len(strings.TrimSpace(str)) == 0 {
@@ -51,6 +65,7 @@ func NewNewsCategoryFormScreen(path []string, m *Model) (*NewsCategoryFormScreen
 			newFormConfirm().
 				Key("confirm").
 				Title("Create this category?").
+				Value(&create).
 				Affirmative("Create").
 				Negative("Cancel"),
 		),
@@ -61,17 +76,10 @@ func NewNewsCategoryFormScreen(path []string, m *Model) (*NewsCategoryFormScreen
 		WithKeyMap(newFormKeyMap()).
 		WithTheme(style.FormTheme)
 
-	screen := &NewsCategoryFormScreen{
-		form:   form,
-		path:   pathCopy,
-		width:  m.width,
-		height: m.sessionScreenHeight(),
-	}
-
-	cmd := form.Init()
-	screen.fit = newFormFit(screen.form, 60, 4)
-	screen.form = screen.fit.apply(screen.form, screen.width, screen.height)
-	return screen, cmd
+	cmd := s.form.Init()
+	s.fit = newFormFit(s.form, 60, 4)
+	s.form = s.fit.apply(s.form, s.width, s.height)
+	return cmd
 }
 
 // Init implements tea.Model
@@ -82,16 +90,13 @@ func (s *NewsCategoryFormScreen) Init() tea.Cmd {
 
 // Update implements ScreenModel
 func (s *NewsCategoryFormScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
+	if msg, ok := msg.(tea.WindowSizeMsg); ok {
 		s.width = msg.Width
 		s.height = msg.Height
 		return s, nil
-
-	case tea.KeyPressMsg:
-		if msg.String() == "esc" {
-			return s, func() tea.Msg { return NewsCategoryFormCancelledMsg{} }
-		}
+	}
+	if cmd, handled := s.intercept(msg, false, NewsCategoryFormCancelledMsg{}); handled {
+		return s, cmd
 	}
 
 	// Update the form
@@ -108,6 +113,7 @@ func (s *NewsCategoryFormScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		if confirmed && strings.TrimSpace(categoryName) != "" {
 			pathCopy := make([]string, len(s.path))
 			copy(pathCopy, s.path)
+			_ = s.buildForm() // only starts the cursor blinking
 
 			return s, func() tea.Msg {
 				return NewsCategoryCreatedMsg{
@@ -128,7 +134,7 @@ func (s *NewsCategoryFormScreen) View() tea.View {
 	return tea.NewView(style.RenderSubscreen(
 		s.width,
 		s.height,
-		"New News Category",
+		s.sendingTitle("New News Category"),
 		s.form.View(),
 	))
 }
