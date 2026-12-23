@@ -81,7 +81,8 @@ type JoinServerScreen struct {
 	fit                  formFit // keeps the form inside the screen
 	mode                 JoinServerMode
 	editingBookmarkIndex int
-	editingBookmark      Bookmark // as it was
+	editingBookmark      Bookmark        // as it was
+	opened               *joinFormValues // what the form was opened with
 	width, height        int
 	help                 help.Model
 	keys                 joinServerKeyMap
@@ -93,6 +94,21 @@ type JoinServerScreen struct {
 	password     string
 	useTLS       bool
 	saveBookmark bool
+}
+
+// joinFormValues is what the user can change in the form.
+type joinFormValues struct {
+	name, server, login, password string
+	useTLS, saveBookmark          bool
+}
+
+func (s *JoinServerScreen) values() joinFormValues {
+	return joinFormValues{s.name, s.server, s.login, s.password, s.useTLS, s.saveBookmark}
+}
+
+// changed reports whether the user has changed anything in the form.
+func (s *JoinServerScreen) changed() bool {
+	return s != nil && s.opened != nil && *s.opened != s.values()
 }
 
 // enterSubmitsKeyMap creates a keymap where Enter submits the form immediately
@@ -341,6 +357,10 @@ func (s *JoinServerScreen) showMissingServer() {
 
 // buildForm makes the form, showing the screen's current values.
 func (s *JoinServerScreen) buildForm() tea.Cmd {
+	if s.opened == nil {
+		opened := s.values()
+		s.opened = &opened
+	}
 	s.form = buildJoinServerForm(s.mode, &s.name, &s.server, &s.login, &s.password, &s.useTLS, &s.saveBookmark)
 	cmd := s.form.Init()
 	s.fit = newFormFit(s.form, 50, 6)

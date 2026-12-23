@@ -176,9 +176,22 @@ button as the default. Dialogs that open by themselves (`opensUnasked`:
 private messages, invitations, agreements and errors) ignore the keyboard
 until no key has been pressed for `modalSettleTime`, so a word being typed
 can't answer one; text typed meanwhile still reaches the chat line. No dialog
-has letter shortcuts. While the user is in a form (`Model.writing`), private
-messages and invitations wait, with a toast, and `showHeldDialogs` shows them
-once the form closes. Content scrolls when it is too long for the window.
+has letter shortcuts. While the user is in a form or waiting for a connection
+(`Model.busy`), private messages and invitations wait, with a toast, and
+`showHeldDialogs` shows them afterwards. Content scrolls when it is too long
+for the window.
+
+A dialog is always the top screen, and there is only ever one. Others queue
+behind it, and `showNextDeferredModal` shows the next. The connecting screen
+is on top too, or right under a dialog. Both stay until they are done with:
+the keys for the logs, the quick menu and the tabs only say so
+(`Model.answerFirst`). An agreement stays up after it is accepted, without its
+buttons, until the server lets the user in, and `esc` then leaves the server.
+Code that changes the active session without the user asking uses
+`showActiveSessionBeneath`, which leaves whatever is open on top.
+`TestWalksThroughScreensAndDialogs` takes random walks through screens,
+dialogs, tabs and server events, and checks these rules after every step. Set
+`UX_WALKS` to take more of them after changing any of this.
 
 ## Root update and view routing
 
@@ -356,10 +369,11 @@ Keep ownership boundaries clear:
 - Server connections and tracker fetches are connection attempts
   ([`internal/connect_attempts.go`](../internal/connect_attempts.go)). Each
   has an ID, recorded on its loading screen, and a context bounded by
-  `connectTimeout`. An error from elsewhere opens over the loading screen and
-  leaves the attempt running. Dismissing the loading screen cancels it, and a
-  result for an attempt that is no longer tracked is dropped, closing any
-  connection it made.
+  `connectTimeout`. The user waits for one at a time, and its loading screen
+  closes where the attempt ends. An error from elsewhere opens over the
+  loading screen and leaves the attempt running. Dismissing the loading
+  screen cancels it, and a result for an attempt that is no longer tracked is
+  dropped, closing any connection it made.
 - Hotline transaction callbacks in
   [`internal/handlers_transaction.go`](../internal/handlers_transaction.go)
   parse protocol data and enqueue messages with `Model.send`; they do not edit

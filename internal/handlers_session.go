@@ -366,9 +366,6 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case agreedMsg:
 		m.clearPendingAgreement(session)
 		resumed := session.connection > 0 // with whatever was open
-		if !resumed {
-			session.NavigateTo(ScreenServerUI)
-		}
 		if m.isAgreementModalForSession(session.ID) {
 			if cmd := m.advanceAgreementModal(); cmd != nil {
 				return m, cmd
@@ -378,7 +375,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		// agreement currently on screen. Do not let that background response
 		// dismiss the unresolved modal.
 		if session == m.activeSession() && !m.isShowingAgreementModal() && !resumed {
-			m.NavigateTo(ScreenServerUI)
+			m.showActiveSessionBeneath()
 		}
 		if !m.isShowingAgreementModal() {
 			return m, m.showNextDeferredModal()
@@ -423,7 +420,6 @@ func (m *Model) handleErrorMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modalScreen.setAgreementNotice(errorMessage.text)
 		return m, nil
 	}
-	m.popFinishedLoadingScreen()
 	return m, m.showOrDeferGlobalModal(ModalTypeError, "✖ Error", errorMessage.text, []string{"Close"})
 }
 
@@ -439,7 +435,6 @@ func (m *Model) reduceSessionError(session *ServerSession, errorMessage errorMsg
 		m.modalScreen.setAgreementNotice(errorMessage.text)
 		return nil
 	}
-	m.popFinishedLoadingScreen()
 	return m.showOrDeferSessionModal(session, ModalTypeError, "✖ Error", errorMessage.text, []string{"Close"})
 }
 
@@ -516,7 +511,7 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 	if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundServerMsg)
 	}
-	if m.writing() {
+	if m.busy() {
 		return tea.Batch(m.showPrivateMessageModal(session),
 			m.pushToast(toastMention, "Message from "+displayedName(serverMessage.from)))
 	}
@@ -613,11 +608,6 @@ func (m *Model) advanceAgreementModal() tea.Cmd {
 }
 
 func (m *Model) showAgreementModal(sessionID, text string, token uint64, replace bool) tea.Cmd {
-	// Only remove a loading screen when it belongs to the session whose
-	// agreement is being shown.
-	if session := m.activeSession(); session != nil && session.ID == sessionID {
-		m.popFinishedLoadingScreen()
-	}
 	m.modalScreen = NewModalScreen(
 		ModalTypeAgreement,
 		"Server Agreement",
@@ -642,9 +632,8 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	session.serverVersion = serverConnected.serverVersion
 	isActive := session == m.activeSession()
 
-	// Pop loading screen if it's active
-	if isActive && session.connection == 0 && m.CurrentScreen() == ScreenLoading {
-		m.PopScreen()
+	if isActive && session.connection == 0 && !session.background {
+		m.retireConnectionLoadingScreen() // the user waited for this server
 	}
 
 	joined := fmt.Sprintf("joined as %s · %s", m.prefs.Username, m.now.Format("Mon Jan 2 2006"))
@@ -671,7 +660,15 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	session.serverScreen.FocusChatInput()
 
 	if isActive {
-		m.NavigateTo(ScreenServerUI)
+		if session.background {
+			m.showActiveSessionBeneath()
+		} else {
+			dialog := m.CurrentScreen() == ScreenModal
+			m.NavigateTo(ScreenServerUI)
+			if dialog {
+				m.PushScreen(ScreenModal) // it still has to be answered
+			}
+		}
 		if m.soundPlayer != nil {
 			m.soundPlayer.PlayAsync(SoundLoggedIn)
 		}

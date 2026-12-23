@@ -389,7 +389,7 @@ func TestReducerTaskTransferAndSessionSideEffects(t *testing.T) {
 	}
 	m.NavigateTo(ScreenNews)
 	_, _ = m.handleSessionMsg(SessionMsg{SessionID: session.ID, Msg: agreedMsg{}})
-	if m.CurrentScreen() != ScreenServerUI {
+	if m.CurrentScreen() != ScreenNews {
 		t.Fatalf("agreement reducer navigated to %v", m.CurrentScreen())
 	}
 

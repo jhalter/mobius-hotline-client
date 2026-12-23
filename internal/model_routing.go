@@ -82,6 +82,23 @@ func (m *Model) openGlobalScreen(screen Screen) {
 	m.PushScreen(screen)
 }
 
+// answerFirst says what the user has to do before going anywhere else, or is
+// "". A dialog and the connecting screen stay on top until they are done with,
+// so there is never more than one of each and nothing can be left under
+// another screen.
+func (m *Model) answerFirst() string {
+	switch m.CurrentScreen() {
+	case ScreenModal:
+		if m.modalScreen != nil && m.modalScreen.joining {
+			return "Joining. esc leaves the server"
+		}
+		return "Answer the dialog first"
+	case ScreenLoading:
+		return "esc stops connecting"
+	}
+	return ""
+}
+
 // toggleGlobalScreen closes the screen when it is the one shown, and
 // otherwise calls open and shows it, in place of the quick menu if that is
 // open.
@@ -179,13 +196,40 @@ func (m *Model) showSession(index int) tea.Cmd {
 	if index < 0 || index >= len(m.sessions) {
 		return nil
 	}
+	for _, form := range []Screen{ScreenJoinServer, ScreenSettings, ScreenFilePicker} {
+		switch {
+		case m.CurrentScreen() == form:
+			return nil
+		case slices.Contains(m.screenHistory, form):
+			// Something else, such as the logs, is over it for now.
+			return m.pushToast(toastInfo, "Close the open form first")
+		}
+	}
 	switch m.CurrentScreen() {
-	case ScreenJoinServer, ScreenSettings, ScreenFilePicker:
-		return nil
 	case ScreenHome, ScreenBookmarks, ScreenTracker, ScreenLogs:
 		m.screenHistory = []Screen{m.sessions[index].CurrentScreen()}
 	}
 	return m.switchToSession(index)
+}
+
+// showActiveSessionBeneath puts the active session, or the home screen if there
+// is none, under whatever else is open, such as a form. It is for when the
+// active session changes without the user asking: one was removed, or one
+// joined in the background.
+func (m *Model) showActiveSessionBeneath() {
+	shown := []Screen{ScreenHome}
+	if next := m.activeSession(); next != nil {
+		shown[0] = next.CurrentScreen()
+		next.hasUnreadActivity, next.calledFor = false, false
+	}
+	for _, screen := range m.screenHistory {
+		if isServerScreen(screen) || screen == ScreenHome ||
+			screen == ScreenFilePicker && m.getSessionByID(m.filePickerSession) == nil {
+			continue
+		}
+		shown = append(shown, screen)
+	}
+	m.screenHistory = shown
 }
 
 // switchToNextSession cycles to the next session

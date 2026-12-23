@@ -13,18 +13,13 @@ import (
 )
 
 func (m *Model) handleTrackerListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.retireConnectionLoadingScreen()
-	trackerMessage := msg.(trackerListMsg)
-	m.trackerScreen = NewTrackerScreen(trackerMessage.servers, m)
-	// A dialog that opened while the tracker answered stays on top.
-	dialog := m.CurrentScreen() == ScreenModal
-	if dialog {
-		m.PopScreen()
+	if lastScreen(m.screenHistory, ScreenLoading) < 0 {
+		return m, nil // the user has gone on to something else
 	}
-	m.openGlobalScreen(ScreenTracker)
-	if dialog {
-		m.PushScreen(ScreenModal)
-	}
+	// The list takes the place of the loading screen, under any dialog.
+	m.trackerScreen = NewTrackerScreen(msg.(trackerListMsg).servers, m)
+	m.screenHistory = slices.DeleteFunc(m.screenHistory, func(s Screen) bool { return s == ScreenTracker })
+	m.screenHistory[lastScreen(m.screenHistory, ScreenLoading)] = ScreenTracker
 	return m, nil
 }
 
@@ -59,8 +54,21 @@ func (m *Model) connectTo(server Bookmark) tea.Cmd {
 	})
 }
 
+// keepJoinForm goes back to the join or bookmark form if one is open further
+// back with changes in it, rather than have another take its place.
+func (m *Model) keepJoinForm() (cmd tea.Cmd, kept bool) {
+	if !slices.Contains(m.screenHistory, ScreenJoinServer) || !m.joinServerScreen.changed() {
+		return nil, false
+	}
+	m.openGlobalScreen(ScreenJoinServer)
+	return m.pushToast(toastInfo, "Finish or close this form first"), true
+}
+
 // openJoinForm opens the join form filled in with a server.
 func (m *Model) openJoinForm(server Bookmark) tea.Cmd {
+	if cmd, kept := m.keepJoinForm(); kept {
+		return cmd
+	}
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(server.Name, server.Addr, server.Login, server.Password, server.TLS, m)
 	m.openGlobalScreen(ScreenJoinServer)
@@ -155,6 +163,10 @@ func (m *Model) handleBookmarkEditMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	bookmarkMsg := msg.(BookmarkEditMsg)
 	bm := bookmarkMsg.Bookmark
 
+	if cmd, kept := m.keepJoinForm(); kept {
+		return m, cmd
+	}
+
 	// Create join server screen for editing bookmark
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForEdit(bm, bookmarkMsg.Index, m)
@@ -164,6 +176,10 @@ func (m *Model) handleBookmarkEditMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleBookmarkCreateMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, kept := m.keepJoinForm(); kept {
+		return m, cmd
+	}
+
 	// Create join server screen for creating new bookmark
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreenForCreate(m)
@@ -314,7 +330,11 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 	m.sessions = append(m.sessions, attemptMsg.session)
 	// A background attempt joins in a tab of its own, unless there is no
 	// other session to show.
-	if !attempt.background || m.activeSession() == nil {
+	attemptMsg.session.background = attempt.background
+	if before := m.activeSession(); !attempt.background || before == nil {
+		if before != nil && len(before.privateMessages)+len(before.chatInvites) > 0 {
+			before.hasUnreadActivity, before.calledFor = true, true // they waited for the connection
+		}
 		m.activeSessionIndex = len(m.sessions) - 1
 	}
 
@@ -350,7 +370,7 @@ func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg)
 		return nil
 	}
 	edited := Bookmark{Name: msg.Name, Addr: msg.Addr, Login: msg.Login, Password: msg.Password, TLS: msg.TLS}
-	index := -1
+	index, form := -1, m.joinServerScreen
 	return m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to save bookmark",
 		apply: func(settings Settings) (Settings, bool) {
@@ -365,7 +385,7 @@ func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg)
 			}
 			return settings, true
 		},
-		onSaved: func() tea.Cmd { return m.closeBookmarkForm(index) },
+		onSaved: func() tea.Cmd { return m.closeBookmarkForm(form, index) },
 	})
 }
 
@@ -373,23 +393,28 @@ func (m *Model) handleJoinServerBookmarkCreatedMsg(msg JoinServerBookmarkCreated
 	if m.preferencesSavePending() {
 		return nil
 	}
+	form := m.joinServerScreen
 	return m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to create bookmark",
 		apply: func(settings Settings) (Settings, bool) {
 			settings.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
 			return settings, true
 		},
-		onSaved: func() tea.Cmd { return m.closeBookmarkForm(len(m.prefs.Bookmarks) - 1) },
+		onSaved: func() tea.Cmd { return m.closeBookmarkForm(form, len(m.prefs.Bookmarks)-1) },
 	})
 }
 
 // closeBookmarkForm returns from the bookmark form to a refreshed bookmark
-// list, on the bookmark at index, once the bookmark is saved.
-func (m *Model) closeBookmarkForm(index int) tea.Cmd {
+// list, on the bookmark at index, once the bookmark is saved. The form closes
+// even if something else, such as the quick menu, has opened over it since.
+func (m *Model) closeBookmarkForm(form *JoinServerScreen, index int) tea.Cmd {
 	m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
 	m.bookmarkScreen.list.Select(index)
-	if m.CurrentScreen() == ScreenJoinServer {
-		m.PopScreen()
+	if m.joinServerScreen == form {
+		m.screenHistory = slices.DeleteFunc(m.screenHistory, func(s Screen) bool { return s == ScreenJoinServer })
+		if len(m.screenHistory) == 0 {
+			m.screenHistory = []Screen{ScreenHome}
+		}
 	}
 	return nil
 }
@@ -454,6 +479,9 @@ func preferenceErrorCommand(action string, err error) tea.Cmd {
 // HomeScreen message handlers
 
 func (m *Model) handleHomeJoinServerMsg() tea.Cmd {
+	if cmd, kept := m.keepJoinForm(); kept {
+		return cmd
+	}
 	var cmd tea.Cmd
 	m.joinServerScreen, cmd = NewJoinServerScreen(m)
 	m.openGlobalScreen(ScreenJoinServer)
@@ -476,6 +504,10 @@ func (m *Model) handleHomeTrackerMsg() tea.Cmd {
 }
 
 func (m *Model) handleHomeSettingsMsg() tea.Cmd {
+	if slices.Contains(m.screenHistory, ScreenSettings) {
+		m.openGlobalScreen(ScreenSettings) // perhaps with changes not saved yet
+		return nil
+	}
 	var cmd tea.Cmd
 	m.settingsScreen, cmd = NewSettingsScreen(m.prefs, m)
 	m.openGlobalScreen(ScreenSettings)

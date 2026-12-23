@@ -10,10 +10,18 @@ import (
 // ServerScreen message handlers
 
 func (m *Model) handleServerDisconnectRequestedMsg() tea.Cmd {
-	if session := m.activeSession(); session != nil && session.offline {
+	session := m.activeSession()
+	if session != nil && session.offline {
 		return m.closeTab(session)
 	}
-	m.modalScreen = NewModalScreen(ModalTypeDisconnect, "Disconnect from the server?", "", []string{"Cancel", "Disconnect"}, m)
+	title := "Disconnect from the server?"
+	if session != nil {
+		title = "Disconnect from " + session.tabName() + "?"
+	}
+	m.modalScreen = NewModalScreen(ModalTypeDisconnect, title, "", []string{"Cancel", "Disconnect"}, m)
+	if session != nil {
+		m.modalScreen.bindSession(session.ID) // another tab may be showing by the time it is answered
+	}
 	m.PushScreen(ScreenModal)
 	return m.modalScreen.Init()
 }

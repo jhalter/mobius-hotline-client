@@ -313,6 +313,7 @@ func TestFilePickerSelectionCoversFileDirectoryAndErrors(t *testing.T) {
 		session.filesScreen.SetFilePath([]string{"Uploads"})
 		m.sessions = []*ServerSession{session}
 		m.activeSessionIndex = 0
+		m.filePickerSession = session.ID
 		m.PushScreen(ScreenFilePicker)
 		path := filepath.Join(t.TempDir(), "upload.txt")
 		if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
@@ -329,6 +330,7 @@ func TestFilePickerSelectionCoversFileDirectoryAndErrors(t *testing.T) {
 		session := newTestSession("one")
 		m.sessions = []*ServerSession{session}
 		m.activeSessionIndex = 0
+		m.filePickerSession = session.ID
 		m.PushScreen(ScreenFilePicker)
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "inside.txt"), []byte("abc"), 0o600); err != nil {

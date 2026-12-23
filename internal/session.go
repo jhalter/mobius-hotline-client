@@ -26,6 +26,7 @@ type ServerSession struct {
 	password string
 
 	// Connection lifecycle
+	background          bool // it joined without the user waiting for it, in a rejoin
 	connectionCtx       context.Context
 	connectionCtxCancel context.CancelFunc
 	clientDisconnecting bool

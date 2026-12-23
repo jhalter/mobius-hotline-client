@@ -96,17 +96,18 @@ type Model struct {
 	deferredModals     []deferredGlobalModal
 
 	// Global/pre-connection screens
-	homeScreen       *HomeScreen
-	joinServerScreen *JoinServerScreen
-	bookmarkScreen   *BookmarkScreen
-	trackerScreen    *TrackerScreen
-	settingsScreen   *SettingsScreen
-	tasksScreen      *TasksScreen
-	logsScreen       *LogsScreen
-	filePickerScreen *FilePickerScreen
-	modalScreen      *ModalScreen
-	loadingScreen    *LoadingScreen
-	quickMenuScreen  *QuickMenuScreen
+	homeScreen        *HomeScreen
+	joinServerScreen  *JoinServerScreen
+	bookmarkScreen    *BookmarkScreen
+	trackerScreen     *TrackerScreen
+	settingsScreen    *SettingsScreen
+	tasksScreen       *TasksScreen
+	logsScreen        *LogsScreen
+	filePickerScreen  *FilePickerScreen
+	filePickerSession string // the ID of the session it picks an upload for
+	modalScreen       *ModalScreen
+	loadingScreen     *LoadingScreen
+	quickMenuScreen   *QuickMenuScreen
 
 	// File picker state
 	lastPickerLocation string // Remember last location

@@ -39,18 +39,24 @@ func (m *Model) writing() bool {
 	})
 }
 
+// busy reports whether the user is writing, or waiting for a connection. A
+// reply to a message would open over either.
+func (m *Model) busy() bool {
+	return m.writing() || slices.Contains(m.screenHistory, ScreenLoading)
+}
+
 // holdDialog reports whether a message or invitation has to wait for the
-// user to finish writing. showHeldDialogs shows it then.
+// user to finish writing or connecting. showHeldDialogs shows it then.
 func (m *Model) holdDialog() bool {
-	held := m.writing()
+	held := m.busy()
 	m.dialogHeld = m.dialogHeld || held
 	return held
 }
 
-// showHeldDialogs shows what waited for the user to finish writing. Update
-// calls it after every message.
+// showHeldDialogs shows what waited for the user to finish. Update calls it
+// after every message.
 func (m *Model) showHeldDialogs() tea.Cmd {
-	if !m.dialogHeld || m.CurrentScreen() == ScreenModal || m.writing() {
+	if !m.dialogHeld || m.CurrentScreen() == ScreenModal || m.busy() {
 		return nil
 	}
 	m.dialogHeld = false
@@ -284,9 +290,18 @@ func (m *Model) handleModalCancelledMsgForSession(msg ModalCancelledMsg) tea.Cmd
 	}
 	// Agreements are not dismissible without an explicit decision. Keeping the
 	// modal open also prevents a pending agreement from becoming hidden with no
-	// event available to present it again.
+	// event available to present it again. Once accepted, all there is left to
+	// do is give up on a server that doesn't answer.
 	if m.isShowingAgreementModal() {
-		return nil
+		if !m.modalScreen.joining {
+			return nil
+		}
+		return m.handleModalButtonClickedMsg(ModalButtonClickedMsg{
+			ButtonClicked: "Disagree",
+			Type:          ModalTypeAgreement,
+			SessionID:     m.modalScreen.sessionID,
+			ModalToken:    m.modalScreen.modalToken,
+		})
 	}
 	if msg.SessionID != m.modalScreen.sessionID {
 		return nil
@@ -354,11 +369,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			if m.isShowingAgreementModal() {
 				return cmd
 			}
-			if len(m.sessions) == 0 {
-				m.NavigateTo(ScreenHome)
-			} else {
-				m.NavigateTo(ScreenServerUI)
-			}
+			m.showActiveSessionBeneath()
 			return cmd
 		}
 		if msg.ButtonClicked == "Agree" {
@@ -377,7 +388,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			// User agreed - send TranAgreed asynchronously
 			agreementToken := session.pendingAgreementToken
 			if m.modalScreen != nil && m.modalScreen.modalType == ModalTypeAgreement && m.modalScreen.sessionID == sessionID {
-				m.modalScreen.errorText = ""
+				m.modalScreen.setJoining()
 			}
 			return m.queueSend(session, outboundTransaction{
 				tran:   m.agreedTransaction(),
@@ -398,9 +409,13 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 		wasVisible := msg.SessionID == "" || m.isAgreementModalForSession(session.ID)
 		m.clearPendingAgreement(session)
 		session.clientDisconnecting = true
+		onScreen := session == m.activeSession()
 		sessionIndex := m.getSessionIndex(session.ID)
 		if sessionIndex >= 0 {
 			m.removeSession(sessionIndex)
+		}
+		if onScreen {
+			m.showActiveSessionBeneath()
 		}
 		if wasVisible {
 			cmd := m.advanceAgreementModal()
@@ -408,17 +423,15 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 				return cmd
 			}
 		}
-		if len(m.sessions) == 0 {
-			m.NavigateTo(ScreenHome)
-		} else if !m.isShowingAgreementModal() {
-			m.NavigateTo(ScreenServerUI)
-		}
 		return m.showNextDeferredModal()
 
 	case ModalTypeDisconnect:
+		if msg.SessionID != "" {
+			session = m.getSessionByID(msg.SessionID)
+		}
 		if session == nil {
 			m.PopScreen()
-			return nil
+			return m.showNextDeferredModal()
 		}
 		if msg.ButtonClicked == "Disconnect" {
 			return m.closeTab(session)

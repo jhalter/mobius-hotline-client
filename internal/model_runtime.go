@@ -139,6 +139,13 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.quitWarned = false
 		}
 		switch keyMsg.String() {
+		case "ctrl+l", "ctrl+k", "shift+right", "ctrl+tab", "shift+left", "ctrl+shift+tab",
+			"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10":
+			if first := m.answerFirst(); first != "" {
+				return m, m.pushToast(toastInfo, first)
+			}
+		}
+		switch keyMsg.String() {
 		case "ctrl+q":
 			return m, m.askToQuit()
 		case "ctrl+l":
@@ -230,8 +237,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Remove the session
 		m.clearPendingAgreement(session)
 		sessionIndex := m.getSessionIndex(disconnectMsg.sessionID)
+		onScreen := session == m.activeSession()
 		if sessionIndex >= 0 {
 			m.removeSession(sessionIndex)
+		}
+		if onScreen {
+			m.showActiveSessionBeneath()
 		}
 		if wasVisiblePrivateMessageOrigin || wasVisibleSessionModalOrigin {
 			m.PopScreen()
@@ -245,10 +256,6 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			deferredModalCmd = m.advanceAgreementModal()
 		}
 
-		// If no more sessions, navigate to home
-		if len(m.sessions) == 0 {
-			m.NavigateTo(ScreenHome)
-		}
 		if wasVisibleAgreementOrigin && !m.isShowingAgreementModal() {
 			deferredModalCmd = m.showNextDeferredModal()
 		}

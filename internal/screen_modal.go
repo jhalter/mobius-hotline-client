@@ -61,6 +61,7 @@ type ModalScreen struct {
 	sessionID      string
 	chatID         hotline.ChatID // the private chat a chat modal is about
 	agreementToken uint64
+	joining        bool // the agreement was accepted, and the server has yet to answer
 	modalToken     uint64
 	errorText      string
 	onConfirm      func() tea.Cmd // what a ModalTypeConfirm dialog asks about
@@ -199,6 +200,9 @@ func (s *ModalScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 		return s, nil
 
 	case tea.MouseClickMsg:
+		if s.joining {
+			return s, nil // the buttons have gone
+		}
 		// The root model sends clicks in the dialog's own coordinates. Only
 		// the last rows have the buttons: the text can hold the same words.
 		view := s.View().Content
@@ -318,6 +322,14 @@ func (s *ModalScreen) footer() []string {
 		)
 	}
 
+	if s.joining {
+		return append(tail, lipgloss.NewStyle().
+			Foreground(style.CurrentTheme.TextMuted).
+			Width(contentWidth).
+			Align(lipgloss.Center).
+			Render("Joining… · esc leaves the server"))
+	}
+
 	// Render the huh form buttons
 	if s.form != nil {
 		tail = append(tail, lipgloss.NewStyle().
@@ -402,6 +414,14 @@ func (s *ModalScreen) bindAgreement(sessionID string, token uint64) {
 	s.agreementToken = token
 }
 
+// setJoining swaps an agreement's buttons for a note that the server has yet
+// to let the user in.
+func (s *ModalScreen) setJoining() {
+	s.errorText = ""
+	s.joining = true
+	s.SetSize(s.width, s.height)
+}
+
 func (s *ModalScreen) bindSession(sessionID string) {
 	s.sessionID = sessionID
 }
@@ -413,6 +433,7 @@ func (s *ModalScreen) bindChat(id hotline.ChatID) {
 
 func (s *ModalScreen) setAgreementError(text string) tea.Cmd {
 	s.errorText = text
+	s.joining = false
 	s.initForm()
 	s.SetSize(s.width, s.height) // the error takes room from the text
 	return s.Init()

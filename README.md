@@ -53,7 +53,7 @@ On first launch the client creates a config file at `~/.mobius-client-config.yam
 - `r` to rejoin the servers you were on when you last quit (shown once there are some)
 - `ctrl+r` to show a different banner
 
-Once connected, type to chat and press `enter` to send. Press `ctrl+l` at any time to see the log, which is useful if a connection fails.
+Once connected, type to chat and press `enter` to send. Press `ctrl+l` to see the log, which is useful if a connection fails. A dialog has to be answered first, and `esc` stops a connection that is still being made.
 
 ## Keyboard shortcuts
 

@@ -222,7 +222,12 @@ func (m *Model) handleFilesGetInfoMsg(msg FilesGetInfoMsg) tea.Cmd {
 
 func (m *Model) handleFilesUploadMsg() tea.Cmd {
 	// Create file picker screen
+	session := m.activeSession()
+	if session == nil {
+		return nil
+	}
 	m.filePickerScreen = NewFilePickerScreen(m.lastPickerLocation, m)
+	m.filePickerSession = session.ID
 	m.PushScreen(ScreenFilePicker)
 	return m.filePickerScreen.Init()
 }
@@ -238,7 +243,8 @@ func (m *Model) handleFilesNavigateMsg(msg FilesNavigateMsg) tea.Cmd {
 // FilePickerScreen message handlers
 
 func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) tea.Cmd {
-	session := m.activeSession()
+	// Another tab may be showing by now.
+	session := m.getSessionByID(m.filePickerSession)
 	if session == nil {
 		m.PopScreen()
 		return func() tea.Msg { return errorMsg{text: "No active server connection"} }

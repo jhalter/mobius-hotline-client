@@ -162,7 +162,7 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		}
 	})
 
-	t.Run("private message over loading", func(t *testing.T) {
+	t.Run("another error over loading", func(t *testing.T) {
 		m := newTestModel(t)
 		session := newTestSession("connection-error-pm")
 		session.serverScreen = NewServerScreen(m)
@@ -170,11 +170,11 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		m.activeSessionIndex = 0
 		m.NavigateTo(ScreenServerUI)
 		m.PushScreen(ScreenLoading)
-		_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: serverMsgMsg{from: "Alice", text: "PM over loading", time: "now"}})
-		pmModal := m.modalScreen
+		_, _ = m.Update(errorMsg{text: "other trouble"})
+		otherModal := m.modalScreen
 
 		_, failureCmd := m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m), err: errors.New("deferred dial failure")})
-		if failureCmd != nil || m.modalScreen != pmModal || len(m.deferredModals) != 1 ||
+		if failureCmd != nil || m.modalScreen != otherModal || len(m.deferredModals) != 1 ||
 			countScreen(m.screenHistory, ScreenLoading) != 0 || countScreen(m.screenHistory, ScreenModal) != 1 ||
 			len(m.screenHistory) != 2 || m.PreviousScreen() != ScreenServerUI {
 			t.Fatalf("deferred connection failure: cmd=%v modal=%#v deferred=%v history=%v", failureCmd != nil, m.modalScreen, m.deferredModals, m.screenHistory)
@@ -183,7 +183,7 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		_, revealCmd := m.Update(modalAction(t, m, "Close"))
 		if revealCmd == nil || m.modalScreen.GetTitle() != "Connection Error" ||
 			!strings.Contains(m.modalScreen.content, "deferred dial failure") || countScreen(m.screenHistory, ScreenModal) != 1 {
-			t.Fatalf("PM close did not reveal connection error: cmd=%v modal=%#v history=%v", revealCmd != nil, m.modalScreen, m.screenHistory)
+			t.Fatalf("closing it did not reveal connection error: cmd=%v modal=%#v history=%v", revealCmd != nil, m.modalScreen, m.screenHistory)
 		}
 
 		_, _ = m.Update(modalAction(t, m, "OK"))
@@ -192,7 +192,7 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		}
 	})
 
-	t.Run("nil session over private message over loading", func(t *testing.T) {
+	t.Run("nil session with another error over loading", func(t *testing.T) {
 		m := newTestModel(t)
 		session := newTestSession("connection-invariant-pm")
 		session.serverScreen = NewServerScreen(m)
@@ -200,11 +200,11 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		m.activeSessionIndex = 0
 		m.NavigateTo(ScreenServerUI)
 		m.PushScreen(ScreenLoading)
-		_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: serverMsgMsg{from: "Alice", text: "PM over invariant loading", time: "now"}})
-		pmModal := m.modalScreen
+		_, _ = m.Update(errorMsg{text: "other trouble"})
+		otherModal := m.modalScreen
 
 		_, invariantCmd := m.Update(serverConnectionAttemptMsg{attemptID: startTestConnectAttempt(m)})
-		if invariantCmd != nil || m.modalScreen != pmModal || len(m.deferredModals) != 1 ||
+		if invariantCmd != nil || m.modalScreen != otherModal || len(m.deferredModals) != 1 ||
 			countScreen(m.screenHistory, ScreenLoading) != 0 || countScreen(m.screenHistory, ScreenModal) != 1 ||
 			len(m.screenHistory) != 2 || m.PreviousScreen() != ScreenServerUI {
 			t.Fatalf("deferred connection invariant: cmd=%v modal=%#v deferred=%v history=%v", invariantCmd != nil, m.modalScreen, m.deferredModals, m.screenHistory)
@@ -213,7 +213,7 @@ func TestConnectionFailureUsesSharedModalLifecycle(t *testing.T) {
 		_, revealCmd := m.Update(modalAction(t, m, "Close"))
 		if revealCmd == nil || m.modalScreen.GetTitle() != "Connection Error" ||
 			m.modalScreen.content != "Connection completed without a session" || countScreen(m.screenHistory, ScreenModal) != 1 {
-			t.Fatalf("PM close did not reveal connection invariant: cmd=%v modal=%#v history=%v", revealCmd != nil, m.modalScreen, m.screenHistory)
+			t.Fatalf("closing it did not reveal connection invariant: cmd=%v modal=%#v history=%v", revealCmd != nil, m.modalScreen, m.screenHistory)
 		}
 
 		_, _ = m.Update(modalAction(t, m, "OK"))

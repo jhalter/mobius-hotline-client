@@ -285,7 +285,7 @@ func (m *Model) reduceChatInvite(session *ServerSession, msg chatInviteMsg) tea.
 		m.soundPlayer.PlayAsync(SoundServerMsg)
 	}
 	cmd := m.showChatInviteModal(session)
-	if m.writing() {
+	if m.busy() {
 		cmd = m.pushToast(toastMention, from+" invited you to a private chat")
 	}
 	if m.prefs.EnableBell && (!m.focusReported || m.blurred) {
