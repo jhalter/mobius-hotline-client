@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"image"
 	"strings"
 	"testing"
 
@@ -60,9 +61,9 @@ func TestFileKindIconsFitTheTable(t *testing.T) {
 		if !ok || icon.Wide() {
 			t.Errorf("icon %d: in the set %v, wide %v", kind.iconID, ok, ok && icon.Wide())
 		}
-		// The two take the same room, so names don't move between terminals.
-		if w := ansi.StringWidth(kind.emoji); w != iconCols {
-			t.Errorf("emoji %q is %d columns, want %d", kind.emoji, w, iconCols)
+		// All the emoji take the same room, so names line up.
+		if w := ansi.StringWidth(kind.emoji); w != 2 {
+			t.Errorf("emoji %q is %d columns, want 2", kind.emoji, w)
 		}
 	}
 }
@@ -89,6 +90,7 @@ func checkFileIcons(t *testing.T, m *Model, want ...string) {
 	t.Helper()
 	view := m.View()
 	icons := iconsIn(view.Images)
+	layout := m.activeSession().filesScreen.rows()
 	if len(icons) != len(want) {
 		t.Fatalf("%d icons, want %d", len(icons), len(want))
 	}
@@ -96,11 +98,11 @@ func checkFileIcons(t *testing.T, m *Model, want ...string) {
 	for i, img := range icons {
 		name, id, _ := strings.Cut(want[i], "=")
 		row := []rune(lines[img.Y])
-		if got := string(row[img.X : img.X+3+len([]rune(name))]); got != "   "+name {
+		if got := string(row[img.X : img.X+layout.iconCols+1+len([]rune(name))]); got != strings.Repeat(" ", layout.iconCols+1)+name {
 			t.Errorf("icon %d at (%d, %d) is over %q, want blanks before %q", i, img.X, img.Y, got, name)
 		}
-		if got := fmt.Sprint(iconSpecOf(img).id); got != id || img.Width != iconCols || img.Height != 1 {
-			t.Errorf("icon %d is %s, %d×%d; want %s, %d×1", i, got, img.Width, img.Height, id, iconCols)
+		if got := fmt.Sprint(iconSpecOf(img).id); got != id || img.Width != layout.iconCols || img.Height != layout.height {
+			t.Errorf("icon %d is %s, %d×%d; want %s, %d×%d", i, got, img.Width, img.Height, id, layout.iconCols, layout.height)
 		}
 	}
 	if strings.Contains(view.Content, fileIconMark) {
@@ -135,6 +137,42 @@ func TestFilesShowIcons(t *testing.T) {
 	checkFileIcons(t, m, "song.mp3=424")
 }
 
+// Files get tall rows, with bigger icons and their kind under the name, where
+// there is room for them, and one row each otherwise.
+func TestFileRowsFitTheScreen(t *testing.T) {
+	m, screen := newFilesTestModel(t, folderItem("Games"), namedFile("notes", "TEXT"))
+	want := []string{"Games=401", "notes=404"}
+	check := func(when string, layout fileRows) {
+		t.Helper()
+		if got := screen.rows(); got != layout {
+			t.Fatalf("%s: rows are %+v, want %+v", when, got, layout)
+		}
+		checkFileIcons(t, m, want...)
+		icons, lines := iconsIn(m.View().Images), rows(m)
+		if gap := icons[1].Y - icons[0].Y; gap != layout.height+layout.spacing {
+			t.Fatalf("%s: files are %d rows apart", when, gap)
+		}
+		below := lines[icons[0].Y+1]
+		if shown := strings.Contains(below, " Folder "); shown != (layout == tallFileRows) {
+			t.Fatalf("%s: under the folder's name is %q", when, below)
+		}
+	}
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	check("large window", tallFileRows)
+	if size := iconsIn(m.View().Images)[0].Image.Bounds().Size(); size != image.Pt(50, 40) {
+		t.Fatalf("tall icon is %v", size)
+	}
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	check("small window", compactFileRows)
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	check("large window again", tallFileRows)
+
+	_, _ = m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolHalfBlocks, CellWidth: 10, CellHeight: 20})
+	if screen.rows() != compactFileRows || screen.list.Paginator.PerPage < 20 {
+		t.Fatalf("without pictures: rows %+v, %d on a page", screen.rows(), screen.list.Paginator.PerPage)
+	}
+}
+
 func TestFileIconsFollowThePage(t *testing.T) {
 	var files []hotline.FileNameWithInfo
 	for i := range 40 {
@@ -160,8 +198,8 @@ func TestFileIconsFollowThePage(t *testing.T) {
 }
 
 func TestFileNamesCannotMoveIcons(t *testing.T) {
-	marks := strings.Repeat(fileIconMark, iconCols)
 	m, screen := newFilesTestModel(t, folderItem("Games"), namedFile("notes", "TEXT"))
+	marks := strings.Repeat(fileIconMark, screen.rows().iconCols)
 	screen.SetFilePath([]string{marks})
 	icons := iconsIn(m.View().Images)
 	if len(icons) != 2 || iconSpecOf(icons[0]).id != 401 || !strings.Contains(rows(m)[icons[0].Y], "Games") {

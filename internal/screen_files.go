@@ -97,8 +97,29 @@ func NewFilesScreen(m *Model) *FilesScreen {
 func (s *FilesScreen) delegate() fileDelegate {
 	return fileDelegate{
 		columnDelegate: newFileDelegate(len(s.filePath) > 0),
+		rows:           s.rows(),
 		pictures:       s.model.terminalDrawsImages,
 	}
+}
+
+// minTallFileRows is the height a list needs for tall rows. A shorter one
+// would show too few files at a time.
+const minTallFileRows = 18
+
+// rows is how the table lays out its items: tall when it has pictures to show
+// and the room for them.
+func (s *FilesScreen) rows() fileRows {
+	_, height := tableListSize(s.width, s.height)
+	if !s.model.terminalDrawsImages() || height < minTallFileRows {
+		return compactFileRows
+	}
+	return tallFileRows
+}
+
+// layout fits the table to the screen's size and to what the terminal draws.
+func (s *FilesScreen) layout() {
+	s.list.SetSize(tableListSize(s.width, s.height))
+	s.list.SetDelegate(s.delegate())
 }
 
 // Init implements tea.Model
@@ -144,7 +165,8 @@ func (s *FilesScreen) placeFileIcons(panel string) (string, []tea.Image) {
 	}
 	items := s.list.VisibleItems()
 	next, end := s.list.Paginator.GetSliceBounds(len(items))
-	marks := strings.Repeat(fileIconMark, iconCols)
+	layout := s.rows()
+	marks := strings.Repeat(fileIconMark, layout.iconCols)
 	var images []tea.Image
 	lines := strings.Split(panel, "\n")
 	for y, line := range lines {
@@ -157,12 +179,12 @@ func (s *FilesScreen) placeFileIcons(panel string) (string, []tea.Image) {
 			continue // part of a name, not a mark
 		}
 		if file, ok := items[next].(fileItem); ok {
-			img := s.model.iconImage(file.kind().iconID, iconCols, 1, 1)
+			img := s.model.iconImage(file.kind().iconID, layout.iconCols, layout.height, 1)
 			img.X, img.Y = x, y
 			images = append(images, img)
 		}
 		next++
-		lines[y] = line[:at] + strings.Repeat(" ", iconCols) + line[at+len(marks):]
+		lines[y] = line[:at] + strings.Repeat(" ", layout.iconCols) + line[at+len(marks):]
 	}
 	return strings.Join(lines, "\n"), images
 }
@@ -203,7 +225,7 @@ func (s *FilesScreen) title() string {
 func (s *FilesScreen) SetSize(width, height int) {
 	s.width = width
 	s.height = height
-	s.list.SetSize(tableListSize(width, height))
+	s.layout()
 }
 
 // handleKeys handles keyboard input

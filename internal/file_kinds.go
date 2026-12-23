@@ -11,29 +11,30 @@ import (
 // draw pictures show its icon, and others its emoji.
 type fileKind struct {
 	emoji  string
-	iconID int // the original client's icon for it
+	iconID int    // the original client's icon for it
+	name   string // what to call it
 }
 
 // The kinds of file the original client had an icon for. Those with no
 // fitting emoji share the document's.
 var (
-	documentKind    = fileKind{"📄", 400}
-	folderKind      = fileKind{"📁", 401}
-	incompleteKind  = fileKind{"⏳", 402} // unfinished uploads
-	stuffItKind     = fileKind{"📦", 403}
-	textKind        = fileKind{"📝", 404}
-	readOnlyKind    = fileKind{"📝", 405} // SimpleText read-only documents
-	imageKind       = fileKind{"🎨", 406} // no variation selector: terminals disagree on its width
-	applicationKind = fileKind{"📄", 407}
-	bookmarkKind    = fileKind{"📄", 408} // Hotline's own files
-	segmentKind     = fileKind{"📦", 409} // parts of a split StuffIt archive
-	dropBoxKind     = fileKind{"📁", 421} // folders for uploads
-	aliasKind       = fileKind{"📄", 422} // aliases to something missing
-	diskImageKind   = fileKind{"💾", 423}
-	soundKind       = fileKind{"🎵", 424}
-	videoKind       = fileKind{"🎬", 425}
-	zipKind         = fileKind{"📦", 426}
-	flashKind       = fileKind{"📄", 427}
+	documentKind    = fileKind{"📄", 400, "Document"}
+	folderKind      = fileKind{"📁", 401, "Folder"}
+	incompleteKind  = fileKind{"⏳", 402, "Unfinished upload"} // unfinished uploads
+	stuffItKind     = fileKind{"📦", 403, "StuffIt archive"}
+	textKind        = fileKind{"📝", 404, "Text"}
+	readOnlyKind    = fileKind{"📝", 405, "Read-only text"} // SimpleText read-only documents
+	imageKind       = fileKind{"🎨", 406, "Picture"}        // no variation selector: terminals disagree on its width
+	applicationKind = fileKind{"📄", 407, "Application"}
+	bookmarkKind    = fileKind{"📄", 408, "Hotline file"}    // Hotline's own files
+	segmentKind     = fileKind{"📦", 409, "StuffIt segment"} // parts of a split StuffIt archive
+	dropBoxKind     = fileKind{"📁", 421, "Upload folder"}   // folders for uploads
+	aliasKind       = fileKind{"📄", 422, "Alias"}           // aliases to something missing
+	diskImageKind   = fileKind{"💾", 423, "Disk image"}
+	soundKind       = fileKind{"🎵", 424, "Sound"}
+	videoKind       = fileKind{"🎬", 425, "Movie"}
+	zipKind         = fileKind{"📦", 426, "Archive"}
+	flashKind       = fileKind{"📄", 427, "Flash movie"}
 )
 
 // kindOfFile returns a file's kind, by its name's extension when that is one

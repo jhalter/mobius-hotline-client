@@ -43,10 +43,9 @@ func TestUserListShowsIcons(t *testing.T) {
 	}
 	for i, name := range []string{"alice", "boss", "sleepy"} {
 		img := icons[i]
-		// The icon is on its user's row, two columns wide with a space
-		// before the name.
+		// The icon is on its user's row, with a space before the name.
 		row := []rune(lines[img.Y])
-		if got := string(row[img.X+3 : img.X+3+len(name)]); got != name || img.Width != 2 || img.Height != 1 {
+		if got := string(row[img.X+iconCols+1 : img.X+iconCols+1+len(name)]); got != name || img.Width != iconCols || img.Height != 1 {
 			t.Errorf("icon at (%d, %d) is beside %q, want %q", img.X, img.Y, got, name)
 		}
 	}
@@ -66,12 +65,39 @@ func TestUserListShowsIcons(t *testing.T) {
 	}
 	// A new font size needs new drawings.
 	m.imageCells.CellWidth = 12
-	if resized := iconsIn(m.View().Images); resized[0].Image.Bounds().Dx() != 24 {
+	if resized := iconsIn(m.View().Images); resized[0].Image.Bounds().Dx() != 12*iconCols {
 		t.Errorf("icon is %v in 12-pixel cells", resized[0].Image.Bounds())
 	}
 	m.imageCells.CellWidth, m.imageCells.CellHeight = 0, 0
-	if size := iconsIn(m.View().Images)[0].Image.Bounds().Size(); size != image.Pt(20, 20) {
+	if size := iconsIn(m.View().Images)[0].Image.Bounds().Size(); size != image.Pt(10*iconCols, 20) {
 		t.Errorf("icon is %v with no cell size", size)
+	}
+}
+
+// Icons beside text are drawn at a whole multiple of their size, which keeps
+// pixel art sharp, in cells of the usual shapes.
+func TestIconsBesideTextStaySharp(t *testing.T) {
+	for _, cell := range []image.Point{{X: 7, Y: 16}, {X: 14, Y: 32}, {X: 8, Y: 16}, {X: 10, Y: 20}} {
+		m, _ := newServerUITestModel(t)
+		m.imageCells.CellWidth, m.imageCells.CellHeight = cell.X, cell.Y
+		scale := cell.Y / 16
+		for _, id := range []int{401, 414, 2125} { // a folder, a user and a wide icon
+			src, _ := usericon.Lookup(id)
+			picture := m.iconImage(id, userIconCols(id), 1, 1).Image.(*iconPicture)
+			native := image.Pt(16, 16)
+			if src.Wide() {
+				native.X = 32
+			}
+			want := src.Draw(native.Mul(scale), usericon.Style{Background: picture.spec.background, Opacity: 1})
+			at := picture.Rect.Size().Sub(want.Rect.Size()).Div(2)
+			for y := range want.Rect.Dy() {
+				for x := range want.Rect.Dx() {
+					if got := picture.NRGBAAt(at.X+x, at.Y+y); got != want.NRGBAAt(x, y) {
+						t.Fatalf("icon %d in %v cells is not at %d×: pixel (%d, %d) is %v, want %v", id, cell, scale, x, y, got, want.NRGBAAt(x, y))
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -79,7 +105,7 @@ func TestUserListWidensForWideIcons(t *testing.T) {
 	m, session := newServerUITestModel(t)
 	session.serverScreen.SetUserList([]hotline.User{{ID: 1, Name: "alice", Icon: 414}, {ID: 2, Name: "moof", Icon: 2125}})
 	icons := iconsIn(m.View().Images)
-	if icons[0].Width != 2 || icons[1].Width != 4 || icons[0].X != icons[1].X+1 {
+	if icons[0].Width != iconCols || icons[1].Width != wideIconCols || icons[0].X != icons[1].X+1 {
 		t.Fatalf("icons at %+v; want the narrow one centered over the wide one", icons)
 	}
 	lines := rows(m)

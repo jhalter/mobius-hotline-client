@@ -8,7 +8,9 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/hotline"
+	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
 // Files screen
@@ -69,27 +71,60 @@ const fileIconMark = "\U000F1C02"
 
 // picturedFileItem is a fileItem as a row of the files table on terminals
 // that draw pictures: marks for its icon take the place of the emoji.
-type picturedFileItem struct{ fileItem }
+type picturedFileItem struct {
+	fileItem
+	iconCols int
+}
 
 func (i picturedFileItem) Cells() []string {
 	cells := i.fileItem.Cells()
-	marks := strings.Repeat(fileIconMark, iconCols)
+	marks := strings.Repeat(fileIconMark, i.iconCols)
 	cells[0] = marks + strings.TrimPrefix(cells[0], i.kind().emoji)
 	return cells
 }
+
+// fileRows is how the files table lays out an item.
+type fileRows struct {
+	height   int // rows of text, which its icon is as tall as
+	spacing  int // blank rows after it
+	iconCols int
+}
+
+var (
+	compactFileRows = fileRows{height: 1, iconCols: iconCols}
+	// Tall rows have the item's kind under its name, and leave room for an
+	// icon at twice the size of a compact one. The icons fill their rows, so
+	// a blank one keeps them apart.
+	tallFileRows = fileRows{height: 2, spacing: 1, iconCols: 5}
+)
 
 // fileDelegate draws the files table, with room for pictures of the items'
 // icons when the terminal can draw them.
 type fileDelegate struct {
 	columnDelegate
+	rows     fileRows
 	pictures func() bool // whether the terminal draws pictures
 }
 
+func (d fileDelegate) Height() int  { return d.rows.height }
+func (d fileDelegate) Spacing() int { return d.rows.spacing }
+
 func (d fileDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
-	if file, ok := item.(fileItem); ok && d.pictures() {
-		item = picturedFileItem{file}
+	file, ok := item.(fileItem)
+	if ok && d.pictures() {
+		item = picturedFileItem{file, d.rows.iconCols}
 	}
 	d.columnDelegate.Render(w, m, index, item)
+	if !ok || d.rows.height < 2 {
+		return
+	}
+	line := strings.Repeat(" ", columnGutter+d.rows.iconCols+1) + file.kind().name
+	line = ansi.Truncate(line, m.Width(), "…")
+	kind := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted)
+	if index == m.Index() {
+		kind = style.SelectedRowStyle.Bold(false).Width(m.Width())
+	}
+	_, _ = fmt.Fprint(w, "\n"+kind.Render(line))
 }
 
 // fileColumns are the columns of the files table.

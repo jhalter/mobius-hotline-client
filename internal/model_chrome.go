@@ -288,6 +288,9 @@ func (m *Model) handleImageSupport(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if session.quickviewScreen != nil {
 			session.quickviewScreen.layout()
 		}
+		if session.filesScreen != nil {
+			session.filesScreen.layout()
+		}
 	}
 	if m.settingsScreen != nil {
 		m.settingsScreen.imageSupportChanged()

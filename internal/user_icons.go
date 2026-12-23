@@ -12,9 +12,13 @@ import (
 // The original client's icons are 16 pixels tall, which is about one row of
 // text, and 16 or 32 wide. It kept the icons for users and for files in one
 // set.
+//
+// Cells are often a little narrower than half their height, such as 7×16, so
+// two columns are too narrow for an icon at its own size, and shrinking pixel
+// art blurs it. These leave enough room to keep it at a whole multiple.
 const (
-	iconCols     = 2 // columns of an icon beside a line of text
-	wideIconCols = 4 // columns of a wide one
+	iconCols     = 3 // columns of an icon beside a line of text
+	wideIconCols = 5 // columns of a wide one
 )
 
 const (
