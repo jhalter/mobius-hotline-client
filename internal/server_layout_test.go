@@ -134,7 +134,7 @@ func TestAdminsAreBoldRedAndOtherUsersAreNotRed(t *testing.T) {
 	for _, theme := range style.Themes {
 		t.Run(theme.Name, func(t *testing.T) {
 			useTheme(t, theme.Name)
-			_, admin := userMarker(hotline.User{Name: "boss", Flags: hotline.UserFlagAdmin})
+			admin := userNameStyle(hotline.User{Name: "boss", Flags: hotline.UserFlagAdmin})
 			if !isRed(admin.GetForeground()) || !admin.GetBold() {
 				t.Fatalf("admin name is %v, bold %v", admin.GetForeground(), admin.GetBold())
 			}
@@ -143,16 +143,16 @@ func TestAdminsAreBoldRedAndOtherUsersAreNotRed(t *testing.T) {
 					t.Fatalf("nick color %v is red, the admin color", nick)
 				}
 			}
-			_, user := userMarker(hotline.User{Name: "pal", Flags: 0})
+			user := userNameStyle(hotline.User{Name: "pal", Flags: 0})
 			if fg := user.GetForeground(); isRed(fg) || fg == (lipgloss.NoColor{}) {
 				t.Fatalf("user name is %v", user.GetForeground())
 			}
-			_, other := userMarker(hotline.User{Name: "someone else", Flags: 0})
+			other := userNameStyle(hotline.User{Name: "someone else", Flags: 0})
 			if other.GetForeground() != user.GetForeground() {
 				t.Fatalf("users have different colors: %v and %v", user.GetForeground(), other.GetForeground())
 			}
-			_, away := userMarker(hotline.User{Name: "pal", Flags: hotline.UserFlagAway})
-			_, awayAdmin := userMarker(hotline.User{Name: "boss", Flags: hotline.UserFlagAdmin | hotline.UserFlagAway})
+			away := userNameStyle(hotline.User{Name: "pal", Flags: hotline.UserFlagAway})
+			awayAdmin := userNameStyle(hotline.User{Name: "boss", Flags: hotline.UserFlagAdmin | hotline.UserFlagAway})
 			if user.GetFaint() || admin.GetFaint() || !away.GetFaint() || !awayAdmin.GetFaint() || !isRed(awayAdmin.GetForeground()) {
 				t.Fatal("only away users should be dimmed, and an away admin should stay red")
 			}
@@ -161,22 +161,24 @@ func TestAdminsAreBoldRedAndOtherUsersAreNotRed(t *testing.T) {
 }
 
 // The flag bits are the protocol's: a server sends 1 for away and 2 for admin.
-func TestUserMarkerReadsTheWireFlagBits(t *testing.T) {
+func TestUserNameStyleReadsTheWireFlagBits(t *testing.T) {
 	for _, tt := range []struct {
-		name   string
-		flags  uint16
-		marker string
+		name        string
+		flags       uint16
+		away, admin bool
 	}{
-		{"no flags", 0, "●"},
-		{"away", 1, "◐"},
-		{"admin", 2, "★"},
-		{"refuses private messages", 4, "●"},
-		{"refuses private chat", 8, "●"},
+		{"no flags", 0, false, false},
+		{"away", 1, true, false},
+		{"admin", 2, false, true},
+		{"away admin", 3, true, true},
+		{"refuses private messages", 4, false, false},
+		{"refuses private chat", 8, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			marker, _ := userMarker(hotline.User{Name: "pal", Flags: hotline.UserFlags(tt.flags)})
-			if !strings.Contains(marker, tt.marker) {
-				t.Fatalf("marker for flags %d = %q, want %q", tt.flags, marker, tt.marker)
+			got := userNameStyle(hotline.User{Name: "pal", Flags: hotline.UserFlags(tt.flags)})
+			admin := got.GetForeground() == style.AdminUserStyle.GetForeground()
+			if got.GetFaint() != tt.away || admin != tt.admin {
+				t.Fatalf("flags %d: dimmed %v, admin color %v; want %v, %v", tt.flags, got.GetFaint(), admin, tt.away, tt.admin)
 			}
 		})
 	}

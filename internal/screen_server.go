@@ -479,25 +479,18 @@ func (s *ServerScreen) setFocusOnUserList(focused bool) {
 	s.layout()
 }
 
-// userMarker returns the status glyph and name style for a user: red for
+// userNameStyle is the style of a user's name in the user list: red for
 // administrators and the theme's text color for everyone else, dimmed for
 // those who are away.
-func userMarker(u hotline.User) (string, lipgloss.Style) {
-	theme := style.CurrentTheme
-	isAdmin := u.Flags.Has(hotline.UserFlagAdmin)
-	isAway := u.Flags.Has(hotline.UserFlagAway)
-
-	name := lipgloss.NewStyle().Foreground(theme.TextColor)
-	marker := lipgloss.NewStyle().Foreground(theme.Success).Render("●")
-	if isAdmin {
+func userNameStyle(u hotline.User) lipgloss.Style {
+	name := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextColor)
+	if u.Flags.Has(hotline.UserFlagAdmin) {
 		name = style.AdminUserStyle
-		marker = lipgloss.NewStyle().Foreground(theme.Admin).Render("★")
 	}
-	if isAway {
+	if u.Flags.Has(hotline.UserFlagAway) {
 		name = name.Faint(true)
-		marker = lipgloss.NewStyle().Foreground(theme.Warning).Render("◐")
 	}
-	return marker, name
+	return name
 }
 
 // userListIconCols is the width of the user list's icon column: as wide as
@@ -514,27 +507,18 @@ func (s *ServerScreen) userListIconCols(users []hotline.User) int {
 	return cols
 }
 
-// userRow renders a row of the user list. With an icon column, the icon
-// stands where the status marker otherwise is, and the marker moves to the
-// right edge, only for those who are away or administrators.
+// userRow renders a row of the user list, leaving room for the icon that is
+// drawn over it when there is an icon column.
 func userRow(u hotline.User, width, iconCols int, selected bool) string {
-	marker, nameStyle := userMarker(u)
-	lead, trail := " "+marker+" ", ""
+	lead := " "
 	if iconCols > 0 {
-		lead = strings.Repeat(" ", iconCols+2) // the icon is drawn over it
-		if u.Flags.Has(hotline.UserFlagAdmin) || u.Flags.Has(hotline.UserFlagAway) {
-			trail = " " + marker + " "
-		}
+		lead = strings.Repeat(" ", iconCols+2)
 	}
-	nameWidth := max(width-lipgloss.Width(lead)-lipgloss.Width(trail), 0)
-	label := ansi.Truncate(u.Name, nameWidth, "…")
-	if trail != "" {
-		trail = strings.Repeat(" ", max(nameWidth-ansi.StringWidth(label), 0)) + trail
-	}
+	label := ansi.Truncate(u.Name, max(width-len(lead), 0), "…")
 	if selected {
-		return style.SelectedRowStyle.Width(width).Render(ansi.Strip(lead) + label + ansi.Strip(trail))
+		return style.SelectedRowStyle.Width(width).Render(lead + label)
 	}
-	return lead + nameStyle.Render(label) + trail
+	return lead + userNameStyle(u).Render(label)
 }
 
 // userListImages is the icons of the rows of the user list that pane shows,

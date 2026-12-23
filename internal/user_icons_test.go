@@ -50,11 +50,8 @@ func TestUserListShowsIcons(t *testing.T) {
 			t.Errorf("icon at (%d, %d) is beside %q, want %q", img.X, img.Y, got, name)
 		}
 	}
-	if strings.Contains(strings.Join(lines, "\n"), "●") {
-		t.Error("online marker shown as well as the icon")
-	}
-	if !strings.HasSuffix(strings.TrimRight(lines[icons[1].Y], " │"), "★") || !strings.HasSuffix(strings.TrimRight(lines[icons[2].Y], " │"), "◐") {
-		t.Error("administrator and away markers are not at the right edge")
+	if strings.ContainsAny(strings.Join(lines, "\n"), "●★◐") {
+		t.Error("status markers shown in the user list")
 	}
 	if iconSpecOf(icons[2]).opacity != awayIconOpacity || iconSpecOf(icons[0]).opacity != 1 {
 		t.Error("only those who are away should have a dimmed icon")
@@ -111,17 +108,17 @@ func TestUserListIconsScrollWithTheList(t *testing.T) {
 	}
 }
 
-func TestUserListWithoutPicturesKeepsMarkers(t *testing.T) {
+func TestUserListWithoutPictures(t *testing.T) {
 	m, _ := newServerUITestModel(t)
 	_, _ = m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolHalfBlocks, CellWidth: 10, CellHeight: 20})
 	if got := iconsIn(m.View().Images); len(got) != 0 {
 		t.Fatalf("%d icons drawn with half blocks", len(got))
 	}
-	if !strings.Contains(strings.Join(rows(m), "\n"), "● alice") {
-		t.Fatal("status marker missing")
+	if view := strings.Join(rows(m), "\n"); !strings.Contains(view, "│ alice") || strings.ContainsAny(view, "●★◐") {
+		t.Fatalf("want names alone, with no icon column or status markers:\n%s", view)
 	}
 	_, _ = m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty, CellWidth: 10, CellHeight: 20})
-	if len(iconsIn(m.View().Images)) != 2 || strings.Contains(strings.Join(rows(m), "\n"), "●") {
+	if len(iconsIn(m.View().Images)) != 2 {
 		t.Fatal("icons not shown once the terminal can draw them")
 	}
 }
