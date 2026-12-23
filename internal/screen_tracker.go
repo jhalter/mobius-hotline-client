@@ -142,7 +142,6 @@ func newTrackerDelegate() columnDelegate {
 		},
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "connect")),
 		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "options")),
-		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
 	)
 }
 

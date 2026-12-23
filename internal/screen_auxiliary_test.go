@@ -149,7 +149,7 @@ func TestTrackerScreenItemsKeysFilteringAndView(t *testing.T) {
 		t.Fatalf("plain tracker cells = %q", cells)
 	}
 	delegate := newTrackerDelegate()
-	if len(delegate.ShortHelp()) != 3 || len(delegate.FullHelp()) != 1 {
+	if len(delegate.ShortHelp()) != 2 || len(delegate.FullHelp()) != 1 {
 		t.Fatal("tracker delegate help is incomplete")
 	}
 

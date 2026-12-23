@@ -3,10 +3,12 @@ package internal
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -155,5 +157,38 @@ func TestBookmarkPanelFitsItsBookmarks(t *testing.T) {
 	screen = NewBookmarkScreen(many, m)
 	if h := screen.list.Height(); h != maxHeight-1 || screen.list.Paginator.TotalPages < 2 {
 		t.Fatalf("long list height = %d with %d pages, want %d and paging", h, screen.list.Paginator.TotalPages, maxHeight-1)
+	}
+}
+
+// Lists show help for their own keys, such as the one that filters, beside
+// that of the screen they're on, which must not repeat any.
+func TestListHelpNamesEachKeyOnce(t *testing.T) {
+	m := newTestModel(t)
+	m.width, m.height = 100, 30
+	bookmarks := []Bookmark{{Name: "One", Addr: "one:5500"}}
+	users := []hotline.User{{ID: 1, Name: "alice"}}
+	files := NewFilesScreen(m)
+	files.SetFiles([]hotline.FileNameWithInfo{{Name: []byte("notes")}})
+	for name, l := range map[string]list.Model{
+		"tracker":     NewTrackerScreen([]hotline.ServerRecord{{Name: "One"}}, m).list,
+		"bookmarks":   NewBookmarkScreen(bookmarks, m).list,
+		"files":       files.list,
+		"news":        NewNewsScreen(m).list,
+		"chat invite": NewChatInviteScreen(0, "chat", users, m).list,
+	} {
+		keys := map[string][]key.Binding{"short": l.ShortHelp(), "full": slices.Concat(l.FullHelp()...)}
+		for length, bindings := range keys {
+			seen := make(map[string]bool)
+			for _, binding := range bindings {
+				help := binding.Help()
+				if !binding.Enabled() || help.Key == "" {
+					continue
+				}
+				if seen[help.Key] {
+					t.Errorf("%s: %s help shows %q (%s) more than once", name, length, help.Key, help.Desc)
+				}
+				seen[help.Key] = true
+			}
+		}
 	}
 }
