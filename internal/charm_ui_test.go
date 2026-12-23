@@ -693,6 +693,43 @@ func TestScreenChangesRepaintWhenABannerIsInvolved(t *testing.T) {
 	}
 }
 
+// Rewriting the cells beneath the banner makes iTerm2 flash the placeholder
+// characters in them, so opening a dialog must leave them as they were.
+func TestDialogsLeaveTheCellsBeneathTheBanner(t *testing.T) {
+	m, session := newServerUITestModel(t)
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	session.serverScreen.SetBanner(session.ID, serverBanner{frames: []image.Image{image.NewRGBA(image.Rect(0, 0, 468, 60))}})
+	draw := func() *lipgloss.Canvas {
+		return lipgloss.NewCanvas(120, 40).Compose(lipgloss.NewLayer(m.View().Content))
+	}
+	box := m.imageScene().banner
+	if box.Empty() {
+		t.Fatal("no banner on screen")
+	}
+	before := draw()
+	for name, key := range map[string]tea.Key{"the menu": {Code: 'k', Mod: tea.ModCtrl}, "the disconnect dialog": {Code: tea.KeyEscape}} {
+		_, cmd := m.Update(tea.KeyPressMsg(key))
+		for _, msg := range cmdMsgs(cmd) {
+			_, _ = m.Update(msg)
+		}
+		if !isOverlayScreen(m.visibleScreen()) || !m.imageScene().covered.Empty() {
+			t.Fatalf("%s is not open clear of the banner", name)
+		}
+		after := draw()
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			for x := box.Min.X; x < box.Max.X; x++ {
+				if was, is := before.CellAt(x, y), after.CellAt(x, y); !is.Equal(was) {
+					t.Fatalf("%s changed cell (%d, %d) beneath the banner from %+v to %+v", name, x, y, was, is)
+				}
+			}
+		}
+		if border := after.CellAt(box.Min.X-1, box.Min.Y); border.Equal(before.CellAt(box.Min.X-1, box.Min.Y)) {
+			t.Fatalf("%s did not dim the screen around the banner", name)
+		}
+		m.NavigateTo(ScreenServerUI)
+	}
+}
+
 func TestFastBannerFramesAreThrottled(t *testing.T) {
 	ms := time.Millisecond
 	var frames []image.Image

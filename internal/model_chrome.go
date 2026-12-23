@@ -633,13 +633,38 @@ func (m *Model) overlayView(dialog string) (string, []tea.Image) {
 	base, images := baseView.Content, baseView.Images
 	base = style.Backdrop(padLines(base, m.height), m.width)
 
-	area := m.dialogArea(dialog)
-	content := lipgloss.NewCompositor(
-		lipgloss.NewLayer(base),
-		lipgloss.NewLayer(dialog).X(area.Min.X).Y(area.Min.Y).Z(5),
-	).Render()
 	icons, others := m.dimIcons(images)
+	area := m.dialogArea(dialog)
+	layers := append([]*lipgloss.Layer{lipgloss.NewLayer(base)}, undimmedLayers(baseView.Content, others)...)
+	layers = append(layers, lipgloss.NewLayer(dialog).X(area.Min.X).Y(area.Min.Y).Z(5))
+	content := lipgloss.NewCompositor(layers...).Render()
 	return padLines(content, m.height), clipImagesAround(append(others, icons...), area)
+}
+
+// undimmedLayers copies the cells beneath pictures that aren't dimmed, such
+// as the banner, from the view they're in, to go over its dimmed copy. With
+// Kitty graphics those cells hold placeholder characters in the view's
+// background. Dimming that would rewrite every one of them, and iTerm2 can
+// briefly show the characters themselves in place of the picture.
+func undimmedLayers(view string, images []tea.Image) []*lipgloss.Layer {
+	lines := strings.Split(view, "\n")
+	var layers []*lipgloss.Layer
+	for _, img := range images {
+		box := image.Rect(img.X, img.Y, img.X+img.Width, img.Y+img.Height)
+		if img.Clip != nil {
+			box = box.Intersect(*img.Clip)
+		}
+		box = box.Intersect(image.Rect(0, 0, box.Max.X, len(lines)))
+		if box.Empty() {
+			continue
+		}
+		var cells []string
+		for _, line := range lines[box.Min.Y:box.Max.Y] {
+			cells = append(cells, ansi.Cut(line, box.Min.X, box.Max.X))
+		}
+		layers = append(layers, lipgloss.NewLayer(strings.Join(cells, "\n")).X(box.Min.X).Y(box.Min.Y).Z(1))
+	}
+	return layers
 }
 
 // labelAt returns the index of the label drawn at cell (x, y) of a rendered
