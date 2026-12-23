@@ -94,11 +94,12 @@ func (cp *Settings) AddBookmark(name, addr, login, pass string, useTLS bool) {
 	cp.Bookmarks = append(cp.Bookmarks, Bookmark{Name: name, Addr: addr, Login: login, Password: pass, TLS: useTLS})
 }
 
-// saveBookmark adds a bookmark, or, when there is already one for the server
-// and login, such as from an earlier try, gives that one the new password.
+// saveBookmark adds a bookmark, or, when there is already one of that name for
+// the server and login, such as from an earlier try, gives that one the new
+// password. Without a name, any for the server and login will do.
 func (cp *Settings) saveBookmark(bookmark Bookmark) {
 	for i, saved := range cp.Bookmarks {
-		if sameBookmarkServer(saved, bookmark) {
+		if sameBookmarkServer(saved, bookmark) && (bookmark.Name == "" || bookmark.Name == saved.Name) {
 			if bookmark.Password != "" {
 				cp.Bookmarks[i].Password = bookmark.Password
 			}

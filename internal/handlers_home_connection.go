@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -197,6 +198,12 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 				return settings, true
 			},
 			onSaved: func() tea.Cmd {
+				if m.bookmarkScreen != nil {
+					// The user may go back to the list.
+					selected := m.bookmarkScreen.list.GlobalIndex()
+					m.bookmarkScreen = NewBookmarkScreen(m.prefs.Bookmarks, m)
+					m.bookmarkScreen.list.Select(selected)
+				}
 				if m.CurrentScreen() != ScreenJoinServer {
 					return nil
 				}
@@ -342,21 +349,23 @@ func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg)
 	if m.preferencesSavePending() {
 		return nil
 	}
+	edited := Bookmark{Name: msg.Name, Addr: msg.Addr, Login: msg.Login, Password: msg.Password, TLS: msg.TLS}
+	index := -1
 	return m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to save bookmark",
 		apply: func(settings Settings) (Settings, bool) {
-			// Update existing bookmark
-			if msg.Index < 0 || msg.Index >= len(settings.Bookmarks) {
-				return settings, false
+			// The list may have changed since the form opened. If the bookmark
+			// is gone, saving it brings it back.
+			index = settings.findBookmark(msg.Index, msg.Original)
+			if index < 0 {
+				index = len(settings.Bookmarks)
+				settings.Bookmarks = append(settings.Bookmarks, edited)
+			} else {
+				settings.Bookmarks[index] = edited
 			}
-			settings.Bookmarks[msg.Index].Name = msg.Name
-			settings.Bookmarks[msg.Index].Addr = msg.Addr
-			settings.Bookmarks[msg.Index].Login = msg.Login
-			settings.Bookmarks[msg.Index].Password = msg.Password
-			settings.Bookmarks[msg.Index].TLS = msg.TLS
 			return settings, true
 		},
-		onSaved: func() tea.Cmd { return m.closeBookmarkForm(msg.Index) },
+		onSaved: func() tea.Cmd { return m.closeBookmarkForm(index) },
 	})
 }
 
@@ -405,18 +414,7 @@ func (m *Model) handleBookmarkDeletedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to delete bookmark",
 		apply: func(settings Settings) (Settings, bool) {
-			// Remove the bookmark at the index the screen reported, falling
-			// back to a search if that slot no longer holds it.
-			index := bookmarkMsg.Index
-			if index < 0 || index >= len(settings.Bookmarks) || settings.Bookmarks[index] != bm {
-				index = -1
-				for i, b := range settings.Bookmarks {
-					if b == bm {
-						index = i
-						break
-					}
-				}
-			}
+			index := settings.findBookmark(bookmarkMsg.Index, bm)
 			if index < 0 {
 				return settings, false
 			}
@@ -429,6 +427,15 @@ func (m *Model) handleBookmarkDeletedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return nil
 		},
 	})
+}
+
+// findBookmark returns the index of a bookmark last seen at index, or -1. It
+// may have moved.
+func (s *Settings) findBookmark(index int, bookmark Bookmark) int {
+	if index >= 0 && index < len(s.Bookmarks) && s.Bookmarks[index] == bookmark {
+		return index
+	}
+	return slices.Index(s.Bookmarks, bookmark)
 }
 
 func cloneSettings(settings *Settings) Settings {

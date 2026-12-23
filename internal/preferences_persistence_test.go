@@ -162,7 +162,7 @@ func TestPreferenceHandlersRetainStateAndReturnErrors(t *testing.T) {
 		m.prefs.Bookmarks = []Bookmark{{Name: "Original", Addr: "old:5500"}}
 		before := cloneSettings(m.prefs)
 		m.NavigateTo(ScreenJoinServer)
-		m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: 0, Name: "Changed", Addr: "new:5500"})
+		m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: 0, Original: m.prefs.Bookmarks[0], Name: "Changed", Addr: "new:5500"})
 		assertPreferenceError(t, finishPreferenceSaves(t, m), "Failed to save bookmark", wantErr)
 		if !reflect.DeepEqual(*m.prefs, before) || m.CurrentScreen() != ScreenJoinServer {
 			t.Fatalf("failed bookmark edit changed state: prefs %#v, screen %v", m.prefs, m.CurrentScreen())

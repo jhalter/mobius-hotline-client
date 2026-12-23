@@ -76,7 +76,7 @@ func TestBookmarkEditAfterDeleteTargetsTheSameBookmark(t *testing.T) {
 	if edit.Bookmark != c || edit.Index != 1 {
 		t.Fatalf("edit message = %#v, want Charlie at index 1", edit)
 	}
-	m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: edit.Index, Name: "Charlie 2", Addr: c.Addr})
+	m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: edit.Index, Original: edit.Bookmark, Name: "Charlie 2", Addr: c.Addr})
 	finishPreferenceSaves(t, m)
 	if m.prefs.Bookmarks[0] != b || m.prefs.Bookmarks[1].Name != "Charlie 2" {
 		t.Fatalf("bookmarks after editing Charlie = %#v", m.prefs.Bookmarks)

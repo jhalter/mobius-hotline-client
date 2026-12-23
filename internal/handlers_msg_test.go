@@ -191,7 +191,7 @@ func TestSettingsAndBookmarkHandlersPersistState(t *testing.T) {
 	}
 
 	m.prefs.Bookmarks = []Bookmark{{Name: "One", Addr: "one:5500"}, {Name: "Two", Addr: "two:5500"}}
-	m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: 0, Name: "Updated", Addr: "new:5500", Login: "guest", TLS: true})
+	m.handleJoinServerBookmarkSavedMsg(JoinServerBookmarkSavedMsg{Index: 0, Original: m.prefs.Bookmarks[0], Name: "Updated", Addr: "new:5500", Login: "guest", TLS: true})
 	finishPreferenceSaves(t, m)
 	if m.prefs.Bookmarks[0].Name != "Updated" || !m.prefs.Bookmarks[0].TLS {
 		t.Fatalf("updated bookmark = %#v", m.prefs.Bookmarks[0])

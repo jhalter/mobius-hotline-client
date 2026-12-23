@@ -61,7 +61,8 @@ type JoinServerBookmarkSavedMsg struct {
 	Login    string
 	Password string
 	TLS      bool
-	Index    int // Index of bookmark being edited
+	Index    int      // Index of bookmark being edited
+	Original Bookmark // The bookmark as it was
 }
 
 type JoinServerBookmarkCreatedMsg struct {
@@ -80,6 +81,7 @@ type JoinServerScreen struct {
 	fit                  formFit // keeps the form inside the screen
 	mode                 JoinServerMode
 	editingBookmarkIndex int
+	editingBookmark      Bookmark // as it was
 	width, height        int
 	help                 help.Model
 	keys                 joinServerKeyMap
@@ -240,6 +242,7 @@ func NewJoinServerScreenForEdit(bm Bookmark, index int, m *Model) (*JoinServerSc
 	screen := &JoinServerScreen{
 		mode:                 JoinServerModeEditBookmark,
 		editingBookmarkIndex: index,
+		editingBookmark:      bm,
 		width:                m.width,
 		height:               m.height,
 		help:                 style.NewHelp(),
@@ -369,7 +372,7 @@ func (s *JoinServerScreen) handleSubmit() tea.Cmd {
 
 	switch s.mode {
 	case JoinServerModeEditBookmark:
-		index := s.editingBookmarkIndex
+		index, original := s.editingBookmarkIndex, s.editingBookmark
 		return func() tea.Msg {
 			return JoinServerBookmarkSavedMsg{
 				Name:     name,
@@ -378,6 +381,7 @@ func (s *JoinServerScreen) handleSubmit() tea.Cmd {
 				Password: password,
 				TLS:      useTLS,
 				Index:    index,
+				Original: original,
 			}
 		}
 

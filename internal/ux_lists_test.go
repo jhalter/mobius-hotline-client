@@ -2,6 +2,7 @@ package internal
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,5 +123,81 @@ func TestReplyFromTheArticleList(t *testing.T) {
 	form := session.newsArticlePostScreen
 	if form.parentID != 7 || !reflect.DeepEqual(form.path, []string{"General"}) || !strings.Contains(screenText(m), "Re: Hello") {
 		t.Fatalf("reply form = parent %d, path %q:\n%s", form.parentID, form.path, screenText(m))
+	}
+}
+
+// The bookmarks can change behind an open edit form.
+func TestEditingABookmarkSavesThatOne(t *testing.T) {
+	a, b := Bookmark{Name: "A", Addr: "a:1"}, Bookmark{Name: "B", Addr: "b:1", Login: "bee", Password: "bpw"}
+	c := Bookmark{Name: "C", Addr: "c:1", Password: "cpw"}
+	for _, tt := range []struct {
+		name   string
+		remove int
+		want   []Bookmark
+	}{
+		{"an earlier one deleted", 0, []Bookmark{{Name: "B2", Addr: "b:1", Login: "bee", Password: "bpw"}, c}},
+		{"itself deleted", 1, []Bookmark{a, c, {Name: "B2", Addr: "b:1", Login: "bee", Password: "bpw"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel(t)
+			m.width, m.height = 100, 30
+			m.preferencesWriter = func(string, Settings) error { return nil }
+			m.prefs.Bookmarks = []Bookmark{a, b, c}
+			play(t, m, HomeBookmarksMsg{})
+			m.bookmarkScreen.list.Select(1)
+			play(t, m, keyPress("e"))
+			play(t, m, ctrlKey('k'))
+			play(t, m, keyPress("b"))
+			m.bookmarkScreen.list.Select(tt.remove)
+			play(t, m, keyPress("x"))
+			play(t, m, specialKey(tea.KeyRight))
+			play(t, m, specialKey(tea.KeyEnter))
+			finishPreferenceSaves(t, m)
+			play(t, m, specialKey(tea.KeyEscape))
+			if m.CurrentScreen() != ScreenJoinServer {
+				t.Fatalf("on screen %v, want the form", m.CurrentScreen())
+			}
+			typeText(t, m, "2")
+			play(t, m, specialKey(tea.KeyEnter))
+			finishPreferenceSaves(t, m)
+			if !slices.Equal(m.prefs.Bookmarks, tt.want) {
+				t.Fatalf("bookmarks = %v, want %v", m.prefs.Bookmarks, tt.want)
+			}
+		})
+	}
+}
+
+func TestSavingFromTheJoinFormRefreshesTheBookmarkList(t *testing.T) {
+	m := newTestModel(t)
+	m.width, m.height = 100, 30
+	m.preferencesWriter = func(string, Settings) error { return nil }
+	m.networkDial = (&rejoinDialer{}).dial
+	m.prefs.Bookmarks = []Bookmark{{Name: "A", Addr: "a:1", Login: "me", Password: "old"}}
+	play(t, m, HomeBookmarksMsg{})
+	play(t, m, keyPress("o"))
+	play(t, m, JoinServerConnectMsg{Name: "A", Addr: "a:1", Login: "me", Password: "new", Save: true})
+	finishPreferenceSaves(t, m)
+	if got := m.bookmarkScreen.list.Items()[0].(bookmarkItem).bookmark; got != m.prefs.Bookmarks[0] || got.Password != "new" {
+		t.Fatalf("the list has %v, saved is %v", got, m.prefs.Bookmarks[0])
+	}
+}
+
+func TestSavingABookmarkUnderAnotherName(t *testing.T) {
+	saved := Bookmark{Name: "Server", Addr: "a:5500", Login: "me", Password: "old"}
+	for _, tt := range []struct {
+		name, as string
+		want     []Bookmark
+	}{
+		{"same name", "Server", []Bookmark{{Name: "Server", Addr: "a:5500", Login: "me", Password: "new"}}},
+		{"no name", "", []Bookmark{{Name: "Server", Addr: "a:5500", Login: "me", Password: "new"}}},
+		{"new name", "Work", []Bookmark{saved, {Name: "Work", Addr: "a:5500", Login: "me", Password: "new"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := Settings{Bookmarks: []Bookmark{saved}}
+			settings.saveBookmark(Bookmark{Name: tt.as, Addr: "a:5500", Login: "me", Password: "new"})
+			if !slices.Equal(settings.Bookmarks, tt.want) {
+				t.Fatalf("bookmarks = %v, want %v", settings.Bookmarks, tt.want)
+			}
+		})
 	}
 }
