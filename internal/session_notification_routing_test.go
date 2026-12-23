@@ -83,7 +83,7 @@ func TestInactiveJoinAndLeaveMutateOriginWithoutSound(t *testing.T) {
 	}
 	_ = m.switchToSession(1)
 	_, _ = m.Update(onlyMessage(t, collector.all()).(SessionMsg))
-	if len(origin.userList) != 1 || len(other.userList) != 0 || !origin.hasUnreadActivity || len(sound.eventSnapshot()) != 0 {
+	if len(origin.userList) != 1 || len(other.userList) != 0 || origin.hasUnreadActivity || len(sound.eventSnapshot()) != 0 {
 		t.Fatalf("inactive join: origin=%v other=%v unread=%v sound=%v", origin.userList, other.userList, origin.hasUnreadActivity, sound.eventSnapshot())
 	}
 
@@ -96,7 +96,7 @@ func TestInactiveJoinAndLeaveMutateOriginWithoutSound(t *testing.T) {
 		t.Fatalf("leave callback: %v", err)
 	}
 	_, _ = m.Update(onlyMessage(t, collector.all()).(SessionMsg))
-	if len(origin.userList) != 0 || len(other.userList) != 0 || !origin.hasUnreadActivity || len(sound.eventSnapshot()) != 0 {
+	if len(origin.userList) != 0 || len(other.userList) != 0 || origin.hasUnreadActivity || len(sound.eventSnapshot()) != 0 {
 		t.Fatalf("inactive leave: origin=%v other=%v unread=%v sound=%v", origin.userList, other.userList, origin.hasUnreadActivity, sound.eventSnapshot())
 	}
 }

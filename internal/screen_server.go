@@ -117,6 +117,8 @@ type serverScreenKeyMap struct {
 
 func (k serverScreenKeyMap) ShortHelp() []key.Binding {
 	var bindings []key.Binding
+	// The window may not be wide enough for all of it, so what leads to the
+	// rest comes first: the quick menu, and with the users "?".
 	if k.FocusUsers.Enabled() {
 		bindings = append(bindings, k.FocusUsers)
 	} else if k.FocusChat.Enabled() {
@@ -135,16 +137,16 @@ func (k serverScreenKeyMap) ShortHelp() []key.Binding {
 			bindings = append(bindings, b)
 		}
 	}
-	bindings = append(bindings, k.MessageBoard)
+	bindings = append(bindings, k.QuickMenu, k.MessageBoard)
 	if k.News.Enabled() {
 		bindings = append(bindings, k.News)
 	}
-	bindings = append(bindings, k.Files, k.Logs)
+	bindings = append(bindings, k.Files, k.Tasks)
 	if k.Accounts.Enabled() {
 		bindings = append(bindings, k.Accounts)
 	}
 	// Disconnect and JumpToLatest share esc; only one is enabled at a time.
-	bindings = append(bindings, k.Disconnect, k.JumpToLatest)
+	bindings = append(bindings, k.Disconnect, k.JumpToLatest, k.Logs)
 	if k.Help.Enabled() {
 		bindings = append(bindings, k.Help)
 	}
@@ -227,7 +229,7 @@ func NewServerScreen(m *Model) *ServerScreen {
 	keys := serverScreenKeyMap{
 		MessageBoard: key.NewBinding(
 			key.WithKeys("ctrl+b"),
-			key.WithHelp("ctrl+b", "message board"),
+			key.WithHelp("ctrl+b", "board"),
 		),
 		News: key.NewBinding(
 			key.WithKeys("ctrl+n"),
@@ -336,7 +338,7 @@ func NewServerScreen(m *Model) *ServerScreen {
 		),
 		QuickMenu: key.NewBinding(
 			key.WithKeys("ctrl+k"),
-			key.WithHelp("ctrl+k", "quick menu"),
+			key.WithHelp("ctrl+k", "menu"),
 		),
 		Quit: key.NewBinding(
 			key.WithKeys("ctrl+q"),

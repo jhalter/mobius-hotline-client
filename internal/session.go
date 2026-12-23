@@ -132,6 +132,9 @@ type ServerSession struct {
 
 	// Activity indicator for tab display
 	hasUnreadActivity bool
+	// calledFor marks activity meant for us: a mention, a private message or
+	// an invitation.
+	calledFor bool
 }
 
 // CurrentScreen returns the current screen for this session

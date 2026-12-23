@@ -27,29 +27,43 @@ func (m *Model) handleTrackerListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) handleTrackerServerSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	serverMsg := msg.(TrackerServerSelectedMsg)
-	srv := serverMsg.Server
-	serverAddr := srv.Addr()
-	useTLS := false
-	if tlsPort := srv.TLSPort; tlsPort != 0 {
-		serverAddr = net.JoinHostPort(srv.IP.String(), fmt.Sprintf("%d", tlsPort))
-		useTLS = true
+// trackerServer is a tracker's server as a bookmark: over TLS if it takes
+// it, and as a guest.
+func trackerServer(srv hotline.ServerRecord) Bookmark {
+	server := Bookmark{Name: hotlineText([]byte(srv.Name)), Addr: srv.Addr(), Login: hotline.GuestAccount}
+	if srv.TLSPort != 0 {
+		server.Addr = net.JoinHostPort(srv.IP.String(), fmt.Sprintf("%d", srv.TLSPort))
+		server.TLS = true
 	}
+	return server
+}
 
-	// Create join server screen with tracker server details
+func (m *Model) handleTrackerServerSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.connectTo(trackerServer(msg.(TrackerServerSelectedMsg).Server))
+}
+
+func (m *Model) handleTrackerServerOpenMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.openJoinForm(trackerServer(msg.(TrackerServerOpenMsg).Server))
+}
+
+// connectTo connects to a server from a list, which the user is back on if
+// that fails.
+func (m *Model) connectTo(server Bookmark) tea.Cmd {
+	return m.handleJoinServerConnectMsg(JoinServerConnectMsg{
+		Name:     server.Name,
+		Addr:     server.Addr,
+		Login:    server.Login,
+		Password: server.Password,
+		TLS:      server.TLS,
+	})
+}
+
+// openJoinForm opens the join form filled in with a server.
+func (m *Model) openJoinForm(server Bookmark) tea.Cmd {
 	var cmd tea.Cmd
-	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(
-		hotlineText([]byte(srv.Name)),
-		serverAddr,
-		hotline.GuestAccount,
-		"",
-		useTLS,
-		m,
-	)
+	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(server.Name, server.Addr, server.Login, server.Password, server.TLS, m)
 	m.openGlobalScreen(ScreenJoinServer)
-
-	return m, cmd
+	return cmd
 }
 
 func (m *Model) handleTrackerCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -129,22 +143,11 @@ func (m *Model) handleSettingsCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleBookmarkSelectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	bookmarkMsg := msg.(BookmarkSelectedMsg)
-	bm := bookmarkMsg.Bookmark
+	return m, m.connectTo(msg.(BookmarkSelectedMsg).Bookmark)
+}
 
-	// Create join server screen with bookmark details
-	var cmd tea.Cmd
-	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(
-		bm.Name,
-		bm.Addr,
-		bm.Login,
-		bm.Password,
-		bm.TLS,
-		m,
-	)
-	m.openGlobalScreen(ScreenJoinServer)
-
-	return m, cmd
+func (m *Model) handleBookmarkOpenMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m, m.openJoinForm(msg.(BookmarkOpenMsg).Bookmark)
 }
 
 func (m *Model) handleBookmarkEditMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

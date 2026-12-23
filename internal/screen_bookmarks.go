@@ -22,6 +22,11 @@ type BookmarkSelectedMsg struct {
 	Bookmark Bookmark
 }
 
+// BookmarkOpenMsg asks for the join form filled in with a bookmark.
+type BookmarkOpenMsg struct {
+	Bookmark Bookmark
+}
+
 type BookmarkEditMsg struct {
 	Bookmark Bookmark
 	Index    int
@@ -96,6 +101,12 @@ func (s *BookmarkScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 					return s, func() tea.Msg {
 						return BookmarkSelectedMsg{Bookmark: item.bookmark}
 					}
+				}
+				return s, nil
+
+			case "o":
+				if item, ok := s.list.SelectedItem().(bookmarkItem); ok {
+					return s, func() tea.Msg { return BookmarkOpenMsg{Bookmark: item.bookmark} }
 				}
 				return s, nil
 
@@ -265,7 +276,8 @@ func newBookmarkDelegate(bookmarks []Bookmark, maxWidth int) bookmarkDelegate {
 		{Title: "Login"},
 	}
 	bindings := []key.Binding{
-		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose")),
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "connect")),
+		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "options")),
 		key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
 		key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new")),
 		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "delete")),

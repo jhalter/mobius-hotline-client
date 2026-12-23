@@ -46,6 +46,7 @@ func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
 
 	if session != m.activeSession() {
 		session.hasUnreadActivity = true
+		session.calledFor = session.calledFor || mention
 		// A mention still calls for attention from a background tab.
 		if mention && m.prefs.EnableBell {
 			return tea.Batch(cmd, m.ringBell())
@@ -204,8 +205,6 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 			newUserList = append(newUserList, newUser)
 			if session == m.activeSession() && m.soundPlayer != nil {
 				m.soundPlayer.PlayAsync(SoundUserJoin)
-			} else if session != m.activeSession() {
-				session.hasUnreadActivity = true
 			}
 			m.addSystemMessage(session, "→", newUser.Name+" joined")
 		}
@@ -230,8 +229,6 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		if leavingUsername != "" {
 			if session == m.activeSession() && m.soundPlayer != nil {
 				m.soundPlayer.PlayAsync(SoundUserLeave)
-			} else if session != m.activeSession() {
-				session.hasUnreadActivity = true
 			}
 			m.addSystemMessage(session, "←", leavingUsername+" left")
 		}
@@ -499,6 +496,7 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 	session.privateMessages = append(session.privateMessages, pm)
 	if session != m.activeSession() {
 		session.hasUnreadActivity = true
+		session.calledFor = true
 		if m.isShowingPrivateMessageModalForSession(session.ID) {
 			return m.showPrivateMessageModal(session)
 		}

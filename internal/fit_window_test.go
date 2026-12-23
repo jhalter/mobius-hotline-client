@@ -33,6 +33,12 @@ func fitCases() []screenCase {
 			m.homeScreen = NewHomeScreen(m)
 			m.NavigateTo(ScreenHome)
 		}},
+		{"home without a name", func(t *testing.T, m *Model, s *ServerSession) {
+			m.sessions, m.activeSessionIndex = nil, -1
+			m.prefs.Username = ""
+			m.homeScreen = NewHomeScreen(m)
+			m.NavigateTo(ScreenHome)
+		}},
 		{"join server", func(t *testing.T, m *Model, s *ServerSession) {
 			m.joinServerScreen, _ = NewJoinServerScreen(m)
 			push(m, ScreenJoinServer)
@@ -340,13 +346,8 @@ func TestDialogsFillTheirBackground(t *testing.T) {
 
 func TestFullWindowScreensSitOnASolidPanel(t *testing.T) {
 	for _, c := range fitCases() {
-		if c.name == "server" || c.name == "server with private chats" || c.name == "home" {
+		if c.name == "server" || c.name == "server with private chats" || c.name == "home" || c.name == "home without a name" {
 			continue // not drawn in a subscreen frame
-		}
-		if c.name == "leave chat" {
-			// A dialog, not a panel: its bottom row is the dimmed help line
-			// of the room screen beneath, cut short to fit.
-			continue
 		}
 		t.Run(c.name, func(t *testing.T) {
 			m, session := newServerUITestModel(t)
@@ -359,7 +360,7 @@ func TestFullWindowScreensSitOnASolidPanel(t *testing.T) {
 				top = tabBarRows
 			}
 			for _, row := range []int{top, len(lines) - 1} {
-				if lines[row] != style.Backdrop(ansi.Strip(lines[row]), 100) {
+				if !dimmed(lines[row]) {
 					t.Fatalf("panel reaches row %d, leaving no margin: %q", row, lines[row])
 				}
 			}
@@ -370,6 +371,12 @@ func TestFullWindowScreensSitOnASolidPanel(t *testing.T) {
 			}
 		})
 	}
+}
+
+// dimmed reports whether a line, 100 columns wide, is the backdrop. The help
+// beneath may be cut short, which resets the color it is already in.
+func dimmed(line string) bool {
+	return strings.ReplaceAll(line, "\x1b[39m", "") == style.Backdrop(ansi.Strip(line), 100)
 }
 
 func TestPanelsSitOverTheDimmedScreenBeneath(t *testing.T) {
@@ -391,7 +398,7 @@ func TestPanelsSitOverTheDimmedScreenBeneath(t *testing.T) {
 	}
 	// The server screen's help line shows, dimmed, below the panel.
 	bottom := lines[len(lines)-1]
-	if !strings.Contains(bottom, "message board") || bottom != style.Backdrop(ansi.Strip(bottom), 100) {
+	if !strings.Contains(bottom, "ctrl+b board") || !dimmed(bottom) {
 		t.Fatalf("screen beneath not shown dimmed: %q", bottom)
 	}
 	panel := session.messageBoardScreen.View().Content

@@ -60,8 +60,11 @@ type Settings struct {
 	LastServers []Bookmark `yaml:"LastServers,omitempty"`
 }
 
+// defaultUsername is the name of a user who has not picked one.
+const defaultUsername = "unnamed"
+
 var DefaultSettings = Settings{
-	Username:     "unnamed",
+	Username:     defaultUsername,
 	IconID:       414,
 	Tracker:      defaultTracker,
 	EnableSounds: true,

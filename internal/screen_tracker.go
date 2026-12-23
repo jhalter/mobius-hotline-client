@@ -18,6 +18,9 @@ type TrackerServerSelectedMsg struct {
 	Server hotline.ServerRecord
 }
 
+// TrackerServerOpenMsg asks for the join form filled in with a server.
+type TrackerServerOpenMsg TrackerServerSelectedMsg
+
 type TrackerCancelledMsg struct{}
 
 // TrackerScreen is a self-contained BubbleTea model for browsing tracker servers
@@ -73,6 +76,12 @@ func (s *TrackerScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 					return s, func() tea.Msg {
 						return TrackerServerSelectedMsg{Server: item.server}
 					}
+				}
+				return s, nil
+
+			case "o":
+				if item, ok := s.list.SelectedItem().(trackerItem); ok {
+					return s, func() tea.Msg { return TrackerServerOpenMsg{Server: item.server} }
 				}
 				return s, nil
 			}
@@ -131,7 +140,8 @@ func newTrackerDelegate() columnDelegate {
 			{Title: "Users", Width: 6, Align: lipgloss.Right},
 			{Title: "Description"},
 		},
-		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose")),
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "connect")),
+		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "options")),
 		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
 	)
 }

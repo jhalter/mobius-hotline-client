@@ -63,7 +63,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 
 | Key | Action |
 |-----|--------|
-| `ctrl+k` | Quick menu: join a server, bookmarks, tracker, settings (a new name or icon shows right away on the servers you are on) |
+| `ctrl+k` | Quick menu: join a server, bookmarks, tracker, transfers, logs, settings (a new name or icon shows right away on the servers you are on) |
 | `F1`–`F10` | Switch to server tab 1–10, also from the home screen, bookmarks and tracker |
 | `shift+→` / `shift+←` | Next / previous server tab (also `ctrl+tab` / `ctrl+shift+tab` where the terminal passes them through) |
 | `ctrl+l` | Logs; press it again, or `esc`, to close them |
@@ -87,6 +87,10 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `ctrl+t` | Transfers |
 | `↑` / `↓`, `pgup` / `pgdn`, `home` / `end` | Scroll back through chat |
 | `esc` | Return to the latest chat message when scrolled back; otherwise disconnect |
+
+A server's tab shows `●` when something new has happened there, and `@` when someone wants you: a mention, a private message or an invitation.
+
+**Bookmarks and tracker:** `enter` connects at once. `o` opens the join form filled in, to change the login or name first.
 
 **Files:** `enter` opens a folder or downloads a file, `ctrl+d` downloads the selected file or folder, `space` previews a text file or picture without saving it (Quickview), or shows the server a Hotline bookmark file names, which `enter` joins and `s` saves to your bookmarks, `tab` shows file info, and `ctrl+u` uploads. In the upload picker, `enter` opens a folder or uploads a file, and `ctrl+u` uploads the highlighted file or folder.
 

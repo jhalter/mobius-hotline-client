@@ -168,6 +168,7 @@ func (m *Model) switchToSession(index int) tea.Cmd {
 	m.activeSessionIndex = index
 	// Clear unread indicator for the session we're switching to
 	m.sessions[index].hasUnreadActivity = false
+	m.sessions[index].calledFor = false
 	return m.showNextDeferredModal()
 }
 

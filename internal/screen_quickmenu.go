@@ -13,6 +13,8 @@ type QuickMenuJoinServerMsg struct{}
 type QuickMenuBookmarksMsg struct{}
 type QuickMenuTrackerMsg struct{}
 type QuickMenuSettingsMsg struct{}
+type QuickMenuTransfersMsg struct{}
+type QuickMenuLogsMsg struct{}
 type QuickMenuCancelledMsg struct{}
 
 // quickMenuItems are the menu's entries, in order.
@@ -23,6 +25,8 @@ var quickMenuItems = []struct {
 	{"j", "Join Server", QuickMenuJoinServerMsg{}},
 	{"b", "Bookmarks", QuickMenuBookmarksMsg{}},
 	{"t", "Browse Tracker", QuickMenuTrackerMsg{}},
+	{"f", "File Transfers", QuickMenuTransfersMsg{}},
+	{"l", "Logs", QuickMenuLogsMsg{}},
 	{"s", "Settings", QuickMenuSettingsMsg{}},
 }
 

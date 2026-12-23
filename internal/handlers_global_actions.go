@@ -17,6 +17,7 @@ func (m *Model) registerGlobalScreenActionHandlers() {
 	m.registerScreenActionHandler(ScreenHome, HomeRefreshBannerMsg{}, m.handleHomeRefreshBannerAction)
 
 	m.registerScreenActionHandler(ScreenBookmarks, BookmarkSelectedMsg{}, m.handleBookmarkSelectedMsg)
+	m.registerScreenActionHandler(ScreenBookmarks, BookmarkOpenMsg{}, m.handleBookmarkOpenMsg)
 	m.registerScreenActionHandler(ScreenBookmarks, BookmarkEditMsg{}, m.handleBookmarkEditMsg)
 	m.registerScreenActionHandler(ScreenBookmarks, BookmarkCreateMsg{}, m.handleBookmarkCreateMsg)
 	m.registerScreenActionHandler(ScreenBookmarks, BookmarkCancelledMsg{}, m.handleBookmarkCancelledMsg)
@@ -24,6 +25,7 @@ func (m *Model) registerGlobalScreenActionHandlers() {
 	m.registerScreenActionHandler(ScreenBookmarks, BookmarkDeletedMsg{}, m.handleBookmarkDeletedMsg)
 
 	m.registerScreenActionHandler(ScreenTracker, TrackerServerSelectedMsg{}, m.handleTrackerServerSelectedMsg)
+	m.registerScreenActionHandler(ScreenTracker, TrackerServerOpenMsg{}, m.handleTrackerServerOpenMsg)
 	m.registerScreenActionHandler(ScreenTracker, TrackerCancelledMsg{}, m.handleTrackerCancelledMsg)
 
 	m.registerScreenActionHandler(ScreenJoinServer, JoinServerConnectMsg{}, m.handleJoinServerConnectAction)
@@ -38,6 +40,8 @@ func (m *Model) registerGlobalScreenActionHandlers() {
 	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuBookmarksMsg{}, m.handleQuickMenuBookmarksAction)
 	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuTrackerMsg{}, m.handleQuickMenuTrackerAction)
 	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuSettingsMsg{}, m.handleQuickMenuSettingsAction)
+	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuTransfersMsg{}, m.handleQuickMenuTransfersAction)
+	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuLogsMsg{}, m.handleQuickMenuLogsAction)
 	m.registerScreenActionHandler(ScreenQuickMenu, QuickMenuCancelledMsg{}, m.handleQuickMenuCancelledAction)
 
 	m.registerScreenActionHandler(ScreenLogs, LogsCancelledMsg{}, m.handleLogsCancelledAction)
@@ -161,6 +165,20 @@ func (m *Model) handleQuickMenuSettingsAction(tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil // already there, perhaps with changes not saved yet
 	}
 	return m, m.handleHomeSettingsMsg()
+}
+
+func (m *Model) handleQuickMenuTransfersAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.PopScreen()
+	m.tasksScreen = NewTasksScreen(m)
+	m.openGlobalScreen(ScreenTasks)
+	return m, nil
+}
+
+func (m *Model) handleQuickMenuLogsAction(tea.Msg) (tea.Model, tea.Cmd) {
+	m.PopScreen()
+	m.logsScreen = NewLogsScreen(m.debugBuffer, m)
+	m.openGlobalScreen(ScreenLogs)
+	return m, nil
 }
 
 func (m *Model) handleQuickMenuCancelledAction(tea.Msg) (tea.Model, tea.Cmd) {

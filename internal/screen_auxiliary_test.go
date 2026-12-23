@@ -34,7 +34,7 @@ func TestBookmarkScreenItemsKeysAndDeletion(t *testing.T) {
 		t.Fatalf("a bookmark without a login shows %q, want guest", cells[2])
 	}
 	delegate := newBookmarkDelegate(bookmarks, 100)
-	if len(delegate.ShortHelp()) != 4 || len(delegate.FullHelp()) != 1 {
+	if len(delegate.ShortHelp()) != 5 || len(delegate.FullHelp()) != 1 {
 		t.Fatalf("bookmark delegate help = %d short groups / %d full groups", len(delegate.ShortHelp()), len(delegate.FullHelp()))
 	}
 
@@ -149,7 +149,7 @@ func TestTrackerScreenItemsKeysFilteringAndView(t *testing.T) {
 		t.Fatalf("plain tracker cells = %q", cells)
 	}
 	delegate := newTrackerDelegate()
-	if len(delegate.ShortHelp()) != 2 || len(delegate.FullHelp()) != 1 {
+	if len(delegate.ShortHelp()) != 3 || len(delegate.FullHelp()) != 1 {
 		t.Fatal("tracker delegate help is incomplete")
 	}
 
@@ -218,16 +218,16 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 	}
 
 	_, _ = screen.Update(specialKey(tea.KeyUp))
-	if screen.selectedIndex != 3 {
-		t.Fatalf("up wrapped to %d, want 3", screen.selectedIndex)
+	if screen.selectedIndex != 5 {
+		t.Fatalf("up wrapped to %d, want 5", screen.selectedIndex)
 	}
 	_, _ = screen.Update(specialKey(tea.KeyDown))
 	if screen.selectedIndex != 0 {
 		t.Fatalf("down wrapped to %d, want 0", screen.selectedIndex)
 	}
 	_, _ = screen.Update(specialKey(tea.KeyUp))
-	if screen.selectedIndex != 3 {
-		t.Fatalf("up wrapped to %d, want 3", screen.selectedIndex)
+	if screen.selectedIndex != 5 {
+		t.Fatalf("up wrapped to %d, want 5", screen.selectedIndex)
 	}
 
 	for _, tt := range []struct {
@@ -266,7 +266,7 @@ func TestQuickMenuNavigationActionsAndView(t *testing.T) {
 		}
 	}
 
-	for index, want := range []any{QuickMenuJoinServerMsg{}, QuickMenuBookmarksMsg{}, QuickMenuTrackerMsg{}, QuickMenuSettingsMsg{}} {
+	for index, want := range []any{QuickMenuJoinServerMsg{}, QuickMenuBookmarksMsg{}, QuickMenuTrackerMsg{}, QuickMenuTransfersMsg{}, QuickMenuLogsMsg{}, QuickMenuSettingsMsg{}} {
 		screen.selectedIndex = index
 		_, cmd := screen.Update(keyPress("enter"))
 		if got := cmd(); reflect.TypeOf(got) != reflect.TypeOf(want) {

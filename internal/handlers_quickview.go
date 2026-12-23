@@ -199,14 +199,7 @@ func (m *Model) reduceQuickviewRequestFailed(session *ServerSession, failed quic
 // connects to the server it names, in a session of its own.
 func (m *Model) handleQuickviewJoinBookmarkMsg(msg QuickviewJoinBookmarkMsg) tea.Cmd {
 	m.handleQuickviewClosedMsg()
-	bookmark := msg.Bookmark
-	return m.handleJoinServerConnectMsg(JoinServerConnectMsg{
-		Name:     bookmark.Name,
-		Addr:     bookmark.Addr,
-		Login:    bookmark.Login,
-		Password: bookmark.Password,
-		TLS:      bookmark.TLS,
-	})
+	return m.connectTo(msg.Bookmark)
 }
 
 // handleQuickviewSaveBookmarkMsg adds the server a bookmark file names to

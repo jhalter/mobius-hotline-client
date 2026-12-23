@@ -187,7 +187,7 @@ func TestTrackerAndBookmarkHandlersBuildJoinForms(t *testing.T) {
 	if cmd != nil || m.CurrentScreen() != ScreenTracker || m.trackerScreen == nil || len(m.trackerScreen.list.Items()) != 1 {
 		t.Fatalf("tracker list transition: cmd=%v screen=%v model=%p", cmd, m.CurrentScreen(), m.trackerScreen)
 	}
-	_, cmd = m.handleTrackerServerSelectedMsg(TrackerServerSelectedMsg{Server: server})
+	_, cmd = m.handleTrackerServerOpenMsg(TrackerServerOpenMsg{Server: server})
 	if cmd == nil || m.CurrentScreen() != ScreenJoinServer || m.joinServerScreen == nil {
 		t.Fatalf("tracker selection transition: cmd=%v screen=%v", cmd, m.CurrentScreen())
 	}
@@ -196,14 +196,14 @@ func TestTrackerAndBookmarkHandlersBuildJoinForms(t *testing.T) {
 	}
 	tlsServer := server
 	tlsServer.TLSPort = 5501
-	_, cmd = m.handleTrackerServerSelectedMsg(TrackerServerSelectedMsg{Server: tlsServer})
+	_, cmd = m.handleTrackerServerOpenMsg(TrackerServerOpenMsg{Server: tlsServer})
 	if cmd == nil || m.joinServerScreen.server != "127.0.0.1:5501" || !m.joinServerScreen.useTLS {
 		t.Fatalf("TLS tracker join form = %#v", m.joinServerScreen)
 	}
 
 	bookmark := Bookmark{Name: "Saved", Addr: "saved.example:5500", Login: "member", Password: "secret", TLS: true}
 	m.NavigateTo(ScreenBookmarks)
-	_, cmd = m.handleBookmarkSelectedMsg(BookmarkSelectedMsg{Bookmark: bookmark})
+	_, cmd = m.handleBookmarkOpenMsg(BookmarkOpenMsg{Bookmark: bookmark})
 	if cmd == nil || m.CurrentScreen() != ScreenJoinServer || m.joinServerScreen.mode != JoinServerModeConnect || m.joinServerScreen.server != bookmark.Addr || !m.joinServerScreen.useTLS {
 		t.Fatalf("selected bookmark join form = %#v", m.joinServerScreen)
 	}

@@ -108,9 +108,14 @@ func (m *Model) tabBar() (string, []tabRegion) {
 		} else {
 			content := shortcut + " " + label
 			if session.hasUnreadActivity {
-				// "F2 name ●", with the dot in the accent color.
+				// "F2 name ●", with the mark in the accent color: @ when
+				// someone wants us.
+				mark := "●"
+				if session.calledFor {
+					mark = "@"
+				}
 				content = inactiveStyle.PaddingRight(0).Render(content+" ") +
-					activityStyle.Render("●") +
+					activityStyle.Render(mark) +
 					inactiveStyle.PaddingLeft(0).Render("")
 			} else {
 				content = inactiveStyle.Render(content)

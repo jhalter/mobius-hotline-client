@@ -32,6 +32,7 @@ type HomeScreen struct {
 	selected      int    // the menu entry the cursor is on
 	latestVersion string // a newer release, once the update check finds one
 	rejoinCount   int    // the servers we were on when the app last quit
+	model         *Model
 }
 
 // homeMenuEntry is one entry of the home menu.
@@ -83,6 +84,7 @@ func NewHomeScreen(m *Model) *HomeScreen {
 		welcomeBanner: m.welcomeBanner,
 		latestVersion: m.latestVersion,
 		rejoinCount:   len(m.prefs.LastServers),
+		model:         m,
 	}
 }
 
@@ -235,6 +237,17 @@ func (s *HomeScreen) layout(menuWidth, menuHeight, labelWidth int) homeLayout {
 	return choices[len(choices)-1]
 }
 
+// nameNote says what others will see until the user picks a name.
+func (s *HomeScreen) nameNote() string {
+	if s.model == nil || s.model.prefs == nil {
+		return ""
+	}
+	if name := strings.TrimSpace(s.model.prefs.Username); name != "" && name != defaultUsername {
+		return ""
+	}
+	return "You'll appear as " + defaultUsername + ": pick a name in Settings"
+}
+
 // View implements ScreenModel
 func (s *HomeScreen) View() tea.View {
 	theme := style.CurrentTheme
@@ -243,6 +256,9 @@ func (s *HomeScreen) View() tea.View {
 	items := make([]string, len(entries))
 	for i, entry := range entries {
 		items[i] = homeMenuItem(entry.hotkey, entry.label, i == s.selected)
+	}
+	if note := s.nameNote(); note != "" {
+		items = append(items, "", lipgloss.NewStyle().Foreground(theme.TextMuted).Render(note))
 	}
 	menu := lipgloss.JoinVertical(lipgloss.Left, items...)
 	label := s.homeBorderLabel()

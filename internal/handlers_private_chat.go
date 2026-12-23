@@ -264,6 +264,7 @@ func (m *Model) reduceChatInvite(session *ServerSession, msg chatInviteMsg) tea.
 	}
 	if session != m.activeSession() {
 		session.hasUnreadActivity = true
+		session.calledFor = true
 		if m.isShowingChatInviteModalForSession(session.ID) {
 			return m.showChatInviteModal(session)
 		}
@@ -409,6 +410,7 @@ func (m *Model) reducePrivateChatMessage(session *ServerSession, msg chatMsg) te
 	}
 	if session != m.activeSession() {
 		session.hasUnreadActivity = true
+		session.calledFor = true
 	} else if m.soundPlayer != nil {
 		m.soundPlayer.PlayAsync(SoundChatMsg)
 	}
