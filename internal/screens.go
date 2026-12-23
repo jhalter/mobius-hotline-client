@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -267,4 +269,17 @@ func newFormKeyMap() *huh.KeyMap {
 // the left lines every field up.
 func newFormConfirm() *huh.Confirm {
 	return huh.NewConfirm().WithButtonAlignment(lipgloss.Left)
+}
+
+// listOwnsKey reports whether a key goes to the list rather than to its
+// screen: every key while a filter is being typed, and esc while a filter is
+// applied, which clears it.
+func listOwnsKey(l list.Model, msg tea.KeyPressMsg) bool {
+	switch l.FilterState() {
+	case list.Filtering:
+		return true
+	case list.FilterApplied:
+		return msg.String() == "esc"
+	}
+	return false
 }

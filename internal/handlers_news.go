@@ -2,6 +2,7 @@ package internal
 
 import (
 	"encoding/binary"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/jhalter/hotline"
@@ -48,6 +49,7 @@ func (m *Model) reduceNewsCategoriesMessage(session *ServerSession, newsCategori
 	if session.newsScreen == nil {
 		session.newsScreen = NewNewsScreen(m)
 	}
+	session.newsListArrived(newsCategoriesMessage.txID)
 	session.newsScreen.SetCategories(newsCategoriesMessage.categories)
 	m.routeSessionResponseScreen(session, ScreenNews)
 }
@@ -68,6 +70,7 @@ func (m *Model) reduceNewsArticlesMessage(session *ServerSession, newsArticlesMe
 	if session.newsScreen == nil {
 		session.newsScreen = NewNewsScreen(m)
 	}
+	session.newsListArrived(newsArticlesMessage.txID)
 	session.newsScreen.SetArticles(newsArticlesMessage.articles)
 	m.routeSessionResponseScreen(session, ScreenNews)
 }
@@ -111,10 +114,7 @@ func (m *Model) handleNewsNavigateToCategoryMsg(msg NewsNavigateToCategoryMsg) t
 	if session == nil {
 		return nil
 	}
-	pathBytes := encodeNewsPath(msg.Path)
-	return m.sendRequest(session, "request news articles", hotline.NewTransaction(hotline.TranGetNewsArtNameList,
-		hotline.NewField(hotline.FieldNewsPath, pathBytes),
-	))
+	return m.queueSend(session, newsListRequest(session, hotline.TranGetNewsArtNameList, msg.Path, "request news articles"))
 }
 
 func (m *Model) handleNewsNavigateToBundleMsg(msg NewsNavigateToBundleMsg) tea.Cmd {
@@ -122,12 +122,31 @@ func (m *Model) handleNewsNavigateToBundleMsg(msg NewsNavigateToBundleMsg) tea.C
 	if session == nil {
 		return nil
 	}
-	var fields []hotline.Field
-	if len(msg.Path) > 0 {
-		pathBytes := encodeNewsPath(msg.Path)
-		fields = append(fields, hotline.NewField(hotline.FieldNewsPath, pathBytes))
+	return m.queueSend(session, newsListRequest(session, hotline.TranGetNewsCatNameList, msg.Path, "request news categories"))
+}
+
+// newsListRequest asks for what is at path in the news, its categories or its
+// articles, and records the path, so the news screen moves there when the
+// list arrives.
+func newsListRequest(session *ServerSession, kind hotline.TranType, path []string, action string) outboundTransaction {
+	t := hotline.NewTransaction(kind)
+	if len(path) > 0 {
+		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldNewsPath, encodeNewsPath(path)))
 	}
-	return m.sendRequest(session, "request news categories", hotline.NewTransaction(hotline.TranGetNewsCatNameList, fields...))
+	if session.pendingNewsLists == nil {
+		session.pendingNewsLists = make(map[uint32][]string)
+	}
+	t.ID = session.newRequestID()
+	session.pendingNewsLists[t.ID] = slices.Clone(path)
+	return outboundTransaction{tran: t, action: action}
+}
+
+// newsListArrived moves the news screen to the path a list was asked for.
+func (s *ServerSession) newsListArrived(txID uint32) {
+	if path, ok := s.pendingNewsLists[txID]; ok {
+		delete(s.pendingNewsLists, txID)
+		s.newsScreen.SetPath(path)
+	}
 }
 
 func (m *Model) handleNewsRequestArticleMsg(msg NewsRequestArticleMsg) tea.Cmd {
@@ -215,15 +234,9 @@ func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) tea.Cmd {
 
 	// Refetch the article list to show the new post. The outbox sends the
 	// refetch after the post.
-	refetchPathBytes := encodeNewsPath(session.newsScreen.GetPath())
 	return m.queueSend(session,
 		outboundTransaction{tran: t, action: "post news article"},
-		outboundTransaction{
-			tran: hotline.NewTransaction(hotline.TranGetNewsArtNameList,
-				hotline.NewField(hotline.FieldNewsPath, refetchPathBytes),
-			),
-			action: "refetch news articles",
-		},
+		newsListRequest(session, hotline.TranGetNewsArtNameList, session.newsScreen.GetPath(), "refetch news articles"),
 	)
 }
 
@@ -273,12 +286,7 @@ func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) tea.Cmd
 
 // refetchNewsCategories requests the categories at the news screen's path.
 func (m *Model) refetchNewsCategories(session *ServerSession) outboundTransaction {
-	return outboundTransaction{
-		tran: hotline.NewTransaction(hotline.TranGetNewsCatNameList,
-			hotline.NewField(hotline.FieldNewsPath, encodeNewsPath(session.newsScreen.GetPath())),
-		),
-		action: "refetch news categories",
-	}
+	return newsListRequest(session, hotline.TranGetNewsCatNameList, session.newsScreen.GetPath(), "refetch news categories")
 }
 
 func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) tea.Cmd {
@@ -306,7 +314,8 @@ func (m *Model) handleServerOpenNewsMsg() tea.Cmd {
 	}
 	// Request threaded news - create fresh screen (handler will initialize when response arrives)
 	session.newsScreen = NewNewsScreen(m)
-	return m.sendRequest(session, "request news categories", hotline.NewTransaction(hotline.TranGetNewsCatNameList))
+	clear(session.pendingNewsLists)
+	return m.queueSend(session, newsListRequest(session, hotline.TranGetNewsCatNameList, nil, "request news categories"))
 }
 
 func (m *Model) handleServerOpenMessageBoardMsg() tea.Cmd {

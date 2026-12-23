@@ -287,6 +287,11 @@ func (s *AccountsScreen) UpdateAccounts(accounts []accountItem) {
 
 // handleKeys handles keyboard input
 func (s *AccountsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
+	if listOwnsKey(s.list, msg) {
+		var cmd tea.Cmd
+		s.list, cmd = s.list.Update(msg)
+		return s, cmd
+	}
 	switch msg.String() {
 	case "n":
 		if s.userAccess.IsSet(hotline.AccessCreateUser) {
@@ -297,13 +302,8 @@ func (s *AccountsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) 
 			return s, func() tea.Msg { return AccountEditRequestMsg{Account: item} }
 		}
 	case "?":
-		if s.list.FilterState() != list.Filtering {
-			s.help.ShowAll = !s.help.ShowAll
-			return s, nil
-		}
-		var cmd tea.Cmd
-		s.list, cmd = s.list.Update(msg)
-		return s, cmd
+		s.help.ShowAll = !s.help.ShowAll
+		return s, nil
 	case "esc":
 		return s, func() tea.Msg { return AccountsCancelledMsg{} }
 	default:

@@ -244,17 +244,16 @@ func (s *NewsScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 }
 
 func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
+	if listOwnsKey(s.list, msg) {
+		var cmd tea.Cmd
+		s.list, cmd = s.list.Update(msg)
+		return s, cmd
+	}
 	switch msg.String() {
 	case "esc":
 		// If we have a path, go back one level in the hierarchy
 		if len(s.newsPath) > 0 {
-			// Go up one level
-			s.newsPath = s.newsPath[:len(s.newsPath)-1]
-			pathCopy := make([]string, len(s.newsPath))
-			copy(pathCopy, s.newsPath)
-			return s, func() tea.Msg {
-				return NewsNavigateToBundleMsg{Path: pathCopy}
-			}
+			return s, s.openParent()
 		}
 
 		// At root - close the news modal
@@ -267,6 +266,14 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 			parentID := uint32(0)
 			return s, func() tea.Msg {
 				return NewsPostArticleMsg{Subject: "", ParentID: parentID}
+			}
+		}
+		return s, nil
+
+	case "ctrl+r":
+		if article, ok := s.list.SelectedItem().(newsArticleItem); ok {
+			return s, func() tea.Msg {
+				return NewsPostArticleMsg{Subject: replySubject(article.title), ParentID: article.id}
 			}
 		}
 		return s, nil
@@ -310,23 +317,12 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 		if item, ok := selectedItem.(newsItem); ok {
 			// Handle "<- Back" option
 			if item.name == "<- Back" {
-				// Go up one level
-				if len(s.newsPath) > 0 {
-					s.newsPath = s.newsPath[:len(s.newsPath)-1]
-				}
-
-				pathCopy := make([]string, len(s.newsPath))
-				copy(pathCopy, s.newsPath)
-				return s, func() tea.Msg {
-					return NewsNavigateToBundleMsg{Path: pathCopy}
-				}
+				return s, s.openParent()
 			}
 
-			// Navigate into bundle or category
-			s.newsPath = append(s.newsPath, item.name)
-
-			pathCopy := make([]string, len(s.newsPath))
-			copy(pathCopy, s.newsPath)
+			// Ask for the bundle or category. The screen moves there when
+			// the server answers, so a refusal leaves it where it is.
+			pathCopy := append(slices.Clone(s.newsPath), item.name)
 
 			if item.isBundle {
 				return s, func() tea.Msg {
@@ -377,6 +373,12 @@ func (s *NewsScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	var cmd tea.Cmd
 	s.list, cmd = s.list.Update(msg)
 	return s, cmd
+}
+
+// openParent asks for the bundle above the current location.
+func (s *NewsScreen) openParent() tea.Cmd {
+	path := slices.Clone(s.newsPath[:max(len(s.newsPath)-1, 0)])
+	return func() tea.Msg { return NewsNavigateToBundleMsg{Path: path} }
 }
 
 // View implements ScreenModel

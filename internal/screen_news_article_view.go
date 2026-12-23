@@ -202,11 +202,7 @@ func (s *NewsArticleViewScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, te
 			return s, nil
 		}
 
-		// Create subject with "Re: " prefix if not already present
-		subject := s.title
-		if !strings.HasPrefix(subject, "Re: ") {
-			subject = "Re: " + subject
-		}
+		subject := replySubject(s.title)
 		articleID := s.articleID
 		pathCopy := make([]string, len(s.path))
 		copy(pathCopy, s.path)
@@ -235,4 +231,12 @@ func (s *NewsArticleViewScreen) SetUserAccess(access hotline.AccessBitmap) {
 func (s *NewsArticleViewScreen) restyle() {
 	s.help.Styles = style.HelpStyles
 	s.updateViewportContent()
+}
+
+// replySubject is the subject a reply to an article starts with.
+func replySubject(title string) string {
+	if strings.HasPrefix(title, "Re: ") {
+		return title
+	}
+	return "Re: " + title
 }

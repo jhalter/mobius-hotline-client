@@ -171,10 +171,15 @@ func TestNewsScreenCategoryAndArticleKeys(t *testing.T) {
 		if !reflect.DeepEqual(bundle.Path, []string{"Bundle"}) {
 			t.Fatalf("bundle path = %q", bundle.Path)
 		}
+		if len(screen.GetPath()) != 0 {
+			t.Fatalf("path moved to %q before the list arrived", screen.GetPath())
+		}
+		screen.SetPath(bundle.Path)
 		_, cmd = screen.handleKeys(keyPress("esc"))
 		if got := runCommandAs[NewsNavigateToBundleMsg](t, cmd); len(got.Path) != 0 {
 			t.Fatalf("back path = %q, want root", got.Path)
 		}
+		screen.SetPath(nil)
 
 		screen.list.Select(1)
 		_, cmd = screen.handleKeys(keyPress("enter"))

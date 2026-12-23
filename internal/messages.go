@@ -242,10 +242,12 @@ type uploadReplyMsg struct {
 }
 
 type newsCategoriesMsg struct {
+	txID       uint32 // the request this answers
 	categories []newsItem
 }
 
 type newsArticlesMsg struct {
+	txID     uint32 // the request this answers
 	articles []newsArticleItem
 }
 

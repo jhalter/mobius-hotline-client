@@ -535,7 +535,7 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 	// Send categories to UI
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       newsCategoriesMsg{categories: categories},
+		Msg:       newsCategoriesMsg{txID: t.ID, categories: categories},
 	})
 
 	return res, err
@@ -590,7 +590,7 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 	// Send articles to UI
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       newsArticlesMsg{articles: articles},
+		Msg:       newsArticlesMsg{txID: t.ID, articles: articles},
 	})
 
 	return res, err

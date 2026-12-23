@@ -117,6 +117,10 @@ type ServerSession struct {
 	// list arrives, so a refused request leaves it where it was.
 	pendingFileLists map[uint32][]string
 
+	// News list requests waiting for the server, by transaction ID, and the
+	// path each asked for, as for the files.
+	pendingNewsLists map[uint32][]string
+
 	// Quickview requests waiting for the server, by transaction ID, and the
 	// number of the latest one.
 	pendingQuickviews map[uint32]quickviewRequest

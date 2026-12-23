@@ -89,7 +89,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | `esc` | Return to the latest chat message when scrolled back; otherwise disconnect |
 
 **Files:** `enter` opens a folder or downloads a file, `ctrl+d` downloads the selected file or folder, `space` previews a text file or picture without saving it (Quickview), or shows the server a Hotline bookmark file names, which `enter` joins and `s` saves to your bookmarks, `tab` shows file info, and `ctrl+u` uploads. In the upload picker, `enter` opens a folder or uploads a file, and `ctrl+u` uploads the highlighted file or folder.
-**News:** `ctrl+p` posts a new article, `ctrl+r` replies, and `space` expands or collapses a thread.
+**News:** `ctrl+p` posts a new article, `ctrl+r` replies to the article open or selected, and `space` expands or collapses a thread.
 
 **Transfers:** `↑` / `↓` select a transfer and `x` cancels it, whether it is under way or waiting in the server's download queue.
 
