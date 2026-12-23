@@ -9,10 +9,18 @@ import (
 	"github.com/jhalter/hotline"
 )
 
-// Keepalives follow the original client: once a connection has gone
-// keepaliveAfterQuiet without anything crossing it either way, the session
-// sends the server something. Whatever the server sends keeps the connection
-// alive as well as a keepalive does, so a busy session sends none.
+// Keepalives follow the original clients. Once a connection to a 1.8.5 or
+// later server has gone keepaliveAfterQuiet without anything crossing it
+// either way, the session sends TranKeepAlive. Whatever the server sends keeps
+// the connection alive as well as a keepalive does, so a busy session sends
+// none.
+//
+// Older servers don't know TranKeepAlive and are sent nothing. The original
+// servers take any transaction as activity, even one they reject, and mark a
+// user idle only after 10 minutes without one, so asking for something else
+// instead would show us as active forever. They never drop a quiet user, and
+// the clients of the time left keeping the connection open to TCP, as
+// setTCPKeepalive does.
 const (
 	// keepaliveCheckInterval is how often a session looks at how long its
 	// connection has been quiet.
@@ -20,10 +28,9 @@ const (
 	// keepaliveAfterQuiet is how long a connection can go quiet before the
 	// session sends a keepalive.
 	keepaliveAfterQuiet = 180 * time.Second
-	// keepaliveTransactionVersion is the first server version that knows
-	// TranKeepAlive. Older servers reply to it with an error, so they are
-	// asked for the user list instead.
-	keepaliveTransactionVersion = 185
+	// keepaliveMinVersion is the first server version that knows
+	// TranKeepAlive.
+	keepaliveMinVersion = 185
 	// legacyServerVersion is the version of a server that does not give one
 	// in its login reply.
 	legacyServerVersion = 123
@@ -61,31 +68,24 @@ func (m *Model) handleKeepaliveCheck(session *ServerSession, check keepaliveChec
 
 // keepaliveIfQuiet returns the command that sends a keepalive if the session's
 // connection has been quiet for keepaliveAfterQuiet at the time now, and nil
-// otherwise. It sends none before the login is complete.
+// otherwise. It sends none before the login is complete, or to servers too old
+// to know TranKeepAlive.
 func (m *Model) keepaliveIfQuiet(session *ServerSession, now time.Time) tea.Cmd {
-	if session.awaitingAgreement() {
+	if session.serverVersion < keepaliveMinVersion || session.awaitingAgreement() {
 		return nil
 	}
 	if now.Sub(session.lastTrafficTime()) < keepaliveAfterQuiet {
 		return nil
 	}
-	return m.sendKeepalive(session)
+	return m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranKeepAlive))
 }
 
 // awaitingAgreement reports whether the login is waiting for the user to
-// answer the server's agreement. Servers that use the 1.2.3 login flow let the
-// user in without an answer.
+// answer the server's agreement. It doesn't hold for servers that use the
+// 1.2.3 login flow, which let the user in without an answer; they are too old
+// to be sent keepalives.
 func (s *ServerSession) awaitingAgreement() bool {
-	return !s.legacyLogin && s.hasPendingAgreement && !s.agreementSubmitting
-}
-
-// sendKeepalive sends TranKeepAlive to servers that know it, and asks older
-// servers for the user list, which every server answers.
-func (m *Model) sendKeepalive(session *ServerSession) tea.Cmd {
-	if session.serverVersion >= keepaliveTransactionVersion {
-		return m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranKeepAlive))
-	}
-	return m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranGetUserNameList))
+	return s.hasPendingAgreement && !s.agreementSubmitting
 }
 
 // loginServerVersion reads the server's version from its login reply. Servers

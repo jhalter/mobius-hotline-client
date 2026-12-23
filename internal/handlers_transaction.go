@@ -42,6 +42,8 @@ func (m *Model) checkTransactionError(ctx context.Context, t *hotline.Transactio
 	return false
 }
 
+// HandleKeepAlive ignores the reply to a keepalive, including an error from
+// a server that doesn't take it.
 func (m *Model) HandleKeepAlive(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	return res, err
 }

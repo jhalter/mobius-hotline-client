@@ -54,7 +54,8 @@ type ServerSession struct {
 	// accepting their agreement sends nothing.
 	legacyLogin bool
 	// serverVersion is the version the server gave in its login reply, or
-	// legacyServerVersion if it gave none. It picks the keepalive to send.
+	// legacyServerVersion if it gave none. It decides whether keepalives
+	// are sent.
 	serverVersion uint16
 	// lastTraffic is when anything last crossed the connection either way,
 	// in Unix nanoseconds; see trafficConn. It is written by the connection's
