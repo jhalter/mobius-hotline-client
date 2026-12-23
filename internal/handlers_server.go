@@ -26,6 +26,10 @@ func (m *Model) handleServerDisconnectRequestedMsg() tea.Cmd {
 	return m.modalScreen.Init()
 }
 
+// chatOptionAction is the chat options value for an action: the server shows
+// "*** name does something" in place of "name:  something".
+var chatOptionAction = []byte{0, 1}
+
 func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 	session := m.activeSession()
 	if session == nil {
@@ -34,19 +38,22 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 	t := hotline.NewTransaction(hotline.TranChatSend,
 		hotline.NewField(hotline.FieldData, []byte(msg.Text)),
 	)
+	if msg.Action {
+		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldChatOptions, chatOptionAction))
+	}
 	chatID := msg.ChatID
 	if chatID != 0 {
 		if session.findPrivateChat(chatID) == nil {
 			// It ended while the message was on its way here.
 			if session.serverScreen != nil {
-				session.serverScreen.restoreFailedChat(chatID, msg.Text, "")
+				session.serverScreen.restoreFailedChat(chatID, msg.typed(), "")
 			}
 			return m.pushToast(toastInfo, "This chat has ended")
 		}
 		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldChatID, chatID.Bytes()))
 	}
 	sessionID := session.ID
-	text := msg.Text
+	text := msg.typed()
 	return m.queueSend(session, outboundTransaction{
 		tran:   t,
 		action: "send chat message",

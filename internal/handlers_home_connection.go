@@ -86,7 +86,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.preferencesSavePending() {
 		return m, nil
 	}
-	wasRefusingChat, oldIcon, oldName := m.prefs.RefusePrivateChat, m.prefs.IconID, m.prefs.Username
+	old := cloneSettings(m.prefs)
 
 	return m, m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to save preferences",
@@ -119,32 +119,40 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 				themeCmd = m.applyTheme(m.prefs.Theme)
 			}
 
-			// Servers we are on learn of a change to our name, icon or
-			// private chat preference now; new ones at login.
-			var optionCmds []tea.Cmd
-			iconChanged := m.prefs.IconID != oldIcon
-			// Everyone on the server sees the name, so a blank one isn't sent.
-			nameChanged := m.prefs.Username != oldName && strings.TrimSpace(m.prefs.Username) != ""
-			if nameChanged || iconChanged || m.prefs.RefusePrivateChat != wasRefusingChat {
-				for _, session := range m.sessions {
-					if session.serverScreen != nil {
-						if nameChanged {
-							session.loginName = m.prefs.Username
-						}
-						if iconChanged {
-							session.loginIcon = m.prefs.IconBytes()
-						}
-						optionCmds = append(optionCmds, m.sendUserOptions(session))
-					}
-				}
-			}
+			infoCmd := m.sendChangedUserInfo(old)
 
 			if m.CurrentScreen() == ScreenSettings {
 				m.PopScreen()
 			}
-			return tea.Batch(themeCmd, tea.Batch(optionCmds...), m.pushToast(toastSuccess, "Settings saved"))
+			return tea.Batch(themeCmd, infoCmd, m.pushToast(toastSuccess, "Settings saved"))
 		},
 	})
+}
+
+// sendChangedUserInfo tells the servers we are on about a change to our name,
+// icon or private chat preference since the old settings. New ones learn of it
+// at login.
+func (m *Model) sendChangedUserInfo(old Settings) tea.Cmd {
+	iconChanged := m.prefs.IconID != old.IconID
+	// Everyone on the server sees the name, so a blank one isn't sent.
+	nameChanged := m.prefs.Username != old.Username && strings.TrimSpace(m.prefs.Username) != ""
+	if !nameChanged && !iconChanged && m.prefs.RefusePrivateChat == old.RefusePrivateChat {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for _, session := range m.sessions {
+		if session.serverScreen == nil {
+			continue
+		}
+		if nameChanged {
+			session.loginName = m.prefs.Username
+		}
+		if iconChanged {
+			session.loginIcon = m.prefs.IconBytes()
+		}
+		cmds = append(cmds, m.sendUserOptions(session))
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m *Model) handleSettingsCancelledMsg(msg tea.Msg) (tea.Model, tea.Cmd) {

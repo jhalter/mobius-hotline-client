@@ -28,6 +28,7 @@ type ServerDisconnectRequestedMsg struct{}
 type ServerSendChatMsg struct {
 	Text   string
 	ChatID hotline.ChatID
+	Action bool // something the user does, typed with /me, rather than says
 }
 
 // ServerOpenNewsMsg signals user wants to open news
@@ -1013,25 +1014,9 @@ func (s *ServerScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 					return ServerComposeMessageMsg{TargetUserID: targetID}
 				}
 			}
-		} else {
-			// Send chat message
-			text := s.chatInput.Value()
-			if text != "" && s.room().ended {
-				return s, func() tea.Msg { return chatEndedMsg{} }
-			}
-			if text != "" {
-				if s.chatError != "" {
-					s.chatError = ""
-					s.layout() // the error line is gone, so the chat grows
-				}
-				s.chatInput.SetValue("")
-				chatID := s.room().id
-				return s, func() tea.Msg {
-					return ServerSendChatMsg{Text: text, ChatID: chatID}
-				}
-			}
+			return s, nil
 		}
-		return s, nil
+		return s, s.submitChat()
 	}
 
 	// Pass all other keys to the chat input if it's focused
@@ -1179,6 +1164,9 @@ func (s *ServerScreen) RefreshChat() {
 func renderChatEntry(text string, kind chatKind) string {
 	switch kind {
 	case chatSpeech, chatMention:
+		if isAction(text) {
+			return text
+		}
 		// Color the speaker so each person keeps the same color.
 		match := chatSpeakerPattern.FindString(text)
 		if match == "" {

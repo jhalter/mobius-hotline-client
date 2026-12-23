@@ -255,7 +255,7 @@ func (m *Model) handleChatEnded(tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) refuseOffline(session *ServerSession, msg tea.Msg) (cmd tea.Cmd, handled bool) {
 	switch msg := msg.(type) {
 	case ServerSendChatMsg:
-		session.serverScreen.restoreFailedChat(msg.ChatID, msg.Text, "")
+		session.serverScreen.restoreFailedChat(msg.ChatID, msg.typed(), "")
 	case NewsNavigateToBundleMsg:
 		// Going up needs the list of the level above, so esc leaves the news
 		// instead.

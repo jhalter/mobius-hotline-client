@@ -5,6 +5,7 @@ import tea "charm.land/bubbletea/v2"
 func (m *Model) registerSessionCoreActionHandlers() {
 	m.registerScreenActionHandler(ScreenServerUI, ServerDisconnectRequestedMsg{}, m.handleServerDisconnectRequestedAction)
 	m.registerScreenActionHandler(ScreenServerUI, ServerSendChatMsg{}, m.handleServerSendChatAction)
+	m.registerScreenActionHandler(ScreenServerUI, ServerSetNameMsg{}, m.handleServerSetNameMsg)
 	m.registerScreenActionHandler(ScreenServerUI, ServerOpenNewsMsg{}, m.handleServerOpenNewsAction)
 	m.registerScreenActionHandler(ScreenServerUI, ServerOpenMessageBoardMsg{}, m.handleServerOpenMessageBoardAction)
 	m.registerScreenActionHandler(ScreenServerUI, ServerOpenFilesMsg{}, m.handleServerOpenFilesAction)

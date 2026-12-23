@@ -69,10 +69,20 @@ func (m *Model) reduceChatMessage(session *ServerSession, msg chatMsg) tea.Cmd {
 var chatSpeakerPattern = regexp.MustCompile(`^[^:]*:`)
 
 // splitChatSpeaker splits a chat line into its speaker's name and the
-// message after the colon. A line without a speaker returns an empty name.
+// message after the colon. A line without a speaker returns an empty name, as
+// does an action: nothing marks where the name in it ends.
 func splitChatSpeaker(text string) (speaker, message string) {
+	if isAction(text) {
+		return "", text
+	}
 	match := chatSpeakerPattern.FindString(text)
 	return strings.TrimSpace(strings.TrimSuffix(match, ":")), strings.TrimPrefix(text, match)
+}
+
+// isAction reports whether a chat line says what a user does, as sent with
+// /me. Servers write these as "*** name does something".
+func isAction(text string) bool {
+	return strings.HasPrefix(text, "*** ")
 }
 
 // isBroadcast reports whether a chat line is a server notice. Hotline

@@ -74,6 +74,8 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 | Key | Action |
 |-----|--------|
 | `enter` | Send chat message, or message the selected user |
+| `/me waves` | Send an action, which servers show as `*** name waves` |
+| `/nick name` | Change your name here and on the servers you are on, and save it to your settings |
 | `tab` | Switch focus between chat and the user list |
 | `i` | Get info for the selected user while the user list has focus (requires Get User Info permission) |
 | `c` | Start a private chat with the selected user while the user list has focus (requires Initiate Private Chat permission) |
