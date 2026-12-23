@@ -13,10 +13,11 @@ import (
 	"github.com/jhalter/mobius-hotline-client/internal/usericon"
 )
 
-// The size of the icon shown in the settings form, in cells: about 32×32
-// pixels, twice the size of most icons.
+// The size of the icon shown in the settings form, in cells: room for 32×32
+// pixels, twice the size of most icons, also in cells a little narrower than
+// half their height, such as 7×16.
 const (
-	previewCols = 4
+	previewCols = 5
 	previewRows = 2
 )
 

@@ -101,6 +101,34 @@ func TestIconsBesideTextStaySharp(t *testing.T) {
 	}
 }
 
+// The settings' preview and the icon picker show icons as large as their box
+// allows at a whole multiple of their size.
+func TestLargeIconsStaySharp(t *testing.T) {
+	sizes := map[int]image.Point{414: {X: 16, Y: 16}, 2125: {X: 32, Y: 16}, 201: {X: 32, Y: 32}}
+	for _, cell := range []image.Point{{X: 7, Y: 16}, {X: 14, Y: 32}, {X: 8, Y: 16}, {X: 8, Y: 17}, {X: 9, Y: 18}, {X: 10, Y: 20}} {
+		m, _ := newServerUITestModel(t)
+		m.imageCells.CellWidth, m.imageCells.CellHeight = cell.X, cell.Y
+		for id, native := range sizes {
+			src, _ := usericon.Lookup(id)
+			picture := m.iconImage(id, previewCols, previewRows, 1).Image.(*iconPicture)
+			box := picture.Rect.Size()
+			scale := min(box.X/native.X, box.Y/native.Y)
+			want := src.Draw(native.Mul(scale), usericon.Style{Background: picture.spec.background, Opacity: 1})
+			if scale < 1 {
+				t.Fatalf("icon %d does not fit in %v cells", id, cell)
+			}
+			at := box.Sub(want.Rect.Size()).Div(2)
+			for y := range want.Rect.Dy() {
+				for x := range want.Rect.Dx() {
+					if got := picture.NRGBAAt(at.X+x, at.Y+y); got != want.NRGBAAt(x, y) {
+						t.Fatalf("icon %d in %v cells is not at %d×: pixel (%d, %d) is %v, want %v", id, cell, scale, x, y, got, want.NRGBAAt(x, y))
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestUserListWidensForWideIcons(t *testing.T) {
 	m, session := newServerUITestModel(t)
 	session.serverScreen.SetUserList([]hotline.User{{ID: 1, Name: "alice", Icon: 414}, {ID: 2, Name: "moof", Icon: 2125}})

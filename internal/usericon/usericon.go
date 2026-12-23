@@ -156,7 +156,7 @@ func (i Icon) Draw(size image.Point, style Style) *image.NRGBA {
 
 // minWholeScale is how much of the largest size that fits a whole multiple
 // of the icon's size must reach to be used instead.
-const minWholeScale = 0.8
+const minWholeScale = 0.6
 
 // scaledSize returns the size to draw a picture at to fit it in box. Pixel
 // art is only sharp at whole multiples of its size, so it settles for one of
