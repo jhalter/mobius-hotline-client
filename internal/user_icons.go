@@ -9,8 +9,9 @@ import (
 	"github.com/jhalter/mobius-hotline-client/internal/usericon"
 )
 
-// User icons are 16 pixels tall, which is about one row of text, and 16 or 32
-// wide.
+// The original client's icons are 16 pixels tall, which is about one row of
+// text, and 16 or 32 wide. It kept the icons for users and for files in one
+// set.
 const (
 	iconCols     = 2 // columns of an icon beside a line of text
 	wideIconCols = 4 // columns of a wide one
@@ -29,7 +30,7 @@ type iconSpec struct {
 	opacity    float64
 }
 
-// iconPicture is a drawing of a user icon. It keeps its spec so that the same
+// iconPicture is a drawing of an icon. It keeps its spec so that the same
 // icon can be drawn another way, such as dimmed behind a dialog.
 type iconPicture struct {
 	*image.NRGBA
@@ -77,7 +78,7 @@ func userIconCols(id int) int {
 	return iconCols
 }
 
-// iconImage is a user icon drawn to fill cols×rows cells, for a view to
+// iconImage is an icon drawn to fill cols×rows cells, for a view to
 // place.
 func (m *Model) iconImage(id, cols, rows int, opacity float64) tea.Image {
 	cell := image.Pt(m.imageCells.CellWidth, m.imageCells.CellHeight)
@@ -101,7 +102,7 @@ func (m *Model) iconImage(id, cols, rows int, opacity float64) tea.Image {
 }
 
 // dimIcons splits the pictures of a screen that is dimmed beneath a dialog or
-// panel into its user icons, faded to match, and the others as they were.
+// panel into its icons, faded to match, and the others as they were.
 func (m *Model) dimIcons(images []tea.Image) (icons, others []tea.Image) {
 	for _, img := range images {
 		picture, ok := img.Image.(*iconPicture)

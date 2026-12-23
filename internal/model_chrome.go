@@ -409,7 +409,7 @@ func (m *Model) drawScreen(screen Screen, model ScreenModel) tea.View {
 	}
 	view := model.View()
 	underID, underModel := m.underPanel(screen)
-	// The screen beneath shows as dimmed text and user icons only: its other
+	// The screen beneath shows as dimmed text and icons only: its other
 	// pictures would show through around the panel at full strength.
 	under := m.renderScreen(underID, underModel)
 	underIcons, _ := m.dimIcons(under.Images)
@@ -624,7 +624,7 @@ func (m *Model) imageScene() imageScene {
 }
 
 // overlayView composites a dialog over a dimmed copy of the screen beneath,
-// user icons included.
+// icons included.
 func (m *Model) overlayView(dialog string) (string, []tea.Image) {
 	baseID, baseModel := m.baseScreen()
 	// The screen beneath keeps its pictures but not its cursor: typing goes

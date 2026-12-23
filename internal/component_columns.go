@@ -46,12 +46,14 @@ func (d columnDelegate) ShortHelp() []key.Binding { return d.bindings }
 
 func (d columnDelegate) FullHelp() [][]key.Binding { return [][]key.Binding{d.bindings} }
 
-// widths resolves column widths for a row of the given total width. The
-// first two columns are the row's cursor gutter.
+// columnGutter is the columns at the start of a row that the cursor goes in.
+const columnGutter = 2
+
+// widths resolves column widths for a row of the given total width, less its
+// cursor gutter.
 func (d columnDelegate) widths(total int) []int {
-	const gutter = 2
 	widths := make([]int, len(d.columns))
-	fixed, flex := gutter, -1
+	fixed, flex := columnGutter, -1
 	for i, column := range d.columns {
 		if column.Width == 0 && flex < 0 {
 			flex = i

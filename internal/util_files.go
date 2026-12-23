@@ -2,10 +2,11 @@ package internal
 
 import (
 	"fmt"
-	"path"
+	"io"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/list"
 	"charm.land/lipgloss/v2"
 	"github.com/jhalter/hotline"
 )
@@ -20,61 +21,14 @@ type fileItem struct {
 	creator  hotline.FourCC
 }
 
-// fileTypeEmoji returns the emoji for a file, by its name's extension when
-// that is one it knows, otherwise by its type code. Servers that keep files
-// on a modern file system make up type codes from a short list of extensions
-// and call everything else text, so the extension is the better guide.
-func fileTypeEmoji(typeCode hotline.FourCC, name string) string {
-	if emoji, ok := extensionEmoji[strings.ToLower(path.Ext(name))]; ok {
-		return emoji
-	}
-	switch typeCode {
-	case "JPEG", "GIFf", "PNGf", "TIFF", "BMPf", "PICT":
-		return "🎨" // Image files (no variation selector: terminals disagree on its width)
-	case "PDF ":
-		return "📄" // PDF documents
-	case "MooV", "MPEG":
-		return "🎬" // Video files
-	case "MP3 ", "MPG3", "Mp3 ", "AIFF", "AIFC", "WAVE", "sfil":
-		return "🎵" // Sound files
-	case "SIT!", "SITD", "SIT5", "ZIP ", "Gzip":
-		return "📦" // Archive files
-	case "TEXT":
-		return "📝" // Text files
-	case "HTft":
-		return "⏳" // Incomplete file uploads
-	case "rohd":
-		return "💾" // Disk images
-	default:
-		return "📄" // Default document emoji
-	}
-}
-
-// extensionEmoji maps file name extensions to the emoji fileTypeEmoji shows.
-var extensionEmoji = map[string]string{
-	".png": "🎨", ".jpg": "🎨", ".jpeg": "🎨", ".gif": "🎨", ".bmp": "🎨",
-	".tif": "🎨", ".tiff": "🎨", ".pict": "🎨", ".pct": "🎨", ".webp": "🎨",
-	".mp3": "🎵", ".aif": "🎵", ".aiff": "🎵", ".wav": "🎵", ".m4a": "🎵",
-	".flac": "🎵", ".ogg": "🎵", ".mod": "🎵", ".mid": "🎵", ".snd": "🎵",
-	".mov": "🎬", ".mp4": "🎬", ".m4v": "🎬", ".mpg": "🎬", ".mpeg": "🎬",
-	".avi": "🎬", ".mkv": "🎬",
-	".sit": "📦", ".sitx": "📦", ".zip": "📦", ".tgz": "📦", ".gz": "📦",
-	".tar": "📦", ".hqx": "📦", ".bin": "📦", ".sea": "📦", ".cpt": "📦",
-	".rar": "📦", ".7z": "📦",
-	".img": "💾", ".dmg": "💾", ".iso": "💾", ".toast": "💾", ".dsk": "💾",
-	".pdf": "📄",
-	".txt": "📝", ".md": "📝", ".nfo": "📝", ".rtf": "📝",
-	".incomplete": "⏳",
-}
-
 func (i fileItem) FilterValue() string { return i.displayName() }
 
-// icon is the emoji that marks the item's kind.
-func (i fileItem) icon() string {
+// kind is what the item is, for the icon beside its name.
+func (i fileItem) kind() fileKind {
 	if i.isFolder {
-		return "📁"
+		return kindOfFolder(i.displayName())
 	}
-	return fileTypeEmoji(i.fileType, i.displayName())
+	return kindOfFile(i.fileType, i.displayName())
 }
 
 // displayName is the name as it should be shown.
@@ -104,7 +58,38 @@ func (i fileItem) Cells() []string {
 	if i.isFolder {
 		name = lipgloss.NewStyle().Bold(true).Render(name)
 	}
-	return []string{i.icon() + " " + name, i.sizeLabel()}
+	return []string{i.kind().emoji + " " + name, i.sizeLabel()}
+}
+
+// fileIconMark fills the cells the files table keeps for an item's icon. The
+// list decides which rows are on screen and where, so the files screen finds
+// the marks in the rendered table to know where the icons go, and blanks
+// them; see placeFileIcons. It is a private-use character.
+const fileIconMark = "\U000F1C02"
+
+// picturedFileItem is a fileItem as a row of the files table on terminals
+// that draw pictures: marks for its icon take the place of the emoji.
+type picturedFileItem struct{ fileItem }
+
+func (i picturedFileItem) Cells() []string {
+	cells := i.fileItem.Cells()
+	marks := strings.Repeat(fileIconMark, iconCols)
+	cells[0] = marks + strings.TrimPrefix(cells[0], i.kind().emoji)
+	return cells
+}
+
+// fileDelegate draws the files table, with room for pictures of the items'
+// icons when the terminal can draw them.
+type fileDelegate struct {
+	columnDelegate
+	pictures func() bool // whether the terminal draws pictures
+}
+
+func (d fileDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
+	if file, ok := item.(fileItem); ok && d.pictures() {
+		item = picturedFileItem{file}
+	}
+	d.columnDelegate.Render(w, m, index, item)
 }
 
 // fileColumns are the columns of the files table.

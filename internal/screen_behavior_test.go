@@ -103,8 +103,8 @@ func TestFileItemPresentationAndDelegate(t *testing.T) {
 		{code: "TEXT", name: "readme.txt", want: "📝"},
 	}
 	for _, tt := range tests {
-		if got := fileTypeEmoji(hotline.FourCC(tt.code), tt.name); got != tt.want {
-			t.Errorf("fileTypeEmoji(%q, %q) = %q, want %q", tt.code, tt.name, got, tt.want)
+		if got := kindOfFile(hotline.FourCC(tt.code), tt.name).emoji; got != tt.want {
+			t.Errorf("emoji of %q, %q = %q, want %q", tt.code, tt.name, got, tt.want)
 		}
 	}
 

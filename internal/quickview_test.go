@@ -354,7 +354,7 @@ func TestQuickviewShowsAPictureInItsPanel(t *testing.T) {
 	for _, msg := range runCommands(t, cmd) {
 		_, _ = m.Update(msg)
 	}
-	if images := m.View().Images; len(images) != 0 || m.visibleScreen() != ScreenFiles {
+	if images := withoutIcons(m.View().Images); len(images) != 0 || m.visibleScreen() != ScreenFiles {
 		t.Fatalf("after closing: screen %v with %d pictures", m.visibleScreen(), len(images))
 	}
 }

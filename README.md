@@ -16,6 +16,7 @@ A terminal client for [Hotline](https://en.wikipedia.org/wiki/Hotline_Communicat
 - **Sound.** The classic Hotline sound effects for chat, joins, news, and finished transfers, on macOS and Windows.
 - **Inline graphics.** Server banners, including animated ones and the web page they link to, and pictures in Quickview are drawn right in the terminal where it supports the Kitty, iTerm2, or Sixel image protocols (Ghostty, kitty, iTerm2, WezTerm, Windows Terminal, foot, and others).
 - **User icons.** All 649 icons of the original Hotline client, shown beside names in the user list on the same terminals, with a searchable picker in settings.
+- **File icons.** The file browser marks folders, archives, pictures, sounds and the rest with the original client's icons on those terminals, and with emoji on others.
 - **TLS.** Connect to servers over TLS, file transfers included.
 - **Classic Mac files.** Downloads keep their resource forks (natively on macOS, as AppleDouble files elsewhere), and Quickview reads PICT pictures and Hotline bookmark files, so a server another server offers is a keypress from your bookmarks or a new connection.
 

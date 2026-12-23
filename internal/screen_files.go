@@ -2,6 +2,7 @@ package internal
 
 import (
 	"slices"
+	"strings"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
@@ -48,6 +49,7 @@ type FilesNavigateMsg struct {
 
 // FilesScreen is a self-contained BubbleTea model for browsing files
 type FilesScreen struct {
+	model         *Model
 	list          list.Model
 	width, height int
 
@@ -63,10 +65,15 @@ type FilesScreen struct {
 
 // NewFilesScreen creates a new files screen
 func NewFilesScreen(m *Model) *FilesScreen {
+	s := &FilesScreen{
+		model:    m,
+		width:    m.width,
+		height:   m.sessionScreenHeight(),
+		filePath: []string{},
+	}
 	// Create empty list initially
-	delegate := newFileDelegate(false)
-	listWidth, listHeight := tableListSize(m.width, m.sessionScreenHeight())
-	l := list.New([]list.Item{}, delegate, listWidth, listHeight)
+	listWidth, listHeight := tableListSize(s.width, s.height)
+	l := list.New([]list.Item{}, s.delegate(), listWidth, listHeight)
 	style.StyleList(&l)
 	l.SetFilteringEnabled(true)
 	l.SetShowTitle(false)
@@ -76,11 +83,16 @@ func NewFilesScreen(m *Model) *FilesScreen {
 	l.SetShowHelp(true)
 	l.DisableQuitKeybindings()
 
-	return &FilesScreen{
-		list:     l,
-		width:    m.width,
-		height:   m.sessionScreenHeight(),
-		filePath: []string{},
+	s.list = l
+	return s
+}
+
+// delegate creates the delegate that draws the files table for the folder on
+// screen.
+func (s *FilesScreen) delegate() fileDelegate {
+	return fileDelegate{
+		columnDelegate: newFileDelegate(len(s.filePath) > 0),
+		pictures:       s.model.terminalDrawsImages,
 	}
 }
 
@@ -112,7 +124,49 @@ func (s *FilesScreen) View() tea.View {
 		newFileDelegate(false).Header(s.list.Width()),
 		s.list.View(),
 	)
-	return tea.NewView(style.RenderSubscreen(s.width, s.height, s.title(), content))
+	panel, images := s.placeFileIcons(style.RenderSubscreen(s.width, s.height, s.title(), content))
+	view := tea.NewView(panel)
+	view.Images = images
+	return view
+}
+
+// placeFileIcons finds the cells the files table keeps for icons in the
+// rendered panel. It returns the panel with them blanked, and the icons that
+// go there.
+func (s *FilesScreen) placeFileIcons(panel string) (string, []tea.Image) {
+	if !s.model.terminalDrawsImages() {
+		return panel, nil
+	}
+	items := s.list.VisibleItems()
+	next, end := s.list.Paginator.GetSliceBounds(len(items))
+	marks := strings.Repeat(fileIconMark, iconCols)
+	var images []tea.Image
+	lines := strings.Split(panel, "\n")
+	for y, line := range lines {
+		at := strings.Index(line, marks)
+		if at < 0 || next >= end {
+			continue
+		}
+		x := ansi.StringWidth(line[:at])
+		if x != fileIconColumn() {
+			continue // part of a name, not a mark
+		}
+		if file, ok := items[next].(fileItem); ok {
+			img := s.model.iconImage(file.kind().iconID, iconCols, 1, 1)
+			img.X, img.Y = x, y
+			images = append(images, img)
+		}
+		next++
+		lines[y] = line[:at] + strings.Repeat(" ", iconCols) + line[at+len(marks):]
+	}
+	return strings.Join(lines, "\n"), images
+}
+
+// fileIconColumn is the column of the panel that icons start in: inside its
+// border and padding, after the table's cursor gutter.
+func fileIconColumn() int {
+	frame := style.SubScreenStyle
+	return frame.GetBorderLeftSize() + frame.GetPaddingLeft() + columnGutter
 }
 
 // tableListSize is the size of a table's list, such as the files or the
@@ -305,11 +359,11 @@ func (s *FilesScreen) SetFilePath(path []string) {
 		s.cameFrom = s.filePath[up]
 	}
 	s.filePath = path
-	s.list.SetDelegate(newFileDelegate(len(path) > 0))
+	s.list.SetDelegate(s.delegate())
 }
 
 // restyle takes on the current theme after it changes.
 func (s *FilesScreen) restyle() {
-	s.list.SetDelegate(newFileDelegate(len(s.filePath) > 0))
+	s.list.SetDelegate(s.delegate())
 	style.StyleList(&s.list)
 }
