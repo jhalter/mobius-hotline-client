@@ -229,6 +229,22 @@ func (m *Model) toastLayers(screenHeight int) ([]*lipgloss.Layer, []image.Rectan
 	return layers, areas
 }
 
+// moveImages is the pictures of a view that is drawn dx columns and dy rows
+// into another: they move with it, and so do the cells they are clipped to.
+func moveImages(images []tea.Image, dx, dy int) []tea.Image {
+	moved := make([]tea.Image, len(images))
+	for i, img := range images {
+		img.X += dx
+		img.Y += dy
+		if img.Clip != nil {
+			clip := img.Clip.Add(image.Pt(dx, dy))
+			img.Clip = &clip
+		}
+		moved[i] = img
+	}
+	return moved
+}
+
 // clipImagesAround keeps pictures out of an area of the view. Bubble Tea
 // draws pictures over the text, so a dialog or toast over a picture would
 // otherwise be hidden. As Bubble Tea's docs suggest, each picture the area
@@ -430,12 +446,8 @@ func (m *Model) drawScreen(screen Screen, model ScreenModel) tea.View {
 
 	view.Content = padLines(lipgloss.NewCompositor(layers...).Render(), m.height)
 	// The panel's own pictures, such as a preview's, move with it.
-	for i := range view.Images {
-		view.Images[i].X += x
-		view.Images[i].Y += y
-	}
 	area := image.Rect(x, y, x+lipgloss.Width(panel), y+lipgloss.Height(panel))
-	view.Images = append(clipImagesAround(underIcons, area), view.Images...)
+	view.Images = append(clipImagesAround(underIcons, area), moveImages(view.Images, x, y)...)
 	if view.Cursor != nil {
 		view.Cursor.X += x
 		view.Cursor.Y += y
@@ -481,9 +493,7 @@ func (m *Model) renderScreen(screen Screen, model ScreenModel) tea.View {
 	}
 	tabBar := m.RenderTabBar()
 	offset := lipgloss.Height(tabBar)
-	for i := range view.Images {
-		view.Images[i].Y += offset
-	}
+	view.Images = moveImages(view.Images, 0, offset)
 	if view.Cursor != nil {
 		view.Cursor.Y += offset
 	}
@@ -629,9 +639,9 @@ func (m *Model) imageScene() imageScene {
 	return scene
 }
 
-// overlayView composites a dialog over a dimmed copy of the screen beneath,
-// icons included.
-func (m *Model) overlayView(dialog string) (string, []tea.Image) {
+// overlayView composites a dialog, with its own pictures, over a dimmed copy
+// of the screen beneath, icons included.
+func (m *Model) overlayView(dialog tea.View) (string, []tea.Image) {
 	baseID, baseModel := m.baseScreen()
 	// The screen beneath keeps its pictures but not its cursor: typing goes
 	// to the dialog.
@@ -640,11 +650,12 @@ func (m *Model) overlayView(dialog string) (string, []tea.Image) {
 	base = style.Backdrop(padLines(base, m.height), m.width)
 
 	icons, others := m.dimIcons(images)
-	area := m.dialogArea(dialog)
+	area := m.dialogArea(dialog.Content)
 	layers := append([]*lipgloss.Layer{lipgloss.NewLayer(base)}, undimmedLayers(baseView.Content, others)...)
-	layers = append(layers, lipgloss.NewLayer(dialog).X(area.Min.X).Y(area.Min.Y).Z(5))
+	layers = append(layers, lipgloss.NewLayer(dialog.Content).X(area.Min.X).Y(area.Min.Y).Z(5))
 	content := lipgloss.NewCompositor(layers...).Render()
-	return padLines(content, m.height), clipImagesAround(append(others, icons...), area)
+	images = clipImagesAround(append(others, icons...), area)
+	return padLines(content, m.height), append(images, moveImages(dialog.Images, area.Min.X, area.Min.Y)...)
 }
 
 // undimmedLayers copies the cells beneath pictures that aren't dimmed, such

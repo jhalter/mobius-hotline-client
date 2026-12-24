@@ -240,7 +240,7 @@ func TestOverlayHidesOnlyCoveredImages(t *testing.T) {
 	if images := withoutIcons(m.View().Images); len(images) != 1 {
 		t.Fatalf("quick menu hid a banner it does not cover: %#v", images)
 	}
-	_, images := m.overlayView(strings.Repeat(strings.Repeat("x", m.width)+"\n", m.height))
+	_, images := m.overlayView(tea.NewView(strings.Repeat(strings.Repeat("x", m.width)+"\n", m.height)))
 	if len(images) != 0 {
 		t.Fatal("full-window dialog left the banner drawn over it")
 	}

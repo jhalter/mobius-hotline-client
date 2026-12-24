@@ -1,11 +1,13 @@
 package internal
 
 import (
+	"image"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/hotline"
@@ -111,5 +113,84 @@ func TestFileInfoIconScrollsWithTheText(t *testing.T) {
 	_, _ = m.modalScreen.Update(specialKey(tea.KeyEnd))
 	if images := m.modalScreen.View().Images; len(images) != 0 {
 		t.Fatalf("the icon shows after it scrolled away: %#v", images)
+	}
+}
+
+// checkClips fails if a picture on screen is clipped to cells outside itself,
+// which hides it.
+func checkClips(t *testing.T, images []tea.Image) (clipped int) {
+	t.Helper()
+	for _, img := range images {
+		if img.Clip == nil {
+			continue
+		}
+		clipped++
+		if box := image.Rect(img.X, img.Y, img.X+img.Width, img.Y+img.Height); img.Clip.Empty() || !img.Clip.In(box) {
+			t.Errorf("a picture at %v is clipped to %v, outside itself", box, *img.Clip)
+		}
+	}
+	return clipped
+}
+
+func TestScrolledIconIsClippedWhereItIsOnScreen(t *testing.T) {
+	kitty := tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty, CellWidth: 10, CellHeight: 20}
+
+	t.Run("dialog", func(t *testing.T) {
+		m := newTestModel(t)
+		m.height = 14
+		m.imageCells, m.imageCellsKnown = kitty, true
+		file := longNamedFile()
+		file.comment = strings.Repeat("comment\n", 20)
+		_, _ = m.handleFileInfoMsg(file)
+		_, _ = m.modalScreen.Update(specialKey(tea.KeyDown))
+		if checkClips(t, m.View().Images) != 1 {
+			t.Error("want the icon's last row on screen")
+		}
+	})
+
+	// A window of some height cuts the settings form's icon in half.
+	t.Run("settings", func(t *testing.T) {
+		clipped := 0
+		for height := 8; height <= 40; height++ {
+			m := newTestModel(t)
+			m.height = height
+			m.imageCells, m.imageCellsKnown = kitty, true
+			s := openSettings(t, m, 2125)
+			for range 4 {
+				clipped += checkClips(t, m.View().Images)
+				_, _ = s.Update(huh.NextField())
+			}
+		}
+		if clipped == 0 {
+			t.Error("no window cut the icon, so this tested nothing")
+		}
+	})
+}
+
+// The dialog's icon has to survive being drawn over the screen beneath it.
+func TestFileInfoIconShowsOnScreen(t *testing.T) {
+	m := newTestModel(t)
+	m.imageCells = tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty, CellWidth: 10, CellHeight: 20}
+	m.imageCellsKnown = true
+	_, _ = m.handleFileInfoMsg(longNamedFile())
+
+	view := m.View()
+	var icons []tea.Image
+	for _, img := range view.Images {
+		if picture, ok := img.Image.(*iconPicture); ok && picture.spec.id == zipKind.iconID {
+			icons = append(icons, img)
+		}
+	}
+	if len(icons) != 1 {
+		t.Fatalf("%d pictures of the file's icon on screen, want 1", len(icons))
+	}
+	// It is on the blank cells kept for it, beside the name.
+	img := icons[0]
+	line := strings.Split(ansi.Strip(view.Content), "\n")[img.Y]
+	if gutter := ansi.Cut(line, img.X, img.X+img.Width+2); strings.TrimSpace(gutter) != "" {
+		t.Errorf("the icon covers %q", gutter)
+	}
+	if name := ansi.Cut(line, img.X+img.Width+2, m.width); !strings.HasPrefix(name, "Apple") {
+		t.Errorf("beside the icon is %q, want the file's name", name)
 	}
 }

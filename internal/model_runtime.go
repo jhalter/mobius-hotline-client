@@ -345,7 +345,7 @@ func (m *Model) View() tea.View {
 	var cursor *tea.Cursor
 	visible := m.visibleScreen()
 	if isOverlayScreen(visible) {
-		content, images = m.overlayView(screen.View().Content)
+		content, images = m.overlayView(screen.View())
 	} else {
 		view := m.drawScreen(visible, screen)
 		content, images, cursor = view.Content, view.Images, view.Cursor
