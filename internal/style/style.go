@@ -518,14 +518,27 @@ func BackdropWhitespace() []lipgloss.WhitespaceOption {
 	}
 }
 
-// RenderDialog wraps content in the dialog box with a gradient title.
+// RenderDialog wraps content in the dialog box, with title set into its top
+// border like a panel's.
 func RenderDialog(title, content string) string {
-	parts := []string{}
-	if title != "" {
-		parts = append(parts, GradientTitle(title), "")
+	t := CurrentTheme
+	return renderDialog(title, content, []color.Color{t.GradientStart, t.GradientEnd}, t.FocusGradient)
+}
+
+// renderDialog draws a dialog box around content, with its title and border
+// colored along the given stops. The box is made wide enough for the title.
+func renderDialog(title, content string, titleStops, borderStops []color.Color) string {
+	// Titles can hold names from a server, and a line break would split the
+	// border.
+	title = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(title)
+	// The box's frame is six columns wider than its content, which is just
+	// what a title needs around it: a corner, a border cell and a space on
+	// either side.
+	if width := ansi.StringWidth(title); lipgloss.Width(content) < width {
+		content = lipgloss.NewStyle().Width(width).Render(content)
 	}
-	parts = append(parts, content)
-	return RenderGradientBorder(DialogBoxStyle, fillBackground(lipgloss.JoinVertical(lipgloss.Left, parts...)), CurrentTheme.FocusGradient...)
+	box := RenderGradientBorder(DialogBoxStyle, fillBackground(content), borderStops...)
+	return SetBorderLabel(box, borderTitle(title, CurrentTheme.BackgroundBackdrop, titleStops...))
 }
 
 // fillBackground paints dialog text on the panel background, all the way to
@@ -551,9 +564,7 @@ func RenderErrorDialog(title, content string) string {
 	}
 	glow := mix(t.Error, t.TextColor, 0.35)
 	deep := mix(t.Error, t.BackgroundPanel, 0.35)
-	heading := Gradient(lipgloss.NewStyle().Bold(true), title, t.Error, glow)
-	body := lipgloss.JoinVertical(lipgloss.Left, heading, "", content)
-	return RenderGradientBorder(DialogBoxStyle, fillBackground(body), deep, t.Error, glow, t.Error, deep)
+	return renderDialog(title, content, []color.Color{t.Error, glow}, []color.Color{deep, t.Error, glow, t.Error, deep})
 }
 
 // sgrReset matches the SGR sequences that reset every attribute, the
@@ -622,16 +633,30 @@ func renderSubscreen(frame lipgloss.Style, w, h int, title, content string) stri
 const borderTitleExtra = 2
 
 // SetBorderTitle writes title, in the title gradient on bg, into box's top
-// border two cells in from the left corner, keeping the border's colors on
-// either side. A title the border has no room for is left out.
+// border; see SetBorderLabel.
 func SetBorderTitle(box, title string, bg color.Color) string {
+	return SetBorderLabel(box, borderTitle(title, bg, CurrentTheme.GradientStart, CurrentTheme.GradientEnd))
+}
+
+// borderTitle is title in bold on bg, colored along stops, with a space on
+// either side to set it off from a border.
+func borderTitle(title string, bg color.Color, stops ...color.Color) string {
 	if title == "" {
+		return ""
+	}
+	pad := lipgloss.NewStyle().Background(bg).Render(" ")
+	return pad + Gradient(lipgloss.NewStyle().Bold(true).Background(bg), title, stops...) + pad
+}
+
+// SetBorderLabel writes label, a rendered line, into box's top border two
+// cells in from the left corner, keeping the border's colors on either side.
+// A label the border has no room for is left out.
+func SetBorderLabel(box, label string) string {
+	if label == "" {
 		return box
 	}
 	lines := strings.Split(box, "\n")
 	width := ansi.StringWidth(lines[0])
-	pad := lipgloss.NewStyle().Background(bg).Render(" ")
-	label := pad + Gradient(lipgloss.NewStyle().Bold(true).Background(bg), title, CurrentTheme.GradientStart, CurrentTheme.GradientEnd) + pad
 	const start = 2
 	end := start + lipgloss.Width(label)
 	if end > width-2 {

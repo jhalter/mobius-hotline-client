@@ -239,9 +239,10 @@ func (s *ExampleScreen) View() tea.View {
 ```
 
 Modal, Loading, and Quick menu are dialogs. Their `View` returns only the
-dialog box; `Model.View` draws it centered over a dimmed copy of the nearest
-full-window screen beneath it in history, and hides any picture the dialog
-would cover.
+dialog box, from `style.RenderDialog`; `Model.View` draws it centered over a
+dimmed copy of the nearest full-window screen beneath it in history, and hides
+any picture the dialog would cover. Dialogs have their title set into their top
+border, as panels do.
 
 Every other screen but Home and the server screen is a panel
 (`isPanelScreen`). A panel's `View` returns only its frame, from

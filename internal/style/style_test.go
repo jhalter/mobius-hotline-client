@@ -188,6 +188,34 @@ func TestSubscreenTitleSitsInTheTopBorder(t *testing.T) {
 	}
 }
 
+func TestDialogTitleSitsInTheTopBorder(t *testing.T) {
+	for name, c := range map[string]struct {
+		dialog, title string
+	}{
+		"dialog":            {RenderDialog("Quick Menu", "a line wider than the title"), "Quick Menu"},
+		"error":             {RenderErrorDialog("Connection Error", "a line wider than the title"), "✖ Connection Error"},
+		"title is wider":    {RenderDialog("A Much Longer Title", "x"), "A Much Longer Title"},
+		"name with a break": {RenderDialog("Private Message from a\nb\tc", "x"), "Private Message from a b c"},
+	} {
+		lines := strings.Split(ansi.Strip(c.dialog), "\n")
+		if !strings.HasPrefix(lines[0], "╭─ "+c.title+" ─") || !strings.HasSuffix(lines[0], "─╮") {
+			t.Errorf("%s: top border = %q, want the title set into it", name, lines[0])
+		}
+		// The border, a row of padding, the content, then the same again.
+		if len(lines) != 5 {
+			t.Errorf("%s: %d rows, want no title row inside", name, len(lines))
+		}
+		for i, line := range lines {
+			if ansi.StringWidth(line) != ansi.StringWidth(lines[0]) {
+				t.Errorf("%s: row %d is %d wide, want %d: %q", name, i, ansi.StringWidth(line), ansi.StringWidth(lines[0]), line)
+			}
+		}
+	}
+	if top, _, _ := strings.Cut(ansi.Strip(RenderDialog("", "Body")), "\n"); strings.Trim(top, "╭─╮") != "" {
+		t.Errorf("a dialog without a title has top border %q", top)
+	}
+}
+
 func TestSetBorderTitleLeavesABoxTooNarrowAlone(t *testing.T) {
 	box := "╭────╮\n│ x  │\n╰────╯"
 	if got := SetBorderTitle(box, "Title", CurrentTheme.BackgroundBackdrop); got != box {
