@@ -68,6 +68,10 @@ type ServerSession struct {
 	// let us in at the login and do not know TranAgreed, so our name and
 	// icon follow the login and accepting their agreement sends nothing.
 	legacyLogin bool
+	// awaitingUserList is set from a 1.2.3 login until the first user list.
+	// Such a server announces us to ourselves in between, without saying that
+	// it is us.
+	awaitingUserList bool
 	// holdUntilAgreed is set from the login until a 1.5+ server has accepted
 	// TranAgreed. The outbox keeps everything else until then: the original
 	// servers close the connection if anything comes before TranAgreed.

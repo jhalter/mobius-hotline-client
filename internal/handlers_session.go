@@ -216,10 +216,12 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		}
 		if !updated {
 			newUserList = append(newUserList, newUser)
-			if session == m.activeSession() && m.soundPlayer != nil {
-				m.soundPlayer.PlayAsync(SoundUserJoin)
+			if !session.awaitingUserList {
+				if session == m.activeSession() && m.soundPlayer != nil {
+					m.soundPlayer.PlayAsync(SoundUserJoin)
+				}
+				m.addSystemMessage(session, "→", newUser.Name+" joined")
 			}
-			m.addSystemMessage(session, "→", newUser.Name+" joined")
 		}
 		session.userList = newUserList
 		if session.serverScreen != nil {
@@ -429,6 +431,7 @@ func (m *Model) handleUserListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) reduceUserList(session *ServerSession, msg userListMsg) {
 	session.userList = msg.users
+	session.awaitingUserList = false
 
 	// Update server screen if it exists
 	if session.serverScreen != nil {
@@ -486,6 +489,20 @@ func displayedName(name string) string {
 	return "someone"
 }
 
+// sender is the name to show for who a message is from.
+func (msg serverMsgMsg) sender() string {
+	if fromServer(msg.from, msg.userID) {
+		return "the server"
+	}
+	return displayedName(msg.from)
+}
+
+// fromServer reports whether a message names no user: the server itself sent
+// it, or it hides who did.
+func fromServer(name string, userID hotline.ClientID) bool {
+	return name == "" && userID == 0
+}
+
 // logPrivateMessage records a private message, sent or received, in the
 // session's chat: the dialog that shows one is gone once it is closed.
 func (m *Model) logPrivateMessage(session *ServerSession, who, text string) {
@@ -520,7 +537,7 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 	if serverMessage.refused {
 		return m.reducePrivateMessageRefused(session, serverMessage)
 	}
-	sender := displayedName(serverMessage.from)
+	sender := serverMessage.sender()
 	if serverMessage.broadcast {
 		sender += " to everyone"
 	}
@@ -551,7 +568,7 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 	}
 	if m.busy() {
 		return tea.Batch(m.showPrivateMessageModal(session),
-			m.pushToast(toastMention, "Message from "+displayedName(serverMessage.from)))
+			m.pushToast(toastMention, "Message from "+serverMessage.sender()))
 	}
 	return m.showPrivateMessageModal(session)
 }
@@ -669,6 +686,7 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	session.legacyLogin = serverConnected.legacyLogin
 	session.serverVersion = serverConnected.serverVersion
 	session.holdUntilAgreed = !session.legacyLogin
+	session.awaitingUserList = session.legacyLogin
 	if session.legacyLogin {
 		// It never says what we may do. It refuses what we may not.
 		for i := range session.userAccess {

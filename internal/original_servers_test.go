@@ -402,3 +402,86 @@ func TestACutOffUploadRefreshesTheFiles(t *testing.T) {
 		})
 	}
 }
+
+// 1.9.1 gives an article only to a request naming the format it was posted
+// in, and the original clients ask for text/plain.
+func TestNewsArticlesNameTheirFormat(t *testing.T) {
+	m, session, conn := connectTestSession(t)
+	session.newsScreen = NewNewsScreen(m)
+	session.newsScreen.SetPath([]string{"General"})
+	format := func(kind hotline.TranType) string {
+		request := lastOfType(t, conn, kind)
+		return string(request.Field(hotline.FieldNewsArtDataFlav).Data)
+	}
+
+	runOutbox(t, m, session, m.handleNewsArticlePostedMsg(NewsArticlePostedMsg{Path: []string{"General"}, Subject: "s", Body: "b"}))
+	if got := format(hotline.TranPostNewsArt); got != "text/plain" {
+		t.Errorf("posted in format %q", got)
+	}
+
+	// Our articles used to have no format, and are found on a second try.
+	runOutbox(t, m, session, m.handleNewsRequestArticleMsg(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 7}))
+	if got := format(hotline.TranGetNewsArtData); got != "text/plain" {
+		t.Errorf("asked for format %q", got)
+	}
+	refuse := func() tea.Cmd {
+		return m.reducePanelRefused(session, panelRefusedMsg{txID: session.pendingArticle.txID, text: "no such article"})
+	}
+	runOutbox(t, m, session, refuse())
+	retry := lastOfType(t, conn, hotline.TranGetNewsArtData)
+	if got := format(hotline.TranGetNewsArtData); got != "" {
+		t.Errorf("asked again for format %q", got)
+	}
+	if id := retry.Field(hotline.FieldNewsArtID).Data; !bytes.Equal(id, []byte{0, 0, 0, 7}) {
+		t.Errorf("asked again for article % x", id)
+	}
+	if m.CurrentScreen() == ScreenModal {
+		t.Fatal("the first refusal was shown")
+	}
+
+	refuse()
+	if session.pendingArticle.txID != 0 || m.CurrentScreen() != ScreenModal {
+		t.Fatalf("after the second refusal: pending %+v, screen %v", session.pendingArticle, m.CurrentScreen())
+	}
+}
+
+// 1.2.3 tells us of ourselves before it answers our request for the users.
+func TestLegacyServerAnnouncesUsOnce(t *testing.T) {
+	m, session, _ := connectTestSession(t)
+	me, bob := hotline.User{ID: 1, Name: "me"}, hotline.User{ID: 2, Name: "bob"}
+	update := func(msg tea.Msg) { _, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: msg}) }
+	update(userChangedMsg{user: me})
+	update(userListMsg{users: []hotline.User{me}})
+	update(userChangedMsg{user: bob})
+	chat := session.serverScreen.chatContent
+	if strings.Contains(chat, "me joined") || !strings.Contains(chat, "you joined as me") || !strings.Contains(chat, "bob joined") {
+		t.Fatalf("chat = %q", chat)
+	}
+	if len(session.userList) != 2 {
+		t.Fatalf("users = %v", session.userList)
+	}
+}
+
+func TestAMessageWithoutASenderIsFromTheServer(t *testing.T) {
+	for name, test := range map[string]struct {
+		msg   serverMsgMsg
+		title string
+		reply bool
+	}{
+		"server":             {serverMsgMsg{text: "hi"}, "Message from the server", false},
+		"server's broadcast": {serverMsgMsg{text: "hi", broadcast: true}, "Message from the server", false},
+		"user":               {serverMsgMsg{text: "hi", from: "bob", userID: 2}, "Private Message from bob", true},
+		"nameless user":      {serverMsgMsg{text: "hi", userID: 2}, "Private Message from someone", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, session, _ := connectTestSession(t)
+			_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: test.msg})
+			if m.modalScreen == nil || m.modalScreen.title != test.title {
+				t.Fatalf("dialog = %#v, want the title %q", m.modalScreen, test.title)
+			}
+			if got := strings.Contains(m.modalScreen.View().Content, "Reply"); got != test.reply {
+				t.Errorf("offers a reply: %v, want %v", got, test.reply)
+			}
+		})
+	}
+}

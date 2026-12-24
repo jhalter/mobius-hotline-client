@@ -203,9 +203,14 @@ func (m *Model) updatePrivateMessageModalForSession(session *ServerSession) {
 	current := session.privateMessages[len(session.privateMessages)-1]
 
 	// Build title with count if multiple messages
-	title := "Private Message from " + current.From
+	title := "Private Message from " + displayedName(current.From)
+	buttons := []string{"Close", "Reply"}
 	if current.Broadcast {
-		title = "Broadcast from " + current.From
+		title = "Broadcast from " + displayedName(current.From)
+	}
+	if fromServer(current.From, current.UserID) {
+		title = "Message from the server"
+		buttons = []string{"Close"} // there is nobody to reply to
 	}
 	if len(session.privateMessages) > 1 {
 		title += fmt.Sprintf(" (1 of %d)", len(session.privateMessages))
@@ -213,7 +218,7 @@ func (m *Model) updatePrivateMessageModalForSession(session *ServerSession) {
 
 	content := current.Text + "\n\nAt " + current.Time
 
-	m.modalScreen = NewModalScreen(ModalTypePrivateMessage, title, content, []string{"Close", "Reply"}, m)
+	m.modalScreen = NewModalScreen(ModalTypePrivateMessage, title, content, buttons, m)
 	m.modalScreen.bindSession(session.ID)
 }
 
