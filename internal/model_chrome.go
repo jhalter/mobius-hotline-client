@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/harmonica"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
+	"github.com/rivo/uniseg"
 )
 
 // This file holds the application chrome that sits around the screens:
@@ -640,22 +641,76 @@ func (m *Model) imageScene() imageScene {
 }
 
 // overlayView composites a dialog, with its own pictures, over a dimmed copy
-// of the screen beneath, icons included.
+// of the screen beneath, icons included. A few rows can stay as they were, to
+// keep the banner still: see litRows.
 func (m *Model) overlayView(dialog tea.View) (string, []tea.Image) {
 	baseID, baseModel := m.baseScreen()
 	// The screen beneath keeps its pictures but not its cursor: typing goes
 	// to the dialog.
 	baseView := m.drawScreen(baseID, baseModel)
-	base, images := baseView.Content, baseView.Images
-	base = style.Backdrop(padLines(base, m.height), m.width)
-
-	icons, others := m.dimIcons(images)
 	area := m.dialogArea(dialog.Content)
+	lit := litRows(baseView, area)
+	base := style.Backdrop(padLines(baseView.Content, m.height), m.width)
+	if len(lit) > 0 {
+		lines, dimmed := strings.Split(baseView.Content, "\n"), strings.Split(base, "\n")
+		for y := range lit {
+			dimmed[y] = lines[y]
+		}
+		base = strings.Join(dimmed, "\n")
+	}
+
+	var litImages, images []tea.Image
+	for _, img := range baseView.Images {
+		if _, isIcon := img.Image.(*iconPicture); isIcon && lit[img.Y] {
+			litImages = append(litImages, img)
+		} else {
+			images = append(images, img)
+		}
+	}
+	icons, others := m.dimIcons(images)
+	icons = append(icons, litImages...)
 	layers := append([]*lipgloss.Layer{lipgloss.NewLayer(base)}, undimmedLayers(baseView.Content, others)...)
 	layers = append(layers, lipgloss.NewLayer(dialog.Content).X(area.Min.X).Y(area.Min.Y).Z(5))
 	content := lipgloss.NewCompositor(layers...).Render()
 	images = clipImagesAround(append(others, icons...), area)
 	return padLines(content, m.height), append(images, moveImages(dialog.Images, area.Min.X, area.Min.Y)...)
+}
+
+// litRows returns the rows of a view to leave as they are, rather than dim,
+// beneath a dialog that covers area: those beside a picture that isn't an
+// icon, such as the banner, that also hold a character more than one cell
+// wide, such as an emoji in a user's name. Bubble Tea's renderer rewrites the
+// whole of such a row when anything in it changes, and rewriting the cells
+// beneath the picture makes it flash; see undimmedLayers. Rows the dialog
+// reaches change anyway, so they aren't kept.
+func litRows(view tea.View, area image.Rectangle) map[int]bool {
+	lines := strings.Split(view.Content, "\n")
+	rows := make(map[int]bool)
+	for _, img := range view.Images {
+		if _, isIcon := img.Image.(*iconPicture); isIcon {
+			continue
+		}
+		for y := max(img.Y, 0); y < min(img.Y+img.Height, len(lines)); y++ {
+			if (y < area.Min.Y || y >= area.Max.Y) && rewrittenWhole(lines[y]) {
+				rows[y] = true
+			}
+		}
+	}
+	return rows
+}
+
+// rewrittenWhole reports whether Bubble Tea's renderer rewrites the whole of
+// a line when any of it changes, which it does when a character is wider than
+// a cell or terminals disagree about its width.
+func rewrittenWhole(line string) bool {
+	clusters := uniseg.NewGraphemes(ansi.Strip(line))
+	for clusters.Next() {
+		cluster := clusters.Str()
+		if width := ansi.StringWidth(cluster); width > 1 || width != ansi.StringWidthWc(cluster) {
+			return true
+		}
+	}
+	return false
 }
 
 // undimmedLayers copies the cells beneath pictures that aren't dimmed, such
