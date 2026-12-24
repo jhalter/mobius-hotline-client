@@ -15,7 +15,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/google/uuid v1.6.0
 	github.com/gopxl/beep v1.4.1
-	github.com/jhalter/hotline v0.3.0
+	github.com/jhalter/hotline v0.3.1
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
