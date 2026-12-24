@@ -223,6 +223,21 @@ func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) t
 	localPath := msg.Path
 	m.PopScreen()
 
+	// A server refuses a file it has part of, unless asked to go on with it.
+	// Only the name says that it is the same file, so that is up to the user.
+	name := filepath.Base(localPath)
+	if part, ok := session.filesScreen.unfinishedUpload(name); ok {
+		return m.confirm(ModalTypeConfirm, "Resume the upload of "+singleLineText(name)+"?",
+			"The server has "+formatBytes(int64(part.size))+" of an unfinished upload with this name. "+
+				"Resume only if it is the same file. To start over, delete it from the server first.",
+			[]string{"Cancel", "Resume"}, func() tea.Cmd { return prepareUpload(sessionID, localPath, filePath, true) })
+	}
+	return prepareUpload(sessionID, localPath, filePath, false)
+}
+
+// prepareUpload returns the command that looks at the file or folder to upload.
+// resume asks the server to go on with an unfinished upload of a file.
+func prepareUpload(sessionID, localPath string, filePath []string, resume bool) tea.Cmd {
 	return func() tea.Msg {
 		fileInfo, err := os.Stat(localPath)
 		if err != nil {
@@ -249,6 +264,7 @@ func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) t
 			filePath:  filePath,
 			fileName:  filepath.Base(localPath),
 			fileSize:  fileInfo.Size(),
+			resume:    resume,
 		}
 	}
 }

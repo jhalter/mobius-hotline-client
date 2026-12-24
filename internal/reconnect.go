@@ -301,6 +301,7 @@ func (m *Model) finishReconnect(result serverConnectionAttemptMsg, attempt *conn
 		toast,
 		m.loginAccepted(session, session.hlClient.LoginReply()),
 		m.waitForSessionDisconnect(session.ID, session.hlClient, session.connectionCtx),
+		waitForAgreement(session),
 	)
 }
 

@@ -384,6 +384,20 @@ func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
 	s.fill()
 }
 
+// unfinishedUpload returns the entry for an upload with this name that was cut
+// off, if the folder shown has one.
+func (s *FilesScreen) unfinishedUpload(name string) (fileItem, bool) {
+	if s == nil || s.loading {
+		return fileItem{}, false
+	}
+	for _, listed := range s.list.Items() {
+		if item, ok := listed.(fileItem); ok && item.fileType == "HTft" && (item.name == name || item.label == name) {
+			return item, true
+		}
+	}
+	return fileItem{}, false
+}
+
 // GetFilePath returns the current file path
 func (s *FilesScreen) GetFilePath() []string {
 	return s.filePath

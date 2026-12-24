@@ -43,6 +43,16 @@ func TestLoginReplyReportsServerLoginFlow(t *testing.T) {
 		}
 
 		runOutbox(t, m, session, m.loginAccepted(session, reply))
+		requests := []hotline.TranType{hotline.TranGetUserNameList, hotline.TranDownloadBanner}
+		if legacy {
+			requests = append([]hotline.TranType{hotline.TranSetClientUserInfo}, requests...)
+		} else {
+			if sent := conn.transactions(t); len(sent) != 0 {
+				t.Fatalf("sent %v before the agreement was accepted", transactionTypes(sent))
+			}
+			_, cmd := m.Update(SessionMsg{SessionID: session.ID, Msg: agreedMsg{}})
+			runOutbox(t, m, session, cmd)
+		}
 		if session.legacyLogin != legacy {
 			t.Fatalf("legacyLogin = %v, want %v", session.legacyLogin, legacy)
 		}
@@ -53,9 +63,8 @@ func TestLoginReplyReportsServerLoginFlow(t *testing.T) {
 		if session.serverVersion != wantVersion {
 			t.Fatalf("serverVersion = %d, want %d", session.serverVersion, wantVersion)
 		}
-		want := []hotline.TranType{hotline.TranGetUserNameList, hotline.TranDownloadBanner}
-		if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, want) {
-			t.Fatalf("requests after login = %v, want %v", got, want)
+		if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, requests) {
+			t.Fatalf("requests after login = %v, want %v", got, requests)
 		}
 		if m.CurrentScreen() != ScreenServerUI {
 			t.Fatalf("screen = %v, want the server screen", m.CurrentScreen())

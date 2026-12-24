@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"crypto/tls"
-	"encoding/binary"
 	"strings"
 	"time"
 
@@ -68,6 +67,7 @@ func (m *Model) registerHandlers(c handlerRegistrar, sid string) {
 	c.HandleFunc(hotline.TranShowAgreement, m.makeSessionHandler(sid, m.HandleClientTranShowAgreement))
 	c.HandleFunc(hotline.TranUploadFile, m.makeSessionHandler(sid, m.HandleUploadFile))
 	c.HandleFunc(hotline.TranUploadFldr, m.makeSessionHandler(sid, m.HandleUploadFolder))
+	c.HandleFunc(hotline.TranUserBroadcast, m.makeSessionHandler(sid, m.HandleUserBroadcast))
 	c.HandleFunc(hotline.TranUserAccess, m.makeSessionHandler(sid, m.HandleClientTranUserAccess))
 }
 
@@ -164,10 +164,10 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 	// The session sends its own keepalives when the connection goes quiet
 	// (keepalive.go), so it counts the traffic that crosses the connection.
 	client, err := hotline.NewClient(ctx, trafficConn{Conn: conn, session: session}, hotline.Config{
+		// A name and icon here would make 1.9.1 take us for an older client
+		// and refuse TranAgreed. loginAccepted sees to both.
 		Login:    request.login,
 		Password: request.password,
-		Username: request.username,
-		IconID:   iconID(request.icon),
 		Logger:   m.logger,
 	})
 	if err != nil {
@@ -179,14 +179,6 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 	m.registerSessionHandlers(session)
 
 	return serverConnectionAttemptMsg{session: session}
-}
-
-// iconID is the icon number in a 2-byte icon field, or 0 if the field is malformed.
-func iconID(icon []byte) uint16 {
-	if len(icon) != 2 {
-		return 0
-	}
-	return binary.BigEndian.Uint16(icon)
 }
 
 // waitForSessionDisconnect runs the blocking transaction loop as a Bubble Tea

@@ -55,10 +55,6 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 			_, err := m.HandleClientTranShowAgreement(ctx, nil, tx)
 			return err
 		}},
-		{name: "upload", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
-			_, err := m.HandleUploadFile(ctx, nil, tx)
-			return err
-		}},
 		{name: "file info", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
 			_, err := m.HandleGetFileInfo(ctx, nil, tx)
 			return err
@@ -73,10 +69,6 @@ func TestTransactionHandlersStopOnServerErrors(t *testing.T) {
 		}},
 		{name: "news article data", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
 			_, err := m.HandleGetNewsArtData(ctx, nil, tx)
-			return err
-		}},
-		{name: "agreed", handle: func(m *Model, ctx context.Context, tx *hotline.Transaction) error {
-			_, err := m.HandleTranAgreed(ctx, nil, tx)
 			return err
 		}},
 	}

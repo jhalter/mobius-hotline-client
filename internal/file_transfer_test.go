@@ -257,8 +257,13 @@ func TestSendFlattenedFileObjectSerializesDataFork(t *testing.T) {
 	}
 	conn := &recordingConn{}
 
-	if err := m.sendFlattenedFileObject(conn, file, info, "task-1", path); err != nil {
-		t.Fatalf("sendFlattenedFileObject() error = %v", err)
+	upload, err := m.prepareFlattenedUpload(file, info, path, resumeOffsets{})
+	if err != nil {
+		t.Fatalf("prepareFlattenedUpload() error = %v", err)
+	}
+	defer upload.Close()
+	if err := m.sendFlattenedUpload(conn, upload, transferProgress{taskID: "task-1"}); err != nil {
+		t.Fatalf("sendFlattenedUpload() error = %v", err)
 	}
 	conn.mu.Lock()
 	serialized := append([]byte(nil), conn.buffer.Bytes()...)

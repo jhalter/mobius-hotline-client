@@ -436,14 +436,13 @@ func TestNewsArticleListParsesThreadMetadata(t *testing.T) {
 	}
 }
 
-func TestLoginAndAgreementCallbacksEmitScopedStateAndRefreshUsers(t *testing.T) {
+func TestAgreedCallbackEmitsScopedState(t *testing.T) {
 	tests := []struct {
 		name    string
 		handler func(*Model, context.Context, *hotline.Client, *hotline.Transaction) ([]hotline.Transaction, error)
 		wantMsg tea.Msg
-		wantTx  []hotline.TranType
 	}{
-		{name: "agreed", handler: (*Model).HandleTranAgreed, wantMsg: SessionMsg{SessionID: "session-1", Msg: agreedMsg{}}, wantTx: []hotline.TranType{hotline.TranGetUserNameList}},
+		{name: "agreed", handler: (*Model).HandleTranAgreed, wantMsg: SessionMsg{SessionID: "session-1", Msg: agreedMsg{}}},
 	}
 
 	for _, tt := range tests {
@@ -460,8 +459,9 @@ func TestLoginAndAgreementCallbacksEmitScopedStateAndRefreshUsers(t *testing.T) 
 			if len(messages) != 1 || reflect.TypeOf(messages[0]) != reflect.TypeOf(tt.wantMsg) {
 				t.Fatalf("messages = %#v, want %T", messages, tt.wantMsg)
 			}
-			if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, tt.wantTx) {
-				t.Fatalf("transaction types = %v, want %v", got, tt.wantTx)
+			// The outbox sends what waited for this; see releaseOutbox.
+			if sent := conn.transactions(t); len(sent) != 0 {
+				t.Fatalf("sent %v", transactionTypes(sent))
 			}
 		})
 	}

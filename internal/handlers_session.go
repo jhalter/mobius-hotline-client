@@ -357,8 +357,20 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case transferRejectedMsg:
 		return m, m.reduceTransferRejected(session, sessionUpdate)
 
+	case agreementOverdueMsg:
+		return m, m.handleAgreementOverdue(session, sessionUpdate)
+
+	case agreeRefusedMsg:
+		// The error says why. A server that has already let us in takes
+		// requests all the same, and any other closes the connection.
+		return m, m.releaseOutbox(session)
+
 	case agreementMsg:
+		session.agreementSeen = true
 		if sessionUpdate.none {
+			if session.legacyLogin {
+				return m, nil // it does not know TranAgreed
+			}
 			return m, m.sendRequest(session, "accept server agreement", m.agreedTransaction())
 		}
 		m.enqueueAgreement(session, sessionUpdate.text)
@@ -377,25 +389,32 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 		}
 
 	case agreedMsg:
-		m.clearPendingAgreement(session)
-		resumed := session.connection > 0 // with whatever was open
-		if m.isAgreementModalForSession(session.ID) {
-			if cmd := m.advanceAgreementModal(); cmd != nil {
-				return m, cmd
-			}
-		}
-		// An acknowledgement for a queued agreement can arrive before the
-		// agreement currently on screen. Do not let that background response
-		// dismiss the unresolved modal.
-		if session == m.activeSession() && !m.isShowingAgreementModal() && !resumed {
-			m.showActiveSessionBeneath()
-		}
-		if !m.isShowingAgreementModal() {
-			return m, m.showNextDeferredModal()
-		}
+		released := m.releaseOutbox(session)
+		return m, tea.Batch(released, m.reduceAgreed(session))
 	}
 
 	return m, nil
+}
+
+// reduceAgreed closes a session's agreement once the server has let us in.
+func (m *Model) reduceAgreed(session *ServerSession) tea.Cmd {
+	m.clearPendingAgreement(session)
+	resumed := session.connection > 0 // with whatever was open
+	if m.isAgreementModalForSession(session.ID) {
+		if cmd := m.advanceAgreementModal(); cmd != nil {
+			return cmd
+		}
+	}
+	// An acknowledgement for a queued agreement can arrive before the
+	// agreement currently on screen. Do not let that background response
+	// dismiss the unresolved modal.
+	if session == m.activeSession() && !m.isShowingAgreementModal() && !resumed {
+		m.showActiveSessionBeneath()
+	}
+	if !m.isShowingAgreementModal() {
+		return m.showNextDeferredModal()
+	}
+	return nil
 }
 
 func (m *Model) handleUserListMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -501,7 +520,11 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 	if serverMessage.refused {
 		return m.reducePrivateMessageRefused(session, serverMessage)
 	}
-	m.logPrivateMessage(session, displayedName(serverMessage.from), serverMessage.text)
+	sender := displayedName(serverMessage.from)
+	if serverMessage.broadcast {
+		sender += " to everyone"
+	}
+	m.logPrivateMessage(session, sender, serverMessage.text)
 
 	// Add to private message stack
 	pm := PrivateMessage{
@@ -509,6 +532,8 @@ func (m *Model) reducePrivateMessage(session *ServerSession, serverMessage serve
 		UserID: serverMessage.userID,
 		Text:   serverMessage.text,
 		Time:   serverMessage.time,
+
+		Broadcast: serverMessage.broadcast,
 
 		connection: session.connection,
 	}
@@ -643,6 +668,13 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	session.legacyLogin = serverConnected.legacyLogin
 	session.serverVersion = serverConnected.serverVersion
+	session.holdUntilAgreed = !session.legacyLogin
+	if session.legacyLogin {
+		// It never says what we may do. It refuses what we may not.
+		for i := range session.userAccess {
+			session.userAccess[i] = 0xff
+		}
+	}
 	isActive := session == m.activeSession()
 
 	if isActive && session.connection == 0 && !session.background {
@@ -656,11 +688,9 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if isActive && m.soundPlayer != nil {
 			m.soundPlayer.PlayAsync(SoundLoggedIn)
 		}
+		session.serverScreen.SetUserAccess(session.userAccess)
 		m.addSystemMessage(session, "→", "you re"+joined)
-		if m.prefs.RefusePrivateChat {
-			return m, m.sendUserOptions(session)
-		}
-		return m, nil
+		return m, m.introduceToLegacyServer(session)
 	}
 
 	session.serverName = session.DisplayName
@@ -690,10 +720,15 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Add initial join message to chat viewport
 	m.addSystemMessage(session, "→", "you "+joined)
 
-	// A server that shows no agreement never gets TranAgreed, which carries
-	// our options, so a refusal of private chats is sent on its own.
-	if m.prefs.RefusePrivateChat {
-		return m, m.sendUserOptions(session)
+	return m, m.introduceToLegacyServer(session)
+}
+
+// introduceToLegacyServer gives a server that uses the 1.2.3 login flow our
+// name, icon and options, as the 1.9 client does. TranAgreed gives them to
+// others.
+func (m *Model) introduceToLegacyServer(session *ServerSession) tea.Cmd {
+	if !session.legacyLogin {
+		return nil
 	}
-	return m, nil
+	return m.sendUserOptions(session)
 }

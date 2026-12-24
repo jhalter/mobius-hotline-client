@@ -296,6 +296,7 @@ func TestFolderUploadRejectsUnexpectedServerActions(t *testing.T) {
 	localRoot := t.TempDir()
 	writeTestFiles(t, localRoot, map[string]string{"file.txt": "data"})
 	fileItems := []folderUploadItem{{relPath: "file.txt", size: 4}}
+	moreItems := append(fileItems[:1:1], folderUploadItem{relPath: "more", isDir: true})
 	tests := []struct {
 		name      string
 		items     []folderUploadItem
@@ -306,7 +307,8 @@ func TestFolderUploadRejectsUnexpectedServerActions(t *testing.T) {
 		{name: "no opening", items: fileItems, response: nil, wantError: "read server request failed"},
 		{name: "unknown action", items: fileItems, response: []byte{0, 3, 0, 9}, wantError: "unexpected folder action 9"},
 		{name: "send for folder", items: []folderUploadItem{{relPath: "dir", isDir: true}}, response: []byte{0, 3, 0, 1}, wantError: "for folder"},
-		{name: "missing acknowledgement", items: fileItems, response: []byte{0, 3, 0, 1}, wantError: "after \"file.txt\" failed"},
+		{name: "missing acknowledgement", items: moreItems, response: []byte{0, 3, 0, 1}, wantError: "after \"file.txt\" failed"},
+		{name: "half an acknowledgement", items: fileItems, response: []byte{0, 3, 0, 1, 0}, wantError: "after \"file.txt\" failed"},
 		{name: "malformed resume data", items: fileItems, response: []byte{0, 3, 0, 2, 0, 2, 0, 0}, wantError: "malformed resume data"},
 		{name: "resume beyond file", items: fileItems, response: append([]byte{0, 3, 0, 2}, testResumeData(99)...), wantError: "resume offset 99"},
 		{name: "vanished file", items: []folderUploadItem{{relPath: "gone.txt"}}, response: []byte{0, 3, 0, 1}, wantError: "open file failed"},

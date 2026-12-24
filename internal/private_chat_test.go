@@ -826,12 +826,12 @@ func TestUserOptionsCarryTheRefusal(t *testing.T) {
 	}
 }
 
-func TestRefusalIsSentAtLoginAndWithTheAgreement(t *testing.T) {
+func TestRefusalIsSentAtLoginOrWithTheAgreement(t *testing.T) {
 	m, session, conn := newPrivateChatTestModel(t)
 	m.prefs.RefusePrivateChat = true
 	session.serverScreen = nil
 
-	_, cmd := m.Update(serverConnectedMsg{sessionID: session.ID})
+	_, cmd := m.Update(serverConnectedMsg{sessionID: session.ID, legacyLogin: true})
 	runOutbox(t, m, session, cmd)
 	infos := sentOfType(t, conn, hotline.TranSetClientUserInfo)
 	if len(infos) != 1 {
@@ -843,15 +843,19 @@ func TestRefusalIsSentAtLoginAndWithTheAgreement(t *testing.T) {
 		t.Fatalf("user info = %#v", info.Fields)
 	}
 
-	session.pendingAgreement = "rules"
+	// A 1.5+ server gets them with the agreement, and nothing before it.
+	m, session, conn = newPrivateChatTestModel(t)
+	m.prefs.RefusePrivateChat = true
+	session.serverScreen = nil
+	_, cmd = m.Update(serverConnectedMsg{sessionID: session.ID})
+	runOutbox(t, m, session, cmd)
 	m.enqueueAgreement(session, "rules")
-	cmd = m.showNextPendingAgreement()
-	_ = cmd
+	_ = m.showNextPendingAgreement()
 	_, cmd = m.Update(modalButtonMessage(m, ModalTypeAgreement, "Agree", session.ID))
 	runOutbox(t, m, session, cmd)
-	agreed := sentOfType(t, conn, hotline.TranAgreed)
-	if len(agreed) != 1 || !bytes.Equal(agreed[0].Field(hotline.FieldOptions).Data, []byte{0, 2}) {
-		t.Fatalf("agreement = %#v", agreed)
+	sent := conn.transactions(t)
+	if len(sent) != 1 || sent[0].Type != hotline.TranAgreed || !bytes.Equal(sent[0].Field(hotline.FieldOptions).Data, []byte{0, 2}) {
+		t.Fatalf("sent %#v, want only the agreement", sent)
 	}
 }
 

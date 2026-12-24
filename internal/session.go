@@ -65,9 +65,16 @@ type ServerSession struct {
 	loginName string
 	loginIcon []byte
 	// legacyLogin is set for servers that use the 1.2.3 login flow. They
-	// take our name and icon from the login and do not know TranAgreed, so
-	// accepting their agreement sends nothing.
+	// let us in at the login and do not know TranAgreed, so our name and
+	// icon follow the login and accepting their agreement sends nothing.
 	legacyLogin bool
+	// holdUntilAgreed is set from the login until a 1.5+ server has accepted
+	// TranAgreed. The outbox keeps everything else until then: the original
+	// servers close the connection if anything comes before TranAgreed.
+	holdUntilAgreed bool
+	// agreementSeen is set once the server has sent its agreement, or word
+	// that there is none.
+	agreementSeen bool
 	// serverVersion is the version the server gave in its login reply, or
 	// legacyServerVersion if it gave none. It decides whether keepalives
 	// are sent.

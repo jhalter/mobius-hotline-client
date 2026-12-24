@@ -361,6 +361,7 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 			attemptMsg.session.hlClient,
 			attemptMsg.session.connectionCtx,
 		),
+		waitForAgreement(attemptMsg.session),
 		scheduleKeepaliveCheck(attemptMsg.session.ID),
 	)
 }

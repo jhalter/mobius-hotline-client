@@ -79,6 +79,11 @@ func transferServerAddress(session *ServerSession) (string, error) {
 	return serverAddr, nil
 }
 
+// resumeTransferOption is the file transfer options value that asks the server
+// to go on with an unfinished upload. Its reply says how much it has, or
+// nothing if it has none of the file. The original servers take no other value.
+var resumeTransferOption = []byte{0x00, 0x01}
+
 const (
 	// speedSampleInterval is the shortest span a transfer's speed is
 	// measured over.
@@ -139,7 +144,7 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Cancelling a transfer makes it fail. One that finished first is
 		// shown as finished.
 		if task.Status == TaskCancelled && taskStatusMessage.status != TaskCompleted {
-			return m, nil
+			return m, m.refreshFilesAfterUpload(task)
 		}
 		task.Status = taskStatusMessage.status
 		task.Error = taskStatusMessage.err
@@ -167,17 +172,17 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if task.Error != nil {
 				text += ": " + task.Error.Error()
 			}
-			return m, m.pushToast(toastError, text)
+			return m, tea.Batch(m.pushToast(toastError, text), m.refreshFilesAfterUpload(task))
 		}
 	}
 	return m, nil
 }
 
-// refreshFilesAfterUpload shows an uploaded file in the files, if they are
-// still open on the folder it went to.
+// refreshFilesAfterUpload shows an uploaded file, or the part of it that got
+// there, in the files, if they are still open on the folder it went to.
 func (m *Model) refreshFilesAfterUpload(task *Task) tea.Cmd {
 	session := m.getSessionByID(task.SessionID)
-	if session == nil || session.filesScreen == nil || lastScreen(session.screenHistory, ScreenFiles) < 0 ||
+	if !task.Upload || session == nil || session.offline || session.filesScreen == nil || lastScreen(session.screenHistory, ScreenFiles) < 0 ||
 		!slices.Equal(session.filesScreen.GetFilePath(), task.FilePath) {
 		return nil
 	}
@@ -281,9 +286,12 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// it saturates instead of wrapping.
 	sizeBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(sizeBytes, uint32(min(prepared.fileSize, math.MaxUint32)))
-	fields := []hotline.Field{
-		hotline.NewField(hotline.FieldFileName, []byte(prepared.fileName)),
-		hotline.NewField(hotline.FieldTransferSize, sizeBytes),
+	fields := []hotline.Field{hotline.NewField(hotline.FieldFileName, []byte(prepared.fileName))}
+	if prepared.resume {
+		// The size is of a whole file only.
+		fields = append(fields, hotline.NewField(hotline.FieldFileTransferOptions, resumeTransferOption))
+	} else {
+		fields = append(fields, hotline.NewField(hotline.FieldTransferSize, sizeBytes))
 	}
 	tranType := hotline.TranUploadFile
 	if prepared.isFolder {
@@ -436,6 +444,6 @@ func (m *Model) handleUploadReplyForSession(session *ServerSession, uploadReply 
 		})
 	}
 	return m, m.startTransfer(session, task, func(dialContext dialContextFunc) tea.Msg {
-		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply.refNum, dialContext)
+		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply.refNum, uploadReply.resume, dialContext)
 	})
 }

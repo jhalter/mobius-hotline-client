@@ -140,19 +140,29 @@ func TestFolderDownloadRequestAndReplyStartTransfer(t *testing.T) {
 	}
 }
 
-func TestRejectedFolderTransfersFailTheirTasks(t *testing.T) {
-	for _, upload := range []bool{false, true} {
+func TestRejectedTransfersFailTheirTasks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		upload, folder bool
+	}{
+		"folder download": {folder: true},
+		"folder upload":   {folder: true, upload: true},
+		"file upload":     {upload: true},
+	} {
+		upload := tc.upload
 		m := newTestModel(t)
 		session := activateTestSessionScreen(m, "rejected", ScreenServerUI)
 		collector := &messageCollector{}
 		m.messageSink = collector.send
-		task := &Task{ID: "rejected-task", Status: TaskPending, IsFolder: true}
+		task := &Task{ID: "rejected-task", Status: TaskPending, IsFolder: tc.folder}
 		m.taskManager.Add(task)
 		txID := uint32(7)
 		handler := m.HandleDownloadFolder
 		if upload {
 			session.pendingUploads[txID] = task.ID
 			handler = m.HandleUploadFolder
+			if !tc.folder {
+				handler = m.HandleUploadFile
+			}
 		} else {
 			session.pendingDownloads[txID] = task.ID
 		}
@@ -167,10 +177,10 @@ func TestRejectedFolderTransfersFailTheirTasks(t *testing.T) {
 		_, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: scoped})
 
 		if task.Status != TaskFailed || task.Error == nil || !strings.Contains(task.Error.Error(), "not allowed") {
-			t.Fatalf("upload=%v: task = %#v", upload, task)
+			t.Fatalf("%s: task = %#v", name, task)
 		}
 		if len(session.pendingDownloads)+len(session.pendingUploads) != 0 {
-			t.Fatalf("upload=%v: pending transfers were not cleared", upload)
+			t.Fatalf("%s: pending transfers were not cleared", name)
 		}
 	}
 }

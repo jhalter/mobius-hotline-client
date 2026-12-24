@@ -81,6 +81,8 @@ type serverMsgMsg struct {
 	// refused is set when the text says that the user takes no private
 	// messages, in answer to one we sent.
 	refused bool
+	// broadcast is set for a message to everyone on the server.
+	broadcast bool
 }
 
 // PrivateMessage represents a pending private message in the stack
@@ -89,6 +91,8 @@ type PrivateMessage struct {
 	UserID hotline.ClientID
 	Text   string
 	Time   string
+
+	Broadcast bool // sent to everyone on the server
 
 	connection int // which of the session's connections UserID is from
 }
@@ -156,6 +160,15 @@ type userAccessMsg struct {
 // agreedMsg signals that a session completed the agreement transaction.
 type agreedMsg struct{}
 
+// agreeRefusedMsg signals that the server refused TranAgreed.
+type agreeRefusedMsg struct{}
+
+// agreementOverdueMsg says that a 1.5+ server has had long enough since the
+// login on client's connection to send its agreement.
+type agreementOverdueMsg struct {
+	client *hotline.Client
+}
+
 type filesMsg struct {
 	txID  uint32 // the file list request this answers
 	files []hotline.FileNameWithInfo
@@ -197,6 +210,7 @@ type fileUploadPreparedMsg struct {
 	fileSize  int64
 	isFolder  bool
 	items     []folderUploadItem // folder contents, parents before children
+	resume    bool               // ask the server to go on from the part it has
 	err       error
 }
 
@@ -239,6 +253,7 @@ type transferRejectedMsg struct {
 type uploadReplyMsg struct {
 	txID   uint32
 	refNum [4]byte
+	resume resumeOffsets // what the server already has of the file
 }
 
 type newsCategoriesMsg struct {

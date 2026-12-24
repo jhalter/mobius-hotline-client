@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -723,10 +724,12 @@ func (m *Model) writeAppleDoubleHeader(w io.Writer, resourceForkSize uint32) err
 // performFileUpload handles the entire file upload process without mutating
 // Model or Task. Its returned message is applied by Model.Update.
 func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [4]byte) tea.Msg {
-	return m.performFileUploadWithDial(serverAddr, taskID, localPath, refNum, m.resolvedDialContext())
+	return m.performFileUploadWithDial(serverAddr, taskID, localPath, refNum, resumeOffsets{}, m.resolvedDialContext())
 }
 
-func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, refNum [4]byte, dialContext dialContextFunc) tea.Msg {
+// performFileUploadWithDial uploads what follows the resume offsets, which are
+// zero for a whole file.
+func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, refNum [4]byte, resume resumeOffsets, dialContext dialContextFunc) tea.Msg {
 	// Open local file
 	file, err := os.Open(localPath)
 	if err != nil {
@@ -742,25 +745,14 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("stat file failed: %w", err))
 	}
 
-	// Calculate total transfer size (needed for HTXF handshake)
-	infoFork, err := m.createInfoFork(fileInfo)
-	if err != nil {
-		return failedTaskStatus(taskID, localPath, fmt.Errorf("create information fork: %w", err))
+	if resume.data > fileInfo.Size() {
+		return failedTaskStatus(taskID, localPath, errors.New("the unfinished upload on the server is larger than this file"))
 	}
-
-	// Locate and validate any resource fork.
-	resFile, resForkSize, err := m.openLocalResourceFork(localPath)
+	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, resume)
 	if err != nil {
 		return failedTaskStatus(taskID, localPath, err)
 	}
-	if resFile != nil {
-		_ = resFile.Close()
-	}
-
-	totalSize, err := calculateUploadTransferSize(fileInfo.Size(), len(infoFork), resForkSize)
-	if err != nil {
-		return failedTaskStatus(taskID, localPath, fmt.Errorf("invalid upload size: %w", err))
-	}
+	defer upload.Close()
 
 	// Connect to file transfer port (server port + 1)
 	ftAddr, err := fileTransferAddress(serverAddr)
@@ -780,30 +772,20 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 	}()
 
 	// Send HTXF handshake with total transfer size
-	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "totalSize", totalSize, "fileSize", fileInfo.Size())
-	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, DataSize: totalSize}); err != nil {
+	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "totalSize", upload.totalSize, "fileSize", fileInfo.Size(), "resumeFrom", resume.data)
+	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, DataSize: upload.totalSize}); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("handshake failed: %w", err))
 	}
 
 	// Send FlattenedFileObject
-	if err := m.sendFlattenedFileObject(conn, file, fileInfo, taskID, localPath); err != nil {
+	if err := m.sendFlattenedUpload(conn, upload, transferProgress{taskID: taskID, baseBytes: resume.data}); err != nil {
 		m.logger.Error("Upload failed", "err", err)
 		return failedTaskStatus(taskID, localPath, err)
 	}
 
 	m.logger.Info("File upload completed", "file", fileInfo.Name())
 	return taskStatusMsg{taskID: taskID, status: TaskCompleted, path: localPath}
-}
-
-// sendFlattenedFileObject sends the FFO structure with file data
-func (m *Model) sendFlattenedFileObject(conn net.Conn, file *os.File, fileInfo os.FileInfo, taskID, localPath string) error {
-	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, 0, 0)
-	if err != nil {
-		return err
-	}
-	defer upload.Close()
-	return m.sendFlattenedUpload(conn, upload, transferProgress{taskID: taskID})
 }
 
 // flattenedUpload is a local file prepared for sending as a flattened file
@@ -825,7 +807,8 @@ func (u *flattenedUpload) Close() {
 
 // prepareFlattenedUpload validates a file and any resource fork and positions
 // both forks at the given resume offsets.
-func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, localPath string, dataOffset, resourceOffset int64) (*flattenedUpload, error) {
+func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, localPath string, resume resumeOffsets) (*flattenedUpload, error) {
+	dataOffset, resourceOffset := resume.data, resume.resource
 	infoFork, err := m.createInfoFork(fileInfo)
 	if err != nil {
 		return nil, fmt.Errorf("create information fork: %w", err)
@@ -882,7 +865,8 @@ func (m *Model) sendFlattenedUpload(conn io.Writer, upload *flattenedUpload, pro
 
 	// FlatFileHeader (24 bytes)
 	ffoHeader := make([]byte, flattenedFileHeaderSize)
-	// MAGIC (4 bytes): not used by modern servers
+	// MAGIC (4 bytes): the original servers keep nothing of a file without it
+	copy(ffoHeader[0:4], "FILP")
 	// VERSION (2 bytes): 0x0001
 	binary.BigEndian.PutUint16(ffoHeader[4:6], 1)
 	// RSVD (16 bytes): zeros

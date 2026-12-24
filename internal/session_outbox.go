@@ -65,13 +65,27 @@ func (m *Model) sendRequest(session *ServerSession, action string, t hotline.Tra
 }
 
 // flushOutbox returns the command that writes everything queued for the
-// session, or nil if a write is in flight or nothing is queued.
+// session, or nil if a write is in flight or there is nothing to write. Until
+// the server has accepted TranAgreed, nothing else is written.
 func (m *Model) flushOutbox(session *ServerSession) tea.Cmd {
-	if session.outboxSending || len(session.outbox) == 0 {
+	if session.outboxSending {
 		return nil
 	}
-	batch := session.outbox
-	session.outbox = nil
+	batch, held := session.outbox, []outboundTransaction(nil)
+	if session.holdUntilAgreed {
+		batch = nil
+		for _, item := range session.outbox {
+			if item.tran.Type == hotline.TranAgreed {
+				batch = append(batch, item)
+			} else {
+				held = append(held, item)
+			}
+		}
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	session.outbox = held
 	session.outboxSending = true
 
 	client := session.hlClient
@@ -83,6 +97,13 @@ func (m *Model) flushOutbox(session *ServerSession) tea.Cmd {
 	return func() tea.Msg {
 		return SessionMsg{SessionID: sessionID, Msg: writeOutbox(client, batch, timeout)}
 	}
+}
+
+// releaseOutbox returns the command that writes what waited for the server to
+// accept TranAgreed.
+func (m *Model) releaseOutbox(session *ServerSession) tea.Cmd {
+	session.holdUntilAgreed = false
+	return m.flushOutbox(session)
 }
 
 // handleOutboxSent records a finished write, logs failures, delivers the

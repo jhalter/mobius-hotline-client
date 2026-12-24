@@ -95,7 +95,7 @@ const maxBannerLinkLength = 1024
 
 // HandleServerBanner handles the server's announcement of its banner, which
 // may carry a web address: for a picture, the page that clicking it opens.
-// The picture itself is requested at login; see loginAccepted.
+// The picture itself is requested after the login; see loginAccepted.
 func (m *Model) HandleServerBanner(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),

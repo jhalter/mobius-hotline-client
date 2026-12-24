@@ -73,14 +73,24 @@ func (m *Model) HandleTranServerMsg(ctx context.Context, c *hotline.Client, t *h
 	from := hotlineText(t.Field(hotline.FieldUserName).Data)
 	userID := fieldClientID(t.Field(hotline.FieldUserID))
 	refused := fieldUint16(t.Field(hotline.FieldOptions)) == serverMsgRefused
+	broadcast := t.Type == hotline.TranUserBroadcast
 
 	// Send message to Bubble Tea program to update the originating session.
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       serverMsgMsg{from: from, userID: userID, text: msg, time: now, refused: refused},
+		Msg:       serverMsgMsg{from: from, userID: userID, text: msg, time: now, refused: refused, broadcast: broadcast},
 	})
 
 	return res, err
+}
+
+// HandleUserBroadcast handles a message to everyone on the server. Hotline
+// 1.9.1 passes these on as they were sent; Mobius sends a server message.
+func (m *Model) HandleUserBroadcast(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
+	if t.IsReply {
+		return res, err
+	}
+	return m.HandleTranServerMsg(ctx, c, t)
 }
 
 func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
@@ -282,18 +292,20 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 		return nil, nil
 	}
 
+	agreement := hotlineText(t.Field(hotline.FieldData).Data)
+	agreement = strings.ReplaceAll(agreement, "\r", "\n")
+
 	// A 1.5+ server sends this flag in place of an agreement for accounts
-	// that need none; the client still has to send TranAgreed.
-	if noAgreement := t.Field(hotline.FieldNoServerAgreement).Data; len(noAgreement) > 0 && noAgreement[0] == 1 {
+	// that need none, and 1.9.1 sends no text if it has no agreement; the
+	// client still has to send TranAgreed.
+	noAgreement := t.Field(hotline.FieldNoServerAgreement).Data
+	if len(noAgreement) > 0 && noAgreement[0] == 1 || strings.TrimSpace(agreement) == "" {
 		m.send(SessionMsg{
 			SessionID: getSessionIDFromContext(ctx),
 			Msg:       agreementMsg{none: true},
 		})
 		return res, err
 	}
-
-	agreement := hotlineText(t.Field(hotline.FieldData).Data)
-	agreement = strings.ReplaceAll(agreement, "\r", "\n")
 
 	// Show the agreement for the session that received it, even if the user
 	// switches tabs before the update loop handles this message.
@@ -307,7 +319,8 @@ func (m *Model) HandleClientTranShowAgreement(ctx context.Context, c *hotline.Cl
 
 // loginAccepted applies the server's reply to the login to a session the
 // update loop has just installed, and returns the commands that ask for the
-// user list and the banner.
+// user list and the banner. A 1.5+ server is asked once it has accepted
+// TranAgreed; see holdUntilAgreed.
 func (m *Model) loginAccepted(session *ServerSession, reply *hotline.Transaction) tea.Cmd {
 	_, connected := m.handleServerConnectedMsg(serverConnectedMsg{
 		sessionID:     session.ID,
@@ -321,6 +334,28 @@ func (m *Model) loginAccepted(session *ServerSession, reply *hotline.Transaction
 		// an error that HandleDownloadBanner ignores.
 		m.sendRequest(session, "request banner", hotline.NewTransaction(hotline.TranDownloadBanner)),
 	)
+}
+
+// agreementWait is how long a 1.5+ server gets to send its agreement, which
+// comes right behind the reply to the login.
+const agreementWait = 5 * time.Second
+
+// waitForAgreement returns the command that sees to it that a server that
+// sends no agreement, nor word that there is none, still gets TranAgreed.
+func waitForAgreement(session *ServerSession) tea.Cmd {
+	sessionID, client := session.ID, session.hlClient
+	return tea.Tick(agreementWait, func(time.Time) tea.Msg {
+		return SessionMsg{SessionID: sessionID, Msg: agreementOverdueMsg{client: client}}
+	})
+}
+
+// handleAgreementOverdue accepts on the user's behalf if the server has shown
+// nothing to accept: it knows neither our name nor that we are ready.
+func (m *Model) handleAgreementOverdue(session *ServerSession, overdue agreementOverdueMsg) tea.Cmd {
+	if session.offline || overdue.client != session.hlClient || !session.holdUntilAgreed || session.agreementSeen {
+		return nil
+	}
+	return m.sendRequest(session, "accept server agreement", m.agreedTransaction())
 }
 
 // usesLegacyLogin reports whether a login reply comes from a server that
@@ -431,7 +466,7 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 }
 
 func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
-	if m.checkTransactionError(ctx, t) {
+	if m.checkTransferTransactionError(ctx, t) {
 		return nil, nil
 	}
 
@@ -443,11 +478,25 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 	var refNumBytes [4]byte
 	copy(refNumBytes[:], refNumField.Data)
 
+	// A server that has part of the file says where to go on from.
+	var resume resumeOffsets
+	if data := t.Field(hotline.FieldFileResumeData).Data; len(data) > 0 {
+		var err error
+		if resume, err = parseResumeData(data); err != nil {
+			m.send(SessionMsg{
+				SessionID: getSessionIDFromContext(ctx),
+				Msg:       transferRejectedMsg{txID: t.ID, text: "The server's record of the unfinished upload couldn't be read."},
+			})
+			return nil, fmt.Errorf("upload response: %w", err)
+		}
+	}
+
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
 		Msg: uploadReplyMsg{
 			txID:   t.ID,
 			refNum: refNumBytes,
+			resume: resume,
 		},
 	})
 	m.logger.Info("Upload transaction ID", "id", t.ID)
@@ -635,6 +684,10 @@ func (m *Model) HandleNewMsg(ctx context.Context, c *hotline.Client, t *hotline.
 
 func (m *Model) HandleTranAgreed(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (res []hotline.Transaction, err error) {
 	if m.checkTransactionError(ctx, t) {
+		m.send(SessionMsg{
+			SessionID: getSessionIDFromContext(ctx),
+			Msg:       agreeRefusedMsg{},
+		})
 		return nil, nil
 	}
 
@@ -642,9 +695,6 @@ func (m *Model) HandleTranAgreed(ctx context.Context, c *hotline.Client, t *hotl
 		SessionID: getSessionIDFromContext(ctx),
 		Msg:       agreedMsg{},
 	})
-	if err := c.Send(ctx, hotline.NewTransaction(hotline.TranGetUserNameList)); err != nil {
-		m.logger.Error("err", "err", err)
-	}
 
 	return res, err
 }

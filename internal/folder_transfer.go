@@ -263,36 +263,48 @@ func scanUploadFolder(root string) ([]folderUploadItem, int64, error) {
 	return items, totalSize, nil
 }
 
+// resumeOffsets is how much of each of a file's forks a server already has,
+// which is where an upload of the rest starts.
+type resumeOffsets struct {
+	data, resource int64
+}
+
 // readFolderResumeOffsets reads the resume data a server sends when it already
 // holds part of a file, returning the offsets to continue each fork from.
-func readFolderResumeOffsets(r io.Reader) (dataOffset, resourceOffset int64, err error) {
+func readFolderResumeOffsets(r io.Reader) (resumeOffsets, error) {
 	sizeBytes := make([]byte, 2)
 	if _, err := io.ReadFull(r, sizeBytes); err != nil {
-		return 0, 0, err
+		return resumeOffsets{}, err
 	}
 	resume := make([]byte, binary.BigEndian.Uint16(sizeBytes))
 	if _, err := io.ReadFull(r, resume); err != nil {
-		return 0, 0, err
+		return resumeOffsets{}, err
 	}
+	return parseResumeData(resume)
+}
+
+// parseResumeData reads a server's resume data.
+func parseResumeData(resume []byte) (resumeOffsets, error) {
+	var offsets resumeOffsets
 	if len(resume) < folderResumeHeaderSize || string(resume[0:4]) != "RFLT" {
-		return 0, 0, errors.New("malformed resume data")
+		return offsets, errors.New("malformed resume data")
 	}
 	forkCount := int(binary.BigEndian.Uint16(resume[40:42]))
 	entries := resume[folderResumeHeaderSize:]
 	if len(entries) < forkCount*folderResumeForkEntrySize {
-		return 0, 0, errors.New("truncated resume data")
+		return offsets, errors.New("truncated resume data")
 	}
 	for index := range forkCount {
 		entry := entries[index*folderResumeForkEntrySize:]
 		offset := int64(binary.BigEndian.Uint32(entry[4:8]))
 		switch string(entry[0:4]) {
 		case "DATA":
-			dataOffset = offset
+			offsets.data = offset
 		case "MACR":
-			resourceOffset = offset
+			offsets.resource = offset
 		}
 	}
-	return dataOffset, resourceOffset, nil
+	return offsets, nil
 }
 
 func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string, items []folderUploadItem, refNum [4]byte, dialContext dialContextFunc) tea.Msg {
@@ -360,6 +372,11 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 				return fmt.Errorf("upload %q: %w", item.relPath, err)
 			}
 			next, err := readFolderAction(conn)
+			if errors.Is(err, io.EOF) && index == len(items)-1 {
+				// Hotline 1.9.1 closes the connection after the last file
+				// instead of asking for another.
+				next, err = hotline.FolderActionNextFile, nil
+			}
 			if err != nil {
 				return fmt.Errorf("read server request after %q failed: %w", item.relPath, err)
 			}
@@ -378,10 +395,10 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 }
 
 func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folderUploadItem, resume bool, progress transferProgress) error {
-	var dataOffset, resourceOffset int64
+	var offsets resumeOffsets
 	if resume {
 		var err error
-		dataOffset, resourceOffset, err = readFolderResumeOffsets(conn)
+		offsets, err = readFolderResumeOffsets(conn)
 		if err != nil {
 			return fmt.Errorf("read resume data failed: %w", err)
 		}
@@ -403,7 +420,7 @@ func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folder
 		return errors.New("no longer a regular file")
 	}
 
-	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, dataOffset, resourceOffset)
+	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, offsets)
 	if err != nil {
 		return err
 	}
@@ -412,6 +429,6 @@ func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folder
 	if err := writeFull(conn, binary.BigEndian.AppendUint32(nil, upload.totalSize)); err != nil {
 		return fmt.Errorf("send file size failed: %w", err)
 	}
-	progress.baseBytes += dataOffset
+	progress.baseBytes += offsets.data
 	return m.sendFlattenedUpload(conn, upload, progress)
 }

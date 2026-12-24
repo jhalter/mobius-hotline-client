@@ -80,12 +80,12 @@ func (m *Model) keepaliveIfQuiet(session *ServerSession, now time.Time) tea.Cmd 
 	return m.sendRequest(session, "send keepalive", hotline.NewTransaction(hotline.TranKeepAlive))
 }
 
-// awaitingAgreement reports whether the login is waiting for the user to
-// answer the server's agreement. It doesn't hold for servers that use the
-// 1.2.3 login flow, which let the user in without an answer; they are too old
-// to be sent keepalives.
+// awaitingAgreement reports whether the login is waiting for the server's
+// agreement to be accepted. It doesn't hold for servers that use the 1.2.3
+// login flow, which let the user in without an answer; they are too old to be
+// sent keepalives.
 func (s *ServerSession) awaitingAgreement() bool {
-	return s.hasPendingAgreement && !s.agreementSubmitting
+	return s.holdUntilAgreed || s.hasPendingAgreement && !s.agreementSubmitting
 }
 
 // loginServerVersion reads the server's version from its login reply. Servers

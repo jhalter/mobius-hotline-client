@@ -204,6 +204,9 @@ func (m *Model) updatePrivateMessageModalForSession(session *ServerSession) {
 
 	// Build title with count if multiple messages
 	title := "Private Message from " + current.From
+	if current.Broadcast {
+		title = "Broadcast from " + current.From
+	}
 	if len(session.privateMessages) > 1 {
 		title += fmt.Sprintf(" (1 of %d)", len(session.privateMessages))
 	}
@@ -388,8 +391,8 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 			}
 			session.agreementSubmitting = true
 			sessionID := session.ID
-			// A 1.2.3 server has nothing more to hear: it took our name and
-			// icon from the login and does not know TranAgreed.
+			// A 1.2.3 server has nothing more to hear: it has our name and
+			// icon already and does not know TranAgreed.
 			if session.legacyLogin {
 				return func() tea.Msg {
 					return SessionMsg{SessionID: sessionID, Msg: agreedMsg{}}
