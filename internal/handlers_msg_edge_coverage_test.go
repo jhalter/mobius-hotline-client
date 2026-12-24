@@ -210,7 +210,7 @@ func TestNewsAndFileResponseHandlersCoverNoSessionAndReuseEdges(t *testing.T) {
 
 	m.NavigateTo(ScreenServerUI)
 	session.newsScreen = nil
-	_, _ = m.handleNewsArticleDataMsg(newsArticleDataMsg{article: hotline.NewsArtData{Title: "Ignored"}})
+	_, _ = m.handleNewsArticleDataMsg(newsArticleDataMsg{article: hotline.NewsArticle{Title: "Ignored"}})
 	if session.newsArticleViewScreen != nil || m.CurrentScreen() != ScreenServerUI {
 		t.Fatal("article data without a news screen opened a view")
 	}
@@ -218,7 +218,7 @@ func TestNewsAndFileResponseHandlersCoverNoSessionAndReuseEdges(t *testing.T) {
 	session.newsScreen.SetPath([]string{"General"})
 	session.pendingArticle = articleRequest{txID: 5, articleID: 22}
 	m.PushScreen(ScreenNews)
-	_, _ = m.handleNewsArticleDataMsg(newsArticleDataMsg{txID: 5, article: hotline.NewsArtData{Title: "Article", Poster: "Alice", Data: "Body"}})
+	_, _ = m.handleNewsArticleDataMsg(newsArticleDataMsg{txID: 5, article: hotline.NewsArticle{Title: "Article", Poster: "Alice", Data: "Body"}})
 	if session.newsArticleViewScreen == nil || session.newsArticleViewScreen.articleID != 22 || session.newsArticleViewScreen.keys.Reply.Enabled() || m.CurrentScreen() != ScreenNewsArticleView {
 		t.Fatalf("article view without post access = %#v", session.newsArticleViewScreen)
 	}

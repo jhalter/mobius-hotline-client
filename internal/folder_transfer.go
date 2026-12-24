@@ -337,7 +337,7 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 
 	progress := transferProgress{taskID: taskID}
 	for index, item := range items {
-		header := hotline.FileHeader{Path: hotline.NewFilePath(strings.Split(item.relPath, "/")...), IsFolder: item.isDir}
+		header := hotline.FolderItemHeader{Path: strings.Split(item.relPath, "/"), IsFolder: item.isDir}
 		headerBytes, err := header.MarshalBinary()
 		if err != nil {
 			return fmt.Errorf("encode header for %q: %w", item.relPath, err)

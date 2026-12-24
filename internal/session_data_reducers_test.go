@@ -74,7 +74,7 @@ func TestInactiveNewsReducersUseOnlyOriginPendingState(t *testing.T) {
 	}
 
 	origin.pendingArticle = articleRequest{txID: 5, articleID: 41}
-	m.reduceNewsArticleDataMessage(origin, newsArticleDataMsg{txID: 5, article: hotline.NewsArtData{Title: "Origin article", Poster: "Alice", Data: "Body"}})
+	m.reduceNewsArticleDataMessage(origin, newsArticleDataMsg{txID: 5, article: hotline.NewsArticle{Title: "Origin article", Poster: "Alice", Data: "Body"}})
 	if origin.newsArticleViewScreen == nil || origin.newsArticleViewScreen.articleID != 41 || origin.pendingArticle.txID != 0 || origin.CurrentScreen() != ScreenNewsArticleView {
 		t.Fatalf("origin article state: view=%#v pending=%d history=%v", origin.newsArticleViewScreen, origin.pendingArticle.articleID, origin.screenHistory)
 	}

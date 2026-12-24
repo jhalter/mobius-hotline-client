@@ -945,7 +945,7 @@ func (m *Model) sendFlattenedUpload(conn io.Writer, upload *flattenedUpload, pro
 // createInfoFork creates a properly formatted Hotline information fork with
 // file metadata including type codes, timestamps, and filename.
 // Returns a complete byte slice containing both the fork header (16 bytes)
-// and the serialized FlatFileInformationFork data, or a serialization error.
+// and the serialized InfoFork data, or a serialization error.
 func (m *Model) createInfoFork(fileInfo os.FileInfo) ([]byte, error) {
 	// Get file type and creator codes based on file extension
 	ft := hotline.FileTypeFromFilename(fileInfo.Name())
@@ -954,7 +954,7 @@ func (m *Model) createInfoFork(fileInfo os.FileInfo) ([]byte, error) {
 	mTime := hotline.NewFileTime(fileInfo.ModTime())
 
 	// Create the information fork using the hotline library constructor
-	infoFork := hotline.NewFlatFileInformationFork(fileInfo.Name(), mTime, ft)
+	infoFork := hotline.NewInfoFork(fileInfo.Name(), mTime, ft)
 
 	return serializeInfoFork(infoFork)
 }
@@ -966,7 +966,7 @@ func serializeInfoFork(infoFork encoding.BinaryMarshaler) ([]byte, error) {
 		return nil, fmt.Errorf("serialize information fork: %w", err)
 	}
 
-	header, err := hotline.FlatFileForkHeader{
+	header, err := hotline.ForkHeader{
 		ForkType: hotline.ForkTypeINFO,
 		DataSize: uint32(len(infoForkData)),
 	}.MarshalBinary()

@@ -515,12 +515,12 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 	for _, f := range t.Fields {
 		m.logger.Debug("News category list field", "fieldType", uint16(f.Type), "catlist", f.Type == hotline.FieldNewsCatListData15)
 		if f.Type == hotline.FieldNewsCatListData15 {
-			if validateErr := validateNewsCategoryListData15(f.Data); validateErr != nil {
+			if validateErr := validateNewsItem(f.Data); validateErr != nil {
 				m.logger.Error("Error parsing category data", "err", validateErr)
 				continue
 			}
 
-			var catData hotline.NewsCategoryListData15
+			var catData hotline.NewsItem
 			err = catData.UnmarshalBinary(f.Data)
 			if err != nil {
 				m.logger.Error("Error parsing category data", "err", err)
@@ -546,7 +546,7 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 	return res, err
 }
 
-func validateNewsCategoryListData15(data []byte) error {
+func validateNewsItem(data []byte) error {
 	// Type(2), count(2), and name length(1).
 	const baseHeaderSize = 5
 	if len(data) < baseHeaderSize {
@@ -575,7 +575,7 @@ func (m *Model) HandleGetNewsArtNameList(ctx context.Context, c *hotline.Client,
 		return nil, nil
 	}
 
-	var artListData hotline.NewsArtListData
+	var artListData hotline.NewsArticleList
 	if err := artListData.UnmarshalBinary(t.Field(hotline.FieldNewsArtListData).Data); err != nil {
 		m.logger.Error("Error parsing article list data", "err", err)
 		m.refusePanel(ctx, t, "The server's list of articles couldn't be read.")
@@ -608,7 +608,7 @@ func (m *Model) HandleGetNewsArtData(ctx context.Context, c *hotline.Client, t *
 	}
 
 	// Parse article data from transaction fields
-	var article hotline.NewsArtData
+	var article hotline.NewsArticle
 	article.Title = hotlineText(t.Field(hotline.FieldNewsArtTitle).Data)
 	article.Poster = hotlineText(t.Field(hotline.FieldNewsArtPoster).Data)
 	article.Data = hotlineText(t.Field(hotline.FieldNewsArtData).Data)

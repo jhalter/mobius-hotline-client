@@ -64,7 +64,7 @@ func TestIncomingMessagesBuildSessionScreens(t *testing.T) {
 
 	session.pendingArticle = articleRequest{txID: 5, articleID: 1}
 	session.userAccess.Set(hotline.AccessNewsPostArt)
-	article := hotline.NewsArtData{Title: "Post", Poster: "Alice", Data: "Body"}
+	article := hotline.NewsArticle{Title: "Post", Poster: "Alice", Data: "Body"}
 	_, _ = m.Update(newsArticleDataMsg{txID: 5, article: article})
 	if session.newsArticleViewScreen == nil || m.CurrentScreen() != ScreenNewsArticleView || session.pendingArticle.txID != 0 {
 		t.Fatal("article data did not open article view")

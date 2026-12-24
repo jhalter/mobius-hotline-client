@@ -493,10 +493,10 @@ func (s *ServerScreen) setFocusOnUserList(focused bool) {
 // those who are away.
 func userNameStyle(u hotline.User) lipgloss.Style {
 	name := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextColor)
-	if u.Flags.Has(hotline.UserFlagAdmin) {
+	if u.Flags.IsSet(hotline.UserFlagAdmin) {
 		name = style.AdminUserStyle
 	}
-	if u.Flags.Has(hotline.UserFlagAway) {
+	if u.Flags.IsSet(hotline.UserFlagAway) {
 		name = name.Faint(true)
 	}
 	return name
@@ -541,7 +541,7 @@ func (s *ServerScreen) userListImages(users []hotline.User, pane viewport.Model,
 	var images []tea.Image
 	for i := top; i < min(top+pane.Height(), len(users)); i++ {
 		opacity := 1.0
-		if users[i].Flags.Has(hotline.UserFlagAway) {
+		if users[i].Flags.IsSet(hotline.UserFlagAway) {
 			opacity = awayIconOpacity
 		}
 		id := int(users[i].Icon)

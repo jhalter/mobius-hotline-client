@@ -253,7 +253,7 @@ type newsArticlesMsg struct {
 
 type newsArticleDataMsg struct {
 	txID    uint32 // the request this answers
-	article hotline.NewsArtData
+	article hotline.NewsArticle
 }
 
 type fileInfoMsg struct {
