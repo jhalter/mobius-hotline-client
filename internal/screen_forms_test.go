@@ -479,8 +479,9 @@ func TestSettingsScreenConstructionSubmissionAndUpdates(t *testing.T) {
 	screen.downloadDir = "/tmp/new"
 	screen.enableBell = false
 	screen.enableSounds = true
+	screen.autoReconnect = true
 	saved := runCommandAs[SettingsSavedMsg](t, screen.handleSubmit())
-	if saved.Username != "Bob" || saved.IconID != 123 || !slices.Equal(saved.Trackers, []string{"new-tracker:5498", "other:5498"}) || saved.DownloadDir != "/tmp/new" || saved.EnableBell || !saved.EnableSounds {
+	if saved.Username != "Bob" || saved.IconID != 123 || !slices.Equal(saved.Trackers, []string{"new-tracker:5498", "other:5498"}) || saved.DownloadDir != "/tmp/new" || saved.EnableBell || !saved.EnableSounds || !saved.AutoReconnect {
 		t.Fatalf("settings submission = %#v", saved)
 	}
 	screen.iconID = "not-a-number"
@@ -518,9 +519,9 @@ func TestSettingsScreenHelpAndFormBuilder(t *testing.T) {
 		t.Fatalf("settings key help = %#v, %#v, %#v", keys.Tab.Help(), keys.Enter.Help(), keys.Escape.Help())
 	}
 	username, iconID, tracker, downloadDir := "name", "414", "tracker", "/tmp"
-	bell, sounds, mouse, updates, refuseChat := true, false, true, true, false
+	bell, sounds, mouse, reconnect, updates, refuseChat := true, false, true, true, true, false
 	theme := "Hotline"
-	form := buildSettingsForm(&username, newIconField(&iconID, func() bool { return false }), &tracker, &downloadDir, "", &theme, &bell, &sounds, &mouse, &updates, &refuseChat)
+	form := buildSettingsForm(&username, newIconField(&iconID, func() bool { return false }), &tracker, &downloadDir, "", &theme, &bell, &sounds, &mouse, &reconnect, &updates, &refuseChat)
 	if form == nil || form.Init() == nil || form.View() == "" {
 		t.Fatal("settings form was not fully initialized")
 	}

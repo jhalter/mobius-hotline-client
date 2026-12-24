@@ -25,6 +25,8 @@ type connectAttempt struct {
 	// replaces is the ID of the dropped session a background attempt
 	// reconnects, rather than being part of a rejoin.
 	replaces string
+	// automatic is set for a reconnect the user didn't ask for.
+	automatic bool
 }
 
 // isRejoin reports whether the attempt is part of a rejoin.

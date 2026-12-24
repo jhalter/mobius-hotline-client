@@ -455,9 +455,12 @@ func TestReadConfigParsesSettingsAndRejectsInvalidYAML(t *testing.T) {
 	if !settings.EnableSounds {
 		t.Fatal("readConfig() turned sounds off for a config that leaves them out")
 	}
+	if settings.AutoReconnect {
+		t.Fatal("readConfig() turned reconnecting on for a config that leaves it out")
+	}
 
 	soundsOff := filepath.Join(dir, "sounds-off.yaml")
-	if err := os.WriteFile(soundsOff, []byte("Username: Alice\nEnableSounds: false\n"), 0o600); err != nil {
+	if err := os.WriteFile(soundsOff, []byte("Username: Alice\nEnableSounds: false\nAutoReconnect: true\n"), 0o600); err != nil {
 		t.Fatalf("write sounds-off config: %v", err)
 	}
 	settings, err = readConfig(soundsOff)
@@ -466,6 +469,9 @@ func TestReadConfigParsesSettingsAndRejectsInvalidYAML(t *testing.T) {
 	}
 	if settings.EnableSounds {
 		t.Fatal("readConfig() turned on sounds the config turns off")
+	}
+	if !settings.AutoReconnect {
+		t.Fatal("readConfig() ignored that the config turns reconnecting on")
 	}
 
 	invalid := filepath.Join(dir, "invalid.yaml")

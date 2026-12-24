@@ -100,6 +100,7 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			settings.DisableMouse = settingsMsg.DisableMouse
 			settings.DisableUpdateCheck = settingsMsg.DisableUpdateCheck
 			settings.RefusePrivateChat = settingsMsg.RefusePrivateChat
+			settings.AutoReconnect = settingsMsg.AutoReconnect
 			if settingsMsg.Theme != "" {
 				settings.Theme = settingsMsg.Theme
 			}
@@ -120,6 +121,9 @@ func (m *Model) handleSettingsSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			infoCmd := m.sendChangedUserInfo(old)
+			if !m.prefs.AutoReconnect {
+				m.stopWaitingToReconnect()
+			}
 
 			if m.CurrentScreen() == ScreenSettings {
 				m.PopScreen()

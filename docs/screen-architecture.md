@@ -161,9 +161,14 @@ that need the server; the screen action handlers check it first, so an action
 is refused with a toast and a form keeps its text. A new action that sends
 something belongs in that list.
 
-`ctrl+r` starts a connection attempt that `replaces` the session. The new
-connection gets a new `ServerSession` with the same ID, and `resume` moves
-over what the user sees. Fields it doesn't name start afresh, so a request
+With the `AutoReconnect` setting on, `reconnectLater` then waits to try again,
+longer after each failure. The session's `reconnectWait` names the wait it is
+in, so a timer left over from an earlier one does nothing. A server that
+refuses the login isn't tried again.
+
+Such a try, or `ctrl+r`, starts a connection attempt that `replaces` the
+session. The new connection gets a new `ServerSession` with the same ID, and
+`resume` moves over what the user sees. Fields it doesn't name start afresh, so a request
 made on the old connection can't match an answer on the new one. User IDs
 change with the connection too: anything that keeps one for later also keeps
 the session's `connection` number, and `findUserAgain` looks the user up by

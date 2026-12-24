@@ -45,10 +45,13 @@ type Settings struct {
 	EnableBell bool       `yaml:"EnableBell"`
 	// EnableSounds plays the classic sound effects. It is on by default,
 	// also for a config file that leaves it out; see readConfig.
-	EnableSounds bool   `yaml:"EnableSounds"`
-	DownloadDir  string `yaml:"DownloadDir"`
-	DisableMouse bool   `yaml:"DisableMouse"`
-	Theme        string `yaml:"Theme"`
+	EnableSounds bool `yaml:"EnableSounds"`
+	// AutoReconnect keeps trying to reconnect to a server after its
+	// connection drops.
+	AutoReconnect bool   `yaml:"AutoReconnect"`
+	DownloadDir   string `yaml:"DownloadDir"`
+	DisableMouse  bool   `yaml:"DisableMouse"`
+	Theme         string `yaml:"Theme"`
 	// DisableUpdateCheck turns off the startup check for a newer release.
 	// It is a "disable" setting so that configs written before it existed
 	// get the check.
@@ -123,6 +126,7 @@ type SettingsSavedMsg struct {
 	Theme              string
 	DisableUpdateCheck bool
 	RefusePrivateChat  bool
+	AutoReconnect      bool
 }
 
 type SettingsCancelledMsg struct{}
@@ -150,12 +154,13 @@ type SettingsScreen struct {
 
 	enableUpdateCheck bool
 	refusePrivateChat bool
+	autoReconnect     bool
 }
 
 // buildSettingsForm creates a Huh form for editing settings
 // defaultDownloadDir is shown as the download directory's placeholder, since
 // leaving the field blank selects it.
-func buildSettingsForm(username *string, icon *iconField, trackers, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, enableUpdateCheck, refusePrivateChat *bool) *huh.Form {
+func buildSettingsForm(username *string, icon *iconField, trackers, downloadDir *string, defaultDownloadDir string, theme *string, enableBell, enableSounds, enableMouse, autoReconnect, enableUpdateCheck, refusePrivateChat *bool) *huh.Form {
 	downloadPlaceholder := "Download Directory"
 	if defaultDownloadDir != "" {
 		downloadPlaceholder = defaultDownloadDir
@@ -215,6 +220,14 @@ func buildSettingsForm(username *string, icon *iconField, trackers, downloadDir 
 				Value(enableMouse),
 
 			newFormConfirm().
+				Key("autoReconnect").
+				Title("Reconnect Automatically").
+				Description("Keep trying when the connection to a server drops.").
+				Affirmative("On").
+				Negative("Off").
+				Value(autoReconnect),
+
+			newFormConfirm().
 				Key("refusePrivateChat").
 				Title("Private Chat Invitations").
 				Description("Refuse them, and servers tell whoever invites you.").
@@ -257,6 +270,7 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 
 		enableUpdateCheck: !prefs.DisableUpdateCheck,
 		refusePrivateChat: prefs.RefusePrivateChat,
+		autoReconnect:     prefs.AutoReconnect,
 	}
 
 	return screen, screen.buildForm()
@@ -265,7 +279,7 @@ func NewSettingsScreen(prefs *Settings, m *Model) (*SettingsScreen, tea.Cmd) {
 // buildForm makes the form, showing the screen's current values.
 func (s *SettingsScreen) buildForm() tea.Cmd {
 	s.iconField = newIconField(&s.iconID, s.model.terminalDrawsImages)
-	s.form = buildSettingsForm(&s.username, s.iconField, &s.trackers, &s.downloadDir, s.model.defaultDownloadDir, &s.theme, &s.enableBell, &s.enableSounds, &s.enableMouse, &s.enableUpdateCheck, &s.refusePrivateChat)
+	s.form = buildSettingsForm(&s.username, s.iconField, &s.trackers, &s.downloadDir, s.model.defaultDownloadDir, &s.theme, &s.enableBell, &s.enableSounds, &s.enableMouse, &s.autoReconnect, &s.enableUpdateCheck, &s.refusePrivateChat)
 	cmd := s.form.Init()
 	s.fit = newFormFit(s.form, 50, 6)
 	s.form = s.fit.apply(s.form, s.width, s.height)
@@ -386,6 +400,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 	disableMouse := !s.enableMouse
 	disableUpdateCheck := !s.enableUpdateCheck
 	refusePrivateChat := s.refusePrivateChat
+	autoReconnect := s.autoReconnect
 	theme := s.theme
 
 	iconID := 0
@@ -406,6 +421,7 @@ func (s *SettingsScreen) handleSubmit() tea.Cmd {
 
 			DisableUpdateCheck: disableUpdateCheck,
 			RefusePrivateChat:  refusePrivateChat,
+			AutoReconnect:      autoReconnect,
 		}
 	}
 }

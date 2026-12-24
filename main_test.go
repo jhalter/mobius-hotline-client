@@ -85,6 +85,9 @@ func TestCreateDefaultConfigWritesReadableDefaults(t *testing.T) {
 	if !got.EnableSounds {
 		t.Fatal("default config turns sounds off")
 	}
+	if got.AutoReconnect {
+		t.Fatal("default config turns reconnecting on")
+	}
 	if !slices.Equal(got.Bookmarks, internal.DefaultSettings.Bookmarks) {
 		t.Fatalf("written bookmarks = %#v, want %#v", got.Bookmarks, internal.DefaultSettings.Bookmarks)
 	}

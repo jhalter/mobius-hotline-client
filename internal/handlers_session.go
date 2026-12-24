@@ -273,6 +273,9 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case keepaliveCheckMsg:
 		return m, m.handleKeepaliveCheck(session, sessionUpdate)
 
+	case reconnectDueMsg:
+		return m, m.handleReconnectDue(session, sessionUpdate)
+
 	case submissionAnsweredMsg:
 		return m, m.reduceSubmissionAnswered(session, sessionUpdate)
 

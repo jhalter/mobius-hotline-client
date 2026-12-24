@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"sync/atomic"
+	"time"
 
 	"github.com/jhalter/hotline"
 )
@@ -37,6 +38,15 @@ type ServerSession struct {
 	// the times the session has reconnected; see reconnect.go.
 	offline    bool
 	connection int
+	// reconnectWait is the ID of the wait for the next automatic try to
+	// reconnect, or 0 when none is due. reconnectTries counts those tries
+	// since the connection was last steady, which it is once it has lasted
+	// from resumedAt for steadyConnection. reconnectProblem is why the last
+	// try failed.
+	reconnectWait    uint64
+	reconnectTries   int
+	resumedAt        time.Time
+	reconnectProblem string
 
 	// Transactions waiting to be written, in order, and whether a write
 	// command is in flight; see queueSend.

@@ -167,6 +167,10 @@ func fitCases() []screenCase {
 			_ = m.dropSession(s)
 			m.PopScreen() // the dialog with the server's reason
 		}},
+		{"waiting to reconnect", func(t *testing.T, m *Model, s *ServerSession) {
+			m.prefs.AutoReconnect = true
+			_ = m.dropSession(s)
+		}},
 		{"reconnecting with private chats", func(t *testing.T, m *Model, s *ServerSession) {
 			m.openPrivateChat(s, &privateChat{id: 1, subject: long})
 			_ = m.dropSession(s)
@@ -394,7 +398,7 @@ func TestDialogsFillTheirBackground(t *testing.T) {
 func TestFullWindowScreensSitOnASolidPanel(t *testing.T) {
 	for _, c := range fitCases() {
 		switch c.name {
-		case "home", "home without a name", "server", "server with private chats", "ended private chats", "disconnected", "reconnecting with private chats":
+		case "home", "home without a name", "server", "server with private chats", "ended private chats", "disconnected", "waiting to reconnect", "reconnecting with private chats":
 			continue // not drawn in a subscreen frame
 		}
 		t.Run(c.name, func(t *testing.T) {

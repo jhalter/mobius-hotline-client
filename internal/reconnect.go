@@ -1,9 +1,11 @@
 package internal
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/jhalter/hotline"
@@ -11,7 +13,8 @@ import (
 
 // Dropped connections. A server we were logged in to keeps its tab when the
 // connection drops, with its chat, its open screens and whatever was being
-// written. Nothing reconnects until the user asks. A new connection is a new
+// written. With the AutoReconnect setting on it keeps trying to reconnect, ever
+// less often; the user can also ask for a try. A new connection is a new
 // ServerSession that takes over the old one's ID, tab and screens, so nothing
 // that belonged to the old connection, such as a request waiting for its
 // answer, can be mistaken for the new one's.
@@ -22,8 +25,25 @@ type connectionState int
 const (
 	stateConnected connectionState = iota
 	stateDisconnected
+	stateWaiting // disconnected, until the next automatic try
 	stateReconnecting
 )
+
+const (
+	// The first automatic try to reconnect comes firstReconnectDelay after
+	// the connection drops. The delay doubles with each try after that, up to
+	// maxReconnectDelay.
+	firstReconnectDelay = 2 * time.Second
+	maxReconnectDelay   = 10 * time.Minute
+	// steadyConnection is how long a new connection must last for the delay
+	// to start over, so a server that keeps dropping us isn't hammered.
+	steadyConnection = time.Minute
+)
+
+// reconnectDueMsg says that a session's wait to reconnect is over.
+type reconnectDueMsg struct {
+	wait uint64
+}
 
 // loggedIn reports whether the session has got past the login, so its tab is
 // worth keeping when the connection drops. One that has reconnected has been
@@ -62,6 +82,11 @@ func (m *Model) dropSession(session *ServerSession) tea.Cmd {
 	}
 	m.addSystemMessage(session, "✖", line)
 	session.serverScreen.SetConnection(stateDisconnected)
+	if time.Since(session.resumedAt) >= steadyConnection {
+		session.reconnectTries = 0
+	}
+	// Even when the server gave a reason: it may only be restarting.
+	cmds = append(cmds, m.reconnectLater(session))
 
 	if agreementShown {
 		cmds = append(cmds, m.advanceAgreementModal())
@@ -159,22 +184,82 @@ func (m *Model) reconnectAttempt(session *ServerSession) (id uint64, ok bool) {
 	return 0, false
 }
 
-// reconnect connects to a dropped session's server again, unless it is
-// already trying to.
+// reconnect connects to a dropped session's server again because the user
+// asked, unless it is already trying to.
 func (m *Model) reconnect(session *ServerSession) tea.Cmd {
-	if _, trying := m.reconnectAttempt(session); trying || !session.offline {
-		return nil
-	}
-	cmd := m.connectInBackground(sessionServer(session), session.ID)
-	session.serverScreen.SetConnection(stateReconnecting)
-	if !m.showsServerScreen(session) {
+	cmd := m.startReconnect(session, false)
+	if cmd != nil && !m.showsServerScreen(session) {
 		cmd = tea.Batch(cmd, m.pushToast(toastInfo, "Reconnecting to "+session.tabName()))
 	}
 	return cmd
 }
 
+func (m *Model) startReconnect(session *ServerSession, automatic bool) tea.Cmd {
+	if _, trying := m.reconnectAttempt(session); trying || !session.offline {
+		return nil
+	}
+	session.reconnectWait = 0
+	cmd := m.connectInBackground(sessionServer(session), session.ID)
+	if id, ok := m.reconnectAttempt(session); ok {
+		m.connectAttempts[id].automatic = automatic
+	}
+	session.serverScreen.SetConnection(stateReconnecting)
+	return cmd
+}
+
+// reconnectLater waits to reconnect a dropped session, if the user wants that
+// done automatically.
+func (m *Model) reconnectLater(session *ServerSession) tea.Cmd {
+	if !m.prefs.AutoReconnect {
+		return nil
+	}
+	delay := reconnectDelay(session.reconnectTries)
+	session.reconnectTries++
+	m.lastReconnectWait++
+	wait := m.lastReconnectWait
+	session.reconnectWait = wait
+	session.serverScreen.SetConnection(stateWaiting)
+	id := session.ID
+	return tea.Tick(delay, func(time.Time) tea.Msg {
+		return SessionMsg{SessionID: id, Msg: reconnectDueMsg{wait: wait}}
+	})
+}
+
+// reconnectDelay is how long to wait before the next automatic try, after
+// some number of them.
+func reconnectDelay(tries int) time.Duration {
+	delay := firstReconnectDelay
+	for range tries {
+		if delay *= 2; delay >= maxReconnectDelay {
+			return maxReconnectDelay
+		}
+	}
+	return delay
+}
+
+// handleReconnectDue tries to reconnect, unless something else, such as
+// ctrl+r, has ended the wait.
+func (m *Model) handleReconnectDue(session *ServerSession, due reconnectDueMsg) tea.Cmd {
+	if session.reconnectWait != due.wait {
+		return nil
+	}
+	return m.startReconnect(session, true)
+}
+
+// stopWaitingToReconnect leaves dropped sessions to the user, once automatic
+// reconnecting is turned off. A try already under way goes on.
+func (m *Model) stopWaitingToReconnect() {
+	for _, session := range m.sessions {
+		if session.reconnectWait != 0 {
+			session.reconnectWait = 0
+			session.serverScreen.SetConnection(stateDisconnected)
+		}
+	}
+}
+
 // finishReconnect puts the new connection in the dropped session's place, or
-// says why there is none.
+// says why there is none and waits to try again. Automatic tries give each
+// reason once, not every time.
 func (m *Model) finishReconnect(result serverConnectionAttemptMsg, attempt *connectAttempt) tea.Cmd {
 	m.endConnectAttempt(result.attemptID)
 	index := m.getSessionIndex(attempt.replaces)
@@ -184,11 +269,22 @@ func (m *Model) finishReconnect(result serverConnectionAttemptMsg, attempt *conn
 		old.serverScreen.SetConnection(stateDisconnected)
 		// The first paragraph says what is wrong; the rest is advice.
 		reason, _, _ := strings.Cut(result.err.Error(), "\n")
-		m.addSystemMessage(old, "✖", "couldn't reconnect: "+reason)
-		if m.showsServerScreen(old) {
-			return nil
+		if !attempt.automatic || reason != old.reconnectProblem {
+			m.addSystemMessage(old, "✖", "couldn't reconnect: "+reason)
 		}
-		return m.pushToast(toastError, "Couldn't reconnect to "+old.tabName())
+		old.reconnectProblem = reason
+
+		// A server that refuses the login will go on refusing it.
+		var refused *hotline.ReplyError
+		var cmd tea.Cmd
+		if !errors.As(result.err, &refused) {
+			cmd = m.reconnectLater(old)
+		}
+		// An automatic try is worth a toast only when it was the last.
+		if m.showsServerScreen(old) || attempt.automatic && old.reconnectWait != 0 {
+			return cmd
+		}
+		return tea.Batch(cmd, m.pushToast(toastError, "Couldn't reconnect to "+old.tabName()))
 	}
 
 	session := result.session
@@ -212,6 +308,8 @@ func (m *Model) finishReconnect(result serverConnectionAttemptMsg, attempt *conn
 // behind what belonged to its connection.
 func (s *ServerSession) resume(old *ServerSession) {
 	s.connection = old.connection + 1
+	s.reconnectTries = old.reconnectTries
+	s.resumedAt = time.Now()
 	s.serverName = old.serverName
 	s.userAccess = old.userAccess // until the server says
 	s.privateMessages = old.privateMessages

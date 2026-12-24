@@ -688,6 +688,8 @@ func (s *ServerScreen) statusLine() string {
 	switch {
 	case s.connection == stateDisconnected:
 		text = " Disconnected · ctrl+r reconnects · esc closes the tab"
+	case s.connection == stateWaiting:
+		text = " Disconnected · will retry · ctrl+r retries now · esc closes the tab"
 	case s.connection == stateReconnecting:
 		text, color = " Reconnecting… · esc closes the tab", style.CurrentTheme.TextMuted
 	case s.room().ended:

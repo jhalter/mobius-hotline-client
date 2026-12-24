@@ -325,7 +325,7 @@ func TestComposeCounterFollowsTyping(t *testing.T) {
 func TestSettingsToggleButtonsLineUp(t *testing.T) {
 	m := newTestModel(t)
 	// Room for the whole form, whose last toggle used to be cut off.
-	m.width, m.height = 100, 60
+	m.width, m.height = 100, 70
 	screen, _ := NewSettingsScreen(m.prefs, m)
 	var columns []int
 	for _, line := range strings.Split(ansi.Strip(screen.form.View()), "\n") {
@@ -333,8 +333,8 @@ func TestSettingsToggleButtonsLineUp(t *testing.T) {
 			columns = append(columns, strings.Index(line, "On"))
 		}
 	}
-	if len(columns) != 4 {
-		t.Fatalf("found %d rows of On/Off buttons, want 4:\n%s", len(columns), ansi.Strip(screen.form.View()))
+	if len(columns) != 5 {
+		t.Fatalf("found %d rows of On/Off buttons, want 5:\n%s", len(columns), ansi.Strip(screen.form.View()))
 	}
 	for _, column := range columns {
 		if column != columns[0] {

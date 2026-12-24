@@ -93,7 +93,7 @@ Each screen shows the keys it accepts in a help bar at the bottom. These are the
 
 A server's tab shows `●` when something new has happened there, and `@` when someone wants you: a mention, a private message or an invitation.
 
-**Dropped connections:** the server's tab stays, marked `✕`, with its chat and anything you were writing. `ctrl+r` reconnects in place and `esc` closes the tab; nothing reconnects by itself. Private chats end with the connection; their rooms stay to read, with any unsent text, until you close them with `ctrl+x`.
+**Dropped connections:** the server's tab stays, marked `✕`, with its chat and anything you were writing. `ctrl+r` reconnects in place and `esc` closes the tab. Nothing reconnects by itself unless you turn on "Reconnect Automatically" in settings, or set `AutoReconnect: true`. The client then tries after a couple of seconds and less and less often after that, down to once every 10 minutes, until it is back or the server refuses the login. Private chats end with the connection; their rooms stay to read, with any unsent text, until you close them with `ctrl+x`.
 
 **Bookmarks and tracker:** `enter` connects at once. `o` opens the join form filled in, to change the login or name first.
 
@@ -129,6 +129,7 @@ Trackers:                # servers on more than one are listed once
   - tracker.preterhuman.net:5498
 EnableBell: false        # ring the terminal bell on new chat messages
 EnableSounds: true       # play classic Hotline sound effects
+AutoReconnect: false     # keep trying to reconnect when a connection drops
 DownloadDir: ""          # defaults to ~/Downloads/Hotline
 DisableUpdateCheck: false # skip the startup check for a newer release
 RefusePrivateChat: false # decline private chat invitations; servers tell whoever invites you

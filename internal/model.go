@@ -121,6 +121,7 @@ type Model struct {
 	// connectAttempts are the connection attempts and tracker fetches loading
 	// screens are waiting on, by ID; see startConnectAttempt.
 	connectAttempts      map[uint64]*connectAttempt
+	lastReconnectWait    uint64 // see ServerSession.reconnectWait
 	lastConnectAttemptID uint64
 	// rejoinQueue are the servers the home screen's rejoin has yet to
 	// connect to; see continueRejoin.
