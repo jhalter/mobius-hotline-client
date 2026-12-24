@@ -46,6 +46,8 @@ type ModalButtonClickedMsg struct {
 
 // ModalScreen encapsulates the modal dialog component
 type ModalScreen struct {
+	model *Model
+
 	// Bubble Tea components
 	form *huh.Form
 	text viewport.Model // the content, which scrolls when it is too long
@@ -65,6 +67,7 @@ type ModalScreen struct {
 	modalToken     uint64
 	errorText      string
 	onConfirm      func() tea.Cmd // what a ModalTypeConfirm dialog asks about
+	file           *fileInfoMsg   // the file a file information dialog is about
 
 	// settling is set while a dialog nobody asked for ignores the keyboard:
 	// it may have opened in the middle of a word. It ends once no key has
@@ -112,6 +115,7 @@ func NewModalScreen(modalType ModalType, title, content string, buttons []string
 
 	m.nextModalToken++
 	s := &ModalScreen{
+		model:      m,
 		modalType:  modalType,
 		title:      title,
 		content:    content,
@@ -375,7 +379,11 @@ func (s *ModalScreen) View() tea.View {
 		parts = append([]string{s.text.View(), hint}, tail...)
 	}
 
-	return tea.NewView(s.render(lipgloss.JoinVertical(lipgloss.Left, parts...)))
+	dialog := s.render(lipgloss.JoinVertical(lipgloss.Left, parts...))
+	if s.file == nil {
+		return tea.NewView(dialog)
+	}
+	return s.model.iconPreviewView(dialog, s.file.kind().iconID)
 }
 
 // render draws body in the dialog box for the modal's type.
@@ -393,6 +401,9 @@ func (s *ModalScreen) SetSize(width, height int) {
 	// Long words, such as paths, are wrapped as well as ordinary text, so
 	// everything can be reached by scrolling.
 	offset := s.text.YOffset()
+	if s.file != nil {
+		s.content = s.file.card(s.contentWidth(), s.model.terminalDrawsImages())
+	}
 	content := strings.Split(ansi.Wrap(s.content, s.contentWidth(), ""), "\n")
 	widest := 0
 	for _, line := range content {
@@ -402,6 +413,12 @@ func (s *ModalScreen) SetSize(width, height int) {
 	s.text.SetContentLines(content)
 	s.text.SetHeight(min(s.contentRoom(s.footer()), len(content)))
 	s.text.SetYOffset(offset)
+}
+
+// showFile makes the dialog show a file's information.
+func (s *ModalScreen) showFile(file fileInfoMsg) {
+	s.file = &file
+	s.SetSize(s.width, s.height)
 }
 
 // GetTitle returns the modal title (for parent context)

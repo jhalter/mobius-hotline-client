@@ -2,7 +2,6 @@ package internal
 
 import (
 	"encoding/binary"
-	"image"
 	"strconv"
 	"strings"
 
@@ -437,18 +436,7 @@ func (s *SettingsScreen) View() tea.View {
 		"",
 		s.help.View(s.keys),
 	)
-	panel, x, y, rows := placeIconPreview(style.RenderSubscreen(s.width, s.height, "Settings", content))
-	view := tea.NewView(panel)
-	if id := s.iconField.id(); id >= 0 && rows[0] < rows[1] {
-		img := s.model.iconImage(id, previewCols, previewRows, 1)
-		img.X, img.Y = x, y
-		if rows[1]-rows[0] < previewRows {
-			clip := image.Rect(x, rows[0], x+previewCols, rows[1])
-			img.Clip = &clip
-		}
-		view.Images = []tea.Image{img}
-	}
-	return view
+	return s.model.iconPreviewView(style.RenderSubscreen(s.width, s.height, "Settings", content), s.iconField.id())
 }
 
 // SetSize updates the screen dimensions

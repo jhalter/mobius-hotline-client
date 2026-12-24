@@ -2,7 +2,6 @@ package internal
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -138,7 +137,7 @@ func TestFileInfoReducerReturnsOwnedNoticeWithoutPresentingIt(t *testing.T) {
 		hasFileSize: true,
 	})
 	if notice.modalType != ModalTypeGeneric || notice.title != "File Information" || !reflect.DeepEqual(notice.buttons, []string{"Close"}) ||
-		!strings.Contains(notice.content, "origin.txt") || !strings.Contains(notice.content, "origin details") {
+		notice.file == nil || notice.file.fileName != "origin.txt" || notice.file.comment != "origin details" {
 		t.Fatalf("file notice = %#v", notice)
 	}
 	if m.modalScreen != nil || !reflect.DeepEqual(m.screenHistory, rootHistory) || !origin.hasUnreadActivity || active.hasUnreadActivity {

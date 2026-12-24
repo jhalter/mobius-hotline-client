@@ -101,15 +101,19 @@ type deferredGlobalModal struct {
 	content   string
 	buttons   []string
 	sessionID string
+	file      *fileInfoMsg // what a file information dialog shows, instead of content
 }
 
 func (m *Model) showOrDeferGlobalModal(modalType ModalType, title, content string, buttons []string) tea.Cmd {
-	notice := deferredGlobalModal{
+	return m.showOrDeferGlobalNotice(deferredGlobalModal{
 		modalType: modalType,
 		title:     title,
 		content:   content,
 		buttons:   append([]string(nil), buttons...),
-	}
+	})
+}
+
+func (m *Model) showOrDeferGlobalNotice(notice deferredGlobalModal) tea.Cmd {
 	if m.CurrentScreen() == ScreenModal {
 		m.deferredModals = append(m.deferredModals, notice)
 		return nil
@@ -119,6 +123,9 @@ func (m *Model) showOrDeferGlobalModal(modalType ModalType, title, content strin
 
 func (m *Model) showDeferredGlobalModal(notice deferredGlobalModal) tea.Cmd {
 	m.modalScreen = NewModalScreen(notice.modalType, notice.title, notice.content, notice.buttons, m)
+	if notice.file != nil {
+		m.modalScreen.showFile(*notice.file)
+	}
 	if notice.sessionID != "" {
 		m.modalScreen.bindSession(notice.sessionID)
 	}
@@ -136,16 +143,19 @@ func (m *Model) showNextDeferredGlobalModal() tea.Cmd {
 }
 
 func (m *Model) showOrDeferSessionModal(session *ServerSession, modalType ModalType, title, content string, buttons []string) tea.Cmd {
-	if session == nil {
-		return nil
-	}
-	notice := deferredGlobalModal{
+	return m.showOrDeferSessionNotice(session, deferredGlobalModal{
 		modalType: modalType,
 		title:     title,
 		content:   content,
 		buttons:   append([]string(nil), buttons...),
-		sessionID: session.ID,
+	})
+}
+
+func (m *Model) showOrDeferSessionNotice(session *ServerSession, notice deferredGlobalModal) tea.Cmd {
+	if session == nil {
+		return nil
 	}
+	notice.sessionID = session.ID
 	if session != m.activeSession() || m.CurrentScreen() == ScreenModal {
 		session.deferredModals = append(session.deferredModals, notice)
 		if session != m.activeSession() {

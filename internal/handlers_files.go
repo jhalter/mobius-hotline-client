@@ -7,11 +7,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/table"
 	"github.com/google/uuid"
 	"github.com/jhalter/hotline"
-	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
 func (m *Model) handleFilesMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -60,7 +57,7 @@ func (m *Model) routeSessionResponseScreen(session *ServerSession, screen Screen
 
 func (m *Model) handleFileInfoMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	notice := fileInfoModal(msg.(fileInfoMsg))
-	return m, m.showOrDeferGlobalModal(notice.modalType, notice.title, notice.content, notice.buttons)
+	return m, m.showOrDeferGlobalNotice(notice)
 }
 
 // reduceFileInfoMessage prepares a file-information notice for the originating
@@ -73,51 +70,15 @@ func (m *Model) reduceFileInfoMessage(session *ServerSession, msg fileInfoMsg) d
 	return fileInfoModal(msg)
 }
 
-// fileInfoModal is deliberately pure so transaction routing can format a file
-// response without mutating whichever session happens to be active.
-func fileInfoModal(fileInfoMessage fileInfoMsg) deferredGlobalModal {
-	const dateFormat = "Jan 2, 2006 3:04 PM"
-
-	rows := [][]string{{"File", fileInfoMessage.fileName}}
-	if fileInfoMessage.fileTypeString != "" {
-		rows = append(rows, []string{"Type", fileInfoMessage.fileTypeString})
-	}
-	if fileInfoMessage.fileCreatorString != "" {
-		rows = append(rows, []string{"Creator", fileInfoMessage.fileCreatorString})
-	}
-	rows = append(rows,
-		[]string{"Created", fileInfoMessage.createDate.Time().Format(dateFormat)},
-		[]string{"Modified", fileInfoMessage.modifyDate.Time().Format(dateFormat)},
-	)
-	if fileInfoMessage.hasFileSize {
-		rows = append(rows, []string{"Size", fmt.Sprintf("%s (%d bytes)", formatBytes(int64(fileInfoMessage.fileSize)), fileInfoMessage.fileSize)})
-	}
-
-	labelStyle := style.TableHeaderStyle.Align(lipgloss.Right)
-	info := table.New().
-		Border(lipgloss.RoundedBorder()).
-		BorderStyle(style.TableBorderStyle).
-		BorderColumn(false).
-		Rows(rows...).
-		StyleFunc(func(row, col int) lipgloss.Style {
-			if col == 0 {
-				return labelStyle
-			}
-			return style.TableCellStyle
-		}).
-		Render()
-
-	content := info
-	if fileInfoMessage.comment != "" {
-		comment := lipgloss.NewStyle().Foreground(style.CurrentTheme.TextMuted).Italic(true).Render(fileInfoMessage.comment)
-		content = lipgloss.JoinVertical(lipgloss.Left, info, "", style.TableHeaderStyle.UnsetPadding().Render("Comment"), comment)
-	}
-
+// fileInfoModal is deliberately pure so transaction routing can describe a file
+// response without mutating whichever session happens to be active. The dialog
+// lays the information out itself, to fit its width.
+func fileInfoModal(msg fileInfoMsg) deferredGlobalModal {
 	return deferredGlobalModal{
 		modalType: ModalTypeGeneric,
 		title:     "File Information",
-		content:   content,
 		buttons:   []string{"Close"},
+		file:      &msg,
 	}
 }
 

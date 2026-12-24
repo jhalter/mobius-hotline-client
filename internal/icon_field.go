@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"image"
 	"io"
 	"strconv"
 	"strings"
@@ -21,11 +22,12 @@ const (
 	previewRows = 2
 )
 
-// iconPreviewMarks fill the cells the settings form keeps for the picture of
-// the icon, a different one for each row. A form scrolls and pads its fields
-// as it likes, so the settings screen finds the marks in the rendered form to
-// know where the picture goes, and blanks them; see placeIconPreview. They
-// are private-use characters, which nothing else in the form has.
+// iconPreviewMarks fill the cells the settings form, or a file's information,
+// keeps for the picture of the icon, a different one for each row. What they
+// are in scrolls and pads its text as it likes, so the screen finds the marks
+// in the rendered view to know where the picture goes, and blanks them; see
+// placeIconPreview. They are private-use characters, which nothing else in
+// the view has.
 var iconPreviewMarks = [previewRows]string{"\U000F1C00", "\U000F1C01"}
 
 // maxIconID is the largest icon number the protocol can carry.
@@ -170,11 +172,7 @@ func (f *iconField) View() string {
 		styles.Description.Render("Icon ID "+*f.value)+cursor,
 	)
 	if showPreview {
-		marks := make([]string, previewRows)
-		for i, mark := range iconPreviewMarks {
-			marks[i] = strings.Repeat(mark, previewCols)
-		}
-		value = lipgloss.JoinHorizontal(lipgloss.Top, strings.Join(marks, "\n"), "  ", value)
+		value = lipgloss.JoinHorizontal(lipgloss.Top, iconPreviewMarkRows(), "  ", value)
 	}
 	return styles.Base.Width(f.width).Height(f.height).Render(lipgloss.JoinVertical(lipgloss.Left,
 		styles.Title.Render("Icon"),
@@ -251,7 +249,33 @@ func (f *iconField) GetKey() string { return "iconID" }
 // GetValue implements huh.Field.
 func (f *iconField) GetValue() any { return *f.value }
 
-// placeIconPreview finds the cells an iconField keeps for its picture in a
+// iconPreviewMarkRows is the marks that keep the cells of an icon's picture.
+func iconPreviewMarkRows() string {
+	marks := make([]string, previewRows)
+	for i, mark := range iconPreviewMarks {
+		marks[i] = strings.Repeat(mark, previewCols)
+	}
+	return strings.Join(marks, "\n")
+}
+
+// iconPreviewView is a view of a rendered panel with the picture of an icon
+// where the panel has marks for it. A negative id leaves the cells blank.
+func (m *Model) iconPreviewView(panel string, id int) tea.View {
+	panel, x, y, rows := placeIconPreview(panel)
+	view := tea.NewView(panel)
+	if id >= 0 && rows[0] < rows[1] {
+		img := m.iconImage(id, previewCols, previewRows, 1)
+		img.X, img.Y = x, y
+		if rows[1]-rows[0] < previewRows {
+			clip := image.Rect(x, rows[0], x+previewCols, rows[1])
+			img.Clip = &clip
+		}
+		view.Images = []tea.Image{img}
+	}
+	return view
+}
+
+// placeIconPreview finds the cells kept for an icon's picture in a
 // rendered view. It returns the view with them blanked, and the picture's
 // position. A scrolled form may show only some of the picture's rows; clip is
 // the visible part, and is empty when none is.

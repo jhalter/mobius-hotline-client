@@ -180,7 +180,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 
 	case fileInfoMsg:
 		notice := m.reduceFileInfoMessage(session, sessionUpdate)
-		return m, m.showOrDeferSessionModal(session, notice.modalType, notice.title, notice.content, notice.buttons)
+		return m, m.showOrDeferSessionNotice(session, notice)
 
 	case messageBoardMsg:
 		m.reduceMessageBoardMessage(session, sessionUpdate)

@@ -295,6 +295,9 @@ func (m *Model) handleImageSupport(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.settingsScreen != nil {
 		m.settingsScreen.imageSupportChanged()
 	}
+	if m.modalScreen != nil {
+		m.modalScreen.SetSize(m.width, m.height)
+	}
 	return m, nil
 }
 
