@@ -100,9 +100,12 @@ func (m *Model) flushOutbox(session *ServerSession) tea.Cmd {
 }
 
 // releaseOutbox returns the command that writes what waited for the server to
-// accept TranAgreed.
+// accept TranAgreed, which is also when we have joined.
 func (m *Model) releaseOutbox(session *ServerSession) tea.Cmd {
-	session.holdUntilAgreed = false
+	if session.holdUntilAgreed {
+		session.holdUntilAgreed = false
+		m.addJoinedMessage(session)
+	}
 	return m.flushOutbox(session)
 }
 

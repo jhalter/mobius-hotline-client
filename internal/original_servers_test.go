@@ -14,6 +14,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/hotline"
 	"github.com/jhalter/hotline/hotlinetest"
 )
@@ -102,6 +103,43 @@ func TestNothingIsSentBeforeTheAgreement(t *testing.T) {
 	want := []hotline.TranType{hotline.TranAgreed, hotline.TranGetUserNameList, hotline.TranDownloadBanner, hotline.TranSetClientUserInfo}
 	if got := transactionTypes(conn.transactions(t)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("sent %v, want %v", got, want)
+	}
+}
+
+// We are not in until a 1.5+ server has accepted our agreement, or has refused
+// it because we were in already. A 1.2.3 server lets us in at the login.
+func TestJoiningIsAnnouncedOnceWeAreIn(t *testing.T) {
+	for name, test := range map[string]struct {
+		version []hotline.Field
+		before  int // announcements at the login
+		answer  tea.Msg
+		again   bool
+		want    string
+	}{
+		"1.9.1":            {version: []hotline.Field{version191}, answer: agreedMsg{}, want: "you joined as me"},
+		"1.9.1, refused":   {version: []hotline.Field{version191}, answer: agreeRefusedMsg{}, want: "you joined as me"},
+		"1.9.1, reconnect": {version: []hotline.Field{version191}, answer: agreedMsg{}, again: true, want: "you rejoined as me"},
+		"1.2.3":            {before: 1, answer: agreedMsg{}, want: "you joined as me"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, session, _ := connectTestSession(t, test.version...)
+			if test.again {
+				session.connection = 1
+				_, _ = m.handleServerConnectedMsg(serverConnectedMsg{sessionID: session.ID, serverVersion: 190})
+			}
+			count := func() int { return strings.Count(ansi.Strip(session.serverScreen.chatContent), "joined as") }
+			update := func(msg tea.Msg) { _, _ = m.Update(SessionMsg{SessionID: session.ID, Msg: msg}) }
+
+			update(agreementMsg{text: "Rules"})
+			if got := count(); got != test.before {
+				t.Fatalf("announced %d times before we agreed, want %d", got, test.before)
+			}
+			update(test.answer)
+			update(test.answer)
+			if chat := ansi.Strip(session.serverScreen.chatContent); count() != 1 || !strings.Contains(chat, test.want) {
+				t.Fatalf("chat = %q, want %q once", chat, test.want)
+			}
+		})
 	}
 }
 

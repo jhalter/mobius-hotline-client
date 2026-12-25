@@ -699,7 +699,6 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.retireConnectionLoadingScreen() // the user waited for this server
 	}
 
-	joined := fmt.Sprintf("joined as %s · %s", m.prefs.Username, m.now.Format("Mon Jan 2 2006"))
 	if session.connection > 0 {
 		// It has its screens already, and the user may be busy in one.
 		session.serverScreen.SetConnection(stateConnected)
@@ -707,7 +706,6 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.soundPlayer.PlayAsync(SoundLoggedIn)
 		}
 		session.serverScreen.SetUserAccess(session.userAccess)
-		m.addSystemMessage(session, "→", "you re"+joined)
 		return m, m.introduceToLegacyServer(session)
 	}
 
@@ -735,18 +733,25 @@ func (m *Model) handleServerConnectedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// Add initial join message to chat viewport
-	m.addSystemMessage(session, "→", "you "+joined)
-
 	return m, m.introduceToLegacyServer(session)
 }
 
+// addJoinedMessage says in the chat that the server has let us in.
+func (m *Model) addJoinedMessage(session *ServerSession) {
+	verb := "joined"
+	if session.connection > 0 {
+		verb = "rejoined"
+	}
+	m.addSystemMessage(session, "→", fmt.Sprintf("you %s as %s · %s", verb, m.prefs.Username, m.now.Format("Mon Jan 2 2006")))
+}
+
 // introduceToLegacyServer gives a server that uses the 1.2.3 login flow our
-// name, icon and options, as the 1.9 client does. TranAgreed gives them to
-// others.
+// name, icon and options, as the 1.9 client does. We are in at the login
+// there; TranAgreed gives them to others, and gets us in.
 func (m *Model) introduceToLegacyServer(session *ServerSession) tea.Cmd {
 	if !session.legacyLogin {
 		return nil
 	}
+	m.addJoinedMessage(session)
 	return m.sendUserOptions(session)
 }
