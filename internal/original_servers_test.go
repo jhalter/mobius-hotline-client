@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -481,6 +482,72 @@ func TestAMessageWithoutASenderIsFromTheServer(t *testing.T) {
 			}
 			if got := strings.Contains(m.modalScreen.View().Content, "Reply"); got != test.reply {
 				t.Errorf("offers a reply: %v, want %v", got, test.reply)
+			}
+		})
+	}
+}
+
+// The original servers answer a file list asked for just after an upload from
+// before they have read the last of it, and close the connection once it is
+// saved.
+func TestFilesAreRefreshedOnceAnUploadIsSaved(t *testing.T) {
+	for name, tc := range map[string]struct {
+		size  int // as the first list shows it
+		again bool
+	}{
+		"listed too early": {0, true},
+		"listed whole":     {10, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, session, conn, path := newUploadTestModel(t, "0123456789")
+			m.PopScreen()
+			save := make(chan struct{})
+			serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
+				if _, err := io.ReadAll(conn); err != nil { // to the end, which must come before it is closed
+					return err
+				}
+				<-save
+				return nil
+			})
+			task := &Task{ID: "upload", FileName: "new.txt", TotalBytes: 10, Upload: true, SessionID: session.ID}
+			m.taskManager.Add(task)
+			start := m.startTransfer(session, task, func(dial dialContextFunc) tea.Msg {
+				return m.performFileUploadWithDial(serverAddr, task.ID, path, [4]byte{1}, resumeOffsets{}, dial)
+			})
+			done := start().(taskStatusMsg)
+			if done.status != TaskCompleted {
+				t.Fatalf("status = %#v", done)
+			}
+			lists := func() (n int) {
+				for _, sent := range conn.transactions(t) {
+					if sent.Type == hotline.TranGetFileNameList {
+						n++
+					}
+				}
+				return n
+			}
+
+			before := lists()
+			_, cmd := m.Update(taskStatusMsg{taskID: done.taskID, status: done.status})
+			runOutbox(t, m, session, cmd)
+			if got := lists() - before; got != 1 {
+				t.Fatalf("asked for %d lists at once, want 1", got)
+			}
+			session.filesScreen.loading = false
+			session.filesScreen.SetFiles([]hotline.FileNameWithInfo{{Name: []byte("new.txt"), Type: "TEXT", Creator: "ttxt", Size: uint32(tc.size)}})
+
+			select {
+			case <-done.saved:
+				t.Fatal("did not wait for the server")
+			case <-time.After(50 * time.Millisecond):
+			}
+			close(save)
+			assertServerDone(t, serverDone)
+			saved := runCommandAs[uploadSavedMsg](t, waitUntilSaved(done))
+			_, cmd = m.Update(saved)
+			runOutbox(t, m, session, cmd)
+			if again := lists()-before == 2; again != tc.again {
+				t.Fatalf("asked again = %v, want %v", again, tc.again)
 			}
 		})
 	}

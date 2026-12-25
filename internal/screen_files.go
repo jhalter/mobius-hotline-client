@@ -398,6 +398,18 @@ func (s *FilesScreen) unfinishedUpload(name string) (fileItem, bool) {
 	return fileItem{}, false
 }
 
+// showsWhole reports whether the folder shown has a finished file with this
+// name of at least size bytes. A server may count a resource fork too.
+func (s *FilesScreen) showsWhole(name string, size int64) bool {
+	if s == nil || s.loading {
+		return false
+	}
+	return slices.ContainsFunc(s.list.Items(), func(listed list.Item) bool {
+		item, ok := listed.(fileItem)
+		return ok && (item.name == name || item.label == name) && !item.isFolder && item.fileType != "HTft" && int64(item.size) >= size
+	})
+}
+
 // GetFilePath returns the current file path
 func (s *FilesScreen) GetFilePath() []string {
 	return s.filePath

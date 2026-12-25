@@ -160,7 +160,8 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if taskStatusMessage.status == TaskCompleted {
 				if task.Upload {
-					return m, tea.Batch(m.pushToast(toastSuccess, "Uploaded "+task.DisplayName()), m.refreshFilesAfterUpload(task))
+					return m, tea.Batch(m.pushToast(toastSuccess, "Uploaded "+task.DisplayName()),
+						m.refreshFilesAfterUpload(task), waitUntilSaved(taskStatusMessage))
 				}
 				text := "Downloaded " + task.DisplayName()
 				if dir := task.savedIn(); dir != "" {
@@ -176,6 +177,31 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// waitUntilSaved reports when the server has saved an uploaded file.
+func waitUntilSaved(msg taskStatusMsg) tea.Cmd {
+	if msg.saved == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		<-msg.saved
+		return uploadSavedMsg{taskID: msg.taskID}
+	}
+}
+
+// handleUploadSavedMsg refreshes the files once more after an upload, unless
+// they show the whole file already. A list asked for as soon as the last byte
+// is sent can come from before the server has read it all.
+func (m *Model) handleUploadSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
+	task := m.taskManager.Get(msg.(uploadSavedMsg).taskID)
+	if task == nil {
+		return m, nil
+	}
+	if session := m.getSessionByID(task.SessionID); session != nil && session.filesScreen.showsWhole(task.FileName, task.TotalBytes) {
+		return m, nil
+	}
+	return m, m.refreshFilesAfterUpload(task)
 }
 
 // refreshFilesAfterUpload shows an uploaded file, or the part of it that got

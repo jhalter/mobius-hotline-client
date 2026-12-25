@@ -58,6 +58,7 @@ func (m *Model) Init() tea.Cmd {
 	m.registerHandler(taskProgressMsg{}, m.handleTaskProgressMsg)
 	m.registerHandler(progress.FrameMsg{}, m.handleProgressFrameMsg)
 	m.registerHandler(taskStatusMsg{}, m.handleTaskStatusMsg)
+	m.registerHandler(uploadSavedMsg{}, m.handleUploadSavedMsg)
 	m.registerHandler(transferRequestResultMsg{}, m.handleTransferRequestResultMsg)
 	m.registerHandler(fileUploadPreparedMsg{}, m.handleFileUploadPreparedMsg)
 	m.registerHandler(downloadReplyMsg{}, m.handleDownloadReplyMsg)

@@ -188,6 +188,14 @@ type taskStatusMsg struct {
 	status TaskStatus
 	err    error
 	path   string
+	// saved is closed once the server has had time to save an uploaded file.
+	saved <-chan struct{}
+}
+
+// uploadSavedMsg says that the server has saved an uploaded file, as far as
+// can be told.
+type uploadSavedMsg struct {
+	taskID string
 }
 
 // transferRequestResultMsg reports whether a download/upload request was sent.

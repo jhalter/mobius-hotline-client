@@ -767,8 +767,11 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 		m.logger.Error("File transfer connection failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("connection failed: %w", err))
 	}
+	sent := false
 	defer func() {
-		_ = conn.Close()
+		if !sent {
+			_ = conn.Close()
+		}
 	}()
 
 	// Send HTXF handshake with total transfer size
@@ -785,7 +788,30 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 	}
 
 	m.logger.Info("File upload completed", "file", fileInfo.Name())
-	return taskStatusMsg{taskID: taskID, status: TaskCompleted, path: localPath}
+	sent = true
+	return taskStatusMsg{taskID: taskID, status: TaskCompleted, path: localPath, saved: closeAfterServer(conn)}
+}
+
+// uploadSaveTimeout is how long to wait for a server to close the connection
+// of an upload that has been sent.
+const uploadSaveTimeout = 15 * time.Second
+
+// closeAfterServer closes the connection of a sent upload once the server has
+// closed it, which the original servers do as soon as they have saved the
+// file, or has had long enough. The channel is closed at the same time.
+func closeAfterServer(conn net.Conn) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// Say that no more is coming, for a server that waits for that.
+		if c, ok := conn.(interface{ CloseWrite() error }); ok {
+			_ = c.CloseWrite()
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(uploadSaveTimeout))
+		_, _ = io.Copy(io.Discard, conn)
+		_ = conn.Close()
+	}()
+	return done
 }
 
 // flattenedUpload is a local file prepared for sending as a flattened file
