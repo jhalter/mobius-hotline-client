@@ -355,7 +355,7 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 }
 
 // accountUpdate is the request that creates or changes an account.
-func accountUpdate(msg AccountsSaveMsg) (hotline.Transaction, error) {
+func accountUpdate(msg AccountsSaveMsg, encoding textEncoding) (hotline.Transaction, error) {
 	var subFields []hotline.Field
 	// To rename an account, the server needs its old login too. Without it,
 	// the new login makes a second account.
@@ -365,7 +365,7 @@ func accountUpdate(msg AccountsSaveMsg) (hotline.Transaction, error) {
 	}
 	subFields = append(subFields,
 		hotline.NewField(hotline.FieldUserLogin, hotline.Obfuscate([]byte(msg.Login))),
-		hotline.NewField(hotline.FieldUserName, []byte(msg.Name)),
+		hotline.NewField(hotline.FieldUserName, encoding.encode(msg.Name)),
 		hotline.NewField(hotline.FieldUserAccess, msg.AccessBits[:]),
 	)
 
@@ -391,7 +391,7 @@ func accountUpdate(msg AccountsSaveMsg) (hotline.Transaction, error) {
 // submitAccountChanges saves the account on the session's server.
 func (m *Model) submitAccountChanges(session *ServerSession, msg AccountsSaveMsg) tea.Cmd {
 	const action = "save the account"
-	update, err := accountUpdate(msg)
+	update, err := accountUpdate(msg, session.encoding)
 	if err != nil {
 		return m.reduceSessionError(session, errorMsg{text: fmt.Sprintf("Couldn't %s: %v", action, err)})
 	}

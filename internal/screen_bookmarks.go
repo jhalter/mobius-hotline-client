@@ -15,6 +15,7 @@ type Bookmark struct {
 	Login    string `yaml:"Login"`
 	Password string `yaml:"Password"`
 	TLS      bool   `yaml:"TLS"`
+	UTF8     bool   `yaml:"UTF8,omitempty"` // send text as UTF-8, not Mac Roman
 }
 
 // Messages sent from BookmarkScreen to parent

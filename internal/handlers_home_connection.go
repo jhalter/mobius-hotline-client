@@ -52,6 +52,7 @@ func (m *Model) connectTo(server Bookmark) tea.Cmd {
 		Login:    server.Login,
 		Password: server.Password,
 		TLS:      server.TLS,
+		UTF8:     server.UTF8,
 	})
 }
 
@@ -71,7 +72,7 @@ func (m *Model) openJoinForm(server Bookmark) tea.Cmd {
 		return cmd
 	}
 	var cmd tea.Cmd
-	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(server.Name, server.Addr, server.Login, server.Password, server.TLS, m)
+	m.joinServerScreen, cmd = NewJoinServerScreenForConnect(server, m)
 	m.openGlobalScreen(ScreenJoinServer)
 	return cmd
 }
@@ -223,7 +224,7 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 		return m.savePreferencesThen(preferencesSaveRequest{
 			failure: "Failed to save bookmark",
 			apply: func(settings Settings) (Settings, bool) {
-				settings.saveBookmark(Bookmark{Name: msg.Name, Addr: msg.Addr, Login: msg.Login, Password: msg.Password, TLS: msg.TLS})
+				settings.saveBookmark(Bookmark{Name: msg.Name, Addr: msg.Addr, Login: msg.Login, Password: msg.Password, TLS: msg.TLS, UTF8: msg.UTF8})
 				return settings, true
 			},
 			onSaved: func() tea.Cmd {
@@ -251,6 +252,7 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 		login:       msg.Login,
 		password:    msg.Password,
 		useTLS:      msg.TLS,
+		encoding:    textEncoding(msg.UTF8),
 		username:    m.prefs.Username,
 		icon:        append([]byte(nil), m.prefs.IconBytes()...),
 	}
@@ -383,7 +385,7 @@ func (m *Model) handleJoinServerBookmarkSavedMsg(msg JoinServerBookmarkSavedMsg)
 	if m.preferencesSavePending() {
 		return nil
 	}
-	edited := Bookmark{Name: msg.Name, Addr: msg.Addr, Login: msg.Login, Password: msg.Password, TLS: msg.TLS}
+	edited := Bookmark{Name: msg.Name, Addr: msg.Addr, Login: msg.Login, Password: msg.Password, TLS: msg.TLS, UTF8: msg.UTF8}
 	index, form := -1, m.joinServerScreen
 	return m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to save bookmark",
@@ -411,7 +413,7 @@ func (m *Model) handleJoinServerBookmarkCreatedMsg(msg JoinServerBookmarkCreated
 	return m.savePreferencesThen(preferencesSaveRequest{
 		failure: "Failed to create bookmark",
 		apply: func(settings Settings) (Settings, bool) {
-			settings.AddBookmark(msg.Name, msg.Addr, msg.Login, msg.Password, msg.TLS)
+			settings.AddBookmark(Bookmark(msg))
 			return settings, true
 		},
 		onSaved: func() tea.Cmd { return m.closeBookmarkForm(form, len(m.prefs.Bookmarks)-1) },

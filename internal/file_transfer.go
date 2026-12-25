@@ -581,11 +581,12 @@ func (m *Model) copyWithTaskProgress(dst io.Writer, src io.Reader, size int64, p
 	return nil
 }
 
-// resolveDownloadPath picks where a download is stored, renaming it when the
-// name is taken. With avoidSidecar, a name also counts as taken when its
+// resolveDownloadPath picks where a download is stored: under the name that
+// the server gave, as text, or another one when that is taken. With avoidSidecar, a name also counts as taken when its
 // AppleDouble sidecar exists, so a download with a resource fork never
 // collides with a sidecar left behind by an earlier one.
 func resolveDownloadPath(downloadDir, fileName string, avoidSidecar bool) (string, error) {
+	fileName = decodeHotlineText([]byte(fileName))
 	if fileName == "" || fileName == "." || fileName == ".." ||
 		filepath.IsAbs(fileName) || strings.ContainsAny(fileName, `/\`) {
 		return "", fmt.Errorf("unsafe file name %q", fileName)
@@ -724,12 +725,12 @@ func (m *Model) writeAppleDoubleHeader(w io.Writer, resourceForkSize uint32) err
 // performFileUpload handles the entire file upload process without mutating
 // Model or Task. Its returned message is applied by Model.Update.
 func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [4]byte) tea.Msg {
-	return m.performFileUploadWithDial(serverAddr, taskID, localPath, refNum, resumeOffsets{}, m.resolvedDialContext())
+	return m.performFileUploadWithDial(serverAddr, taskID, localPath, refNum, resumeOffsets{}, sendMacRoman, m.resolvedDialContext())
 }
 
 // performFileUploadWithDial uploads what follows the resume offsets, which are
 // zero for a whole file.
-func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, refNum [4]byte, resume resumeOffsets, dialContext dialContextFunc) tea.Msg {
+func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, refNum [4]byte, resume resumeOffsets, encoding textEncoding, dialContext dialContextFunc) tea.Msg {
 	// Open local file
 	file, err := os.Open(localPath)
 	if err != nil {
@@ -748,7 +749,7 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 	if resume.data > fileInfo.Size() {
 		return failedTaskStatus(taskID, localPath, errors.New("the unfinished upload on the server is larger than this file"))
 	}
-	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, resume)
+	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, resume, encoding)
 	if err != nil {
 		return failedTaskStatus(taskID, localPath, err)
 	}
@@ -833,9 +834,9 @@ func (u *flattenedUpload) Close() {
 
 // prepareFlattenedUpload validates a file and any resource fork and positions
 // both forks at the given resume offsets.
-func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, localPath string, resume resumeOffsets) (*flattenedUpload, error) {
+func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, localPath string, resume resumeOffsets, encoding textEncoding) (*flattenedUpload, error) {
 	dataOffset, resourceOffset := resume.data, resume.resource
-	infoFork, err := m.createInfoFork(fileInfo)
+	infoFork, err := m.createInfoFork(fileInfo, encoding)
 	if err != nil {
 		return nil, fmt.Errorf("create information fork: %w", err)
 	}
@@ -956,7 +957,7 @@ func (m *Model) sendFlattenedUpload(conn io.Writer, upload *flattenedUpload, pro
 // file metadata including type codes, timestamps, and filename.
 // Returns a complete byte slice containing both the fork header (16 bytes)
 // and the serialized InfoFork data, or a serialization error.
-func (m *Model) createInfoFork(fileInfo os.FileInfo) ([]byte, error) {
+func (m *Model) createInfoFork(fileInfo os.FileInfo, encoding textEncoding) ([]byte, error) {
 	// Get file type and creator codes based on file extension
 	ft := hotline.FileTypeFromFilename(fileInfo.Name())
 
@@ -964,7 +965,7 @@ func (m *Model) createInfoFork(fileInfo os.FileInfo) ([]byte, error) {
 	mTime := hotline.NewFileTime(fileInfo.ModTime())
 
 	// Create the information fork using the hotline library constructor
-	infoFork := hotline.NewInfoFork(fileInfo.Name(), mTime, ft)
+	infoFork := hotline.NewInfoFork(string(encoding.encode(fileInfo.Name())), mTime, ft)
 
 	return serializeInfoFork(infoFork)
 }

@@ -36,7 +36,7 @@ func (m *Model) handleServerSendChatMsg(msg ServerSendChatMsg) tea.Cmd {
 		return nil
 	}
 	t := hotline.NewTransaction(hotline.TranChatSend,
-		hotline.NewField(hotline.FieldData, []byte(msg.Text)),
+		hotline.NewField(hotline.FieldData, session.encoding.encode(msg.Text)),
 	)
 	if msg.Action {
 		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldChatOptions, chatOptionAction))
@@ -123,13 +123,13 @@ func (m *Model) handleComposeMessageSentMsg(msg ComposeMessageSentMsg) tea.Cmd {
 	}
 	// Build transaction fields
 	fields := []hotline.Field{
-		hotline.NewField(hotline.FieldData, []byte(msg.Text)),
+		hotline.NewField(hotline.FieldData, session.encoding.encode(msg.Text)),
 		hotline.NewField(hotline.FieldUserID, msg.TargetID.Bytes()),
 	}
 
 	// Add quoted message if replying
 	if msg.QuoteText != "" {
-		fields = append(fields, hotline.NewField(hotline.FieldQuotingMsg, []byte(msg.QuoteText)))
+		fields = append(fields, hotline.NewField(hotline.FieldQuotingMsg, session.encoding.encode(msg.QuoteText)))
 	}
 
 	t := hotline.NewTransaction(hotline.TranSendInstantMsg, fields...)

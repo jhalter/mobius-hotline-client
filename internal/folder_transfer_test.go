@@ -263,7 +263,7 @@ func TestFolderUploadToServer(t *testing.T) {
 	m := newTestModel(t)
 	collector := &messageCollector{}
 	m.messageSink = collector.send
-	msg := m.performFolderUploadWithDial(serverAddr, "upload-1", localRoot, items, refNum, m.resolvedDialContext())
+	msg := m.performFolderUploadWithDial(serverAddr, "upload-1", localRoot, items, refNum, sendMacRoman, m.resolvedDialContext())
 	status := msg.(taskStatusMsg)
 	if status.status != TaskCompleted || status.err != nil {
 		t.Fatalf("folder upload status = %#v", status)
@@ -317,7 +317,7 @@ func TestFolderUploadRejectsUnexpectedServerActions(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			m := newTestModel(t)
 			m.messageSink = (&messageCollector{}).send
-			err := m.sendFolderItems(newScriptedTransferConn(test.response), localRoot, "task", test.items)
+			err := m.sendFolderItems(newScriptedTransferConn(test.response), localRoot, "task", test.items, sendMacRoman)
 			if err == nil || !strings.Contains(err.Error(), test.wantError) {
 				t.Fatalf("sendFolderItems() error = %v, want %q", err, test.wantError)
 			}
@@ -351,7 +351,7 @@ func TestFolderTransferWorkersReportConnectionFailures(t *testing.T) {
 		t.Fatalf("unsafe download status = %#v", unsafe)
 	}
 
-	upload := m.performFolderUploadWithDial(serverAddr, "up", t.TempDir(), nil, [4]byte{}, m.resolvedDialContext()).(taskStatusMsg)
+	upload := m.performFolderUploadWithDial(serverAddr, "up", t.TempDir(), nil, [4]byte{}, sendMacRoman, m.resolvedDialContext()).(taskStatusMsg)
 	if upload.status != TaskFailed || !strings.Contains(upload.err.Error(), "connection failed") {
 		t.Fatalf("upload status = %#v", upload)
 	}

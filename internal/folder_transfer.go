@@ -102,7 +102,7 @@ func readFolderItemHeader(r io.Reader) (folderDownloadItem, error) {
 		if len(rest) < 3+nameLength {
 			return folderDownloadItem{}, errors.New("item path is truncated")
 		}
-		name := string(rest[3 : 3+nameLength])
+		name := decodeHotlineText(rest[3 : 3+nameLength])
 		if err := validateFolderItemName(name); err != nil {
 			return folderDownloadItem{}, err
 		}
@@ -307,7 +307,7 @@ func parseResumeData(resume []byte) (resumeOffsets, error) {
 	return offsets, nil
 }
 
-func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string, items []folderUploadItem, refNum [4]byte, dialContext dialContextFunc) tea.Msg {
+func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string, items []folderUploadItem, refNum [4]byte, encoding textEncoding, dialContext dialContextFunc) tea.Msg {
 	ftAddr, err := fileTransferAddress(serverAddr)
 	if err != nil {
 		return failedTaskStatus(taskID, localRoot, fmt.Errorf("invalid server address: %w", err))
@@ -328,7 +328,7 @@ func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string
 		return failedTaskStatus(taskID, localRoot, fmt.Errorf("handshake failed: %w", err))
 	}
 
-	if err := m.sendFolderItems(conn, localRoot, taskID, items); err != nil {
+	if err := m.sendFolderItems(conn, localRoot, taskID, items, encoding); err != nil {
 		m.logger.Error("Folder upload failed", "err", err)
 		return failedTaskStatus(taskID, localRoot, err)
 	}
@@ -337,7 +337,7 @@ func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string
 	return taskStatusMsg{taskID: taskID, status: TaskCompleted, path: localRoot}
 }
 
-func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, items []folderUploadItem) error {
+func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, items []folderUploadItem, encoding textEncoding) error {
 	// The server opens by asking for the first item.
 	action, err := readFolderAction(conn)
 	if err != nil {
@@ -349,7 +349,10 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 
 	progress := transferProgress{taskID: taskID}
 	for index, item := range items {
-		header := hotline.FolderItemHeader{Path: strings.Split(item.relPath, "/"), IsFolder: item.isDir}
+		header := hotline.FolderItemHeader{IsFolder: item.isDir}
+		for _, name := range strings.Split(item.relPath, "/") {
+			header.Path = append(header.Path, string(encoding.encode(name)))
+		}
 		headerBytes, err := header.MarshalBinary()
 		if err != nil {
 			return fmt.Errorf("encode header for %q: %w", item.relPath, err)
@@ -368,7 +371,7 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 		case item.isDir:
 			return fmt.Errorf("unexpected folder action %d for folder %q", action, item.relPath)
 		case action == hotline.FolderActionSendFile || action == hotline.FolderActionResumeFile:
-			if err := m.sendFolderFile(conn, localRoot, item, action == hotline.FolderActionResumeFile, progress); err != nil {
+			if err := m.sendFolderFile(conn, localRoot, item, action == hotline.FolderActionResumeFile, encoding, progress); err != nil {
 				return fmt.Errorf("upload %q: %w", item.relPath, err)
 			}
 			next, err := readFolderAction(conn)
@@ -394,7 +397,7 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 	return nil
 }
 
-func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folderUploadItem, resume bool, progress transferProgress) error {
+func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folderUploadItem, resume bool, encoding textEncoding, progress transferProgress) error {
 	var offsets resumeOffsets
 	if resume {
 		var err error
@@ -420,7 +423,7 @@ func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folder
 		return errors.New("no longer a regular file")
 	}
 
-	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, offsets)
+	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, offsets, encoding)
 	if err != nil {
 		return err
 	}

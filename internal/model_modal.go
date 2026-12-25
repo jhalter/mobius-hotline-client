@@ -409,7 +409,7 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 				m.modalScreen.setJoining()
 			}
 			return m.queueSend(session, outboundTransaction{
-				tran:   m.agreedTransaction(),
+				tran:   m.agreedTransaction(session),
 				action: "accept server agreement",
 				result: func(err error) tea.Msg {
 					return SessionMsg{
@@ -531,9 +531,9 @@ func (m *Model) handleModalButtonClickedMsg(msg ModalButtonClickedMsg) tea.Cmd {
 
 // agreedTransaction accepts a 1.5+ server's agreement. It also gives the
 // server our name, icon and options.
-func (m *Model) agreedTransaction() hotline.Transaction {
+func (m *Model) agreedTransaction(session *ServerSession) hotline.Transaction {
 	return hotline.NewTransaction(hotline.TranAgreed,
-		hotline.NewField(hotline.FieldUserName, []byte(m.prefs.Username)),
+		hotline.NewField(hotline.FieldUserName, session.encoding.encode(m.prefs.Username)),
 		hotline.NewField(hotline.FieldUserIconID, append([]byte(nil), m.prefs.IconBytes()...)),
 		hotline.NewField(hotline.FieldUserFlags, []byte{0x00, 0x00}),
 		hotline.NewField(hotline.FieldOptions, userOptions(m.prefs)),

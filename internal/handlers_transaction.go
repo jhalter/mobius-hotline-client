@@ -355,7 +355,7 @@ func (m *Model) handleAgreementOverdue(session *ServerSession, overdue agreement
 	if session.offline || overdue.client != session.hlClient || !session.holdUntilAgreed || session.agreementSeen {
 		return nil
 	}
-	return m.sendRequest(session, "accept server agreement", m.agreedTransaction())
+	return m.sendRequest(session, "accept server agreement", m.agreedTransaction(session))
 }
 
 // usesLegacyLogin reports whether a login reply comes from a server that
@@ -580,7 +580,7 @@ func (m *Model) HandleGetNewsCatNameList(ctx context.Context, c *hotline.Client,
 			isBundle := catData.Type == hotline.NewsBundle
 
 			categories = append(categories, newsItem{
-				name:     hotlineText([]byte(catData.Name)),
+				name:     catData.Name,
 				isBundle: isBundle,
 			})
 		}

@@ -102,6 +102,7 @@ type serverConnectionRequest struct {
 	login       string
 	password    string
 	useTLS      bool
+	encoding    textEncoding
 	username    string
 	icon        []byte
 	// reached, if set, is called once the server is reached, before the
@@ -135,6 +136,7 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 		DisplayName:      request.displayName,
 		Address:          addr,
 		useTLS:           request.useTLS,
+		encoding:         request.encoding,
 		login:            request.login,
 		password:         request.password,
 		loginName:        request.username,

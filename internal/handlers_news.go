@@ -271,11 +271,11 @@ func (m *Model) handleNewsArticlePostedMsg(msg NewsArticlePostedMsg) tea.Cmd {
 	t := hotline.NewTransaction(hotline.TranPostNewsArt,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
 		hotline.NewField(hotline.FieldNewsArtID, parentIDBytes),
-		hotline.NewField(hotline.FieldNewsArtTitle, []byte(msg.Subject)),
+		hotline.NewField(hotline.FieldNewsArtTitle, session.encoding.encode(msg.Subject)),
 		hotline.NewField(hotline.FieldNewsArtFlags, []byte{0, 0}),
 		// Without its format, the original clients can't open the article.
 		hotline.NewField(hotline.FieldNewsArtDataFlav, []byte(hotline.NewsFlavor)),
-		hotline.NewField(hotline.FieldNewsArtData, []byte(msg.Body)),
+		hotline.NewField(hotline.FieldNewsArtData, session.encoding.encode(msg.Body)),
 	)
 
 	return m.submit(session, t, "post the article", submission{
@@ -296,7 +296,7 @@ func (m *Model) handleNewsBundleCreatedMsg(msg NewsBundleCreatedMsg) tea.Cmd {
 
 	t := hotline.NewTransaction(hotline.TranNewNewsFldr,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
-		hotline.NewField(hotline.FieldFileName, []byte(msg.Name)),
+		hotline.NewField(hotline.FieldFileName, session.encoding.encode(msg.Name)),
 	)
 
 	return m.submit(session, t, "create the bundle", submission{
@@ -317,7 +317,7 @@ func (m *Model) handleNewsCategoryCreatedMsg(msg NewsCategoryCreatedMsg) tea.Cmd
 
 	t := hotline.NewTransaction(hotline.TranNewNewsCat,
 		hotline.NewField(hotline.FieldNewsPath, pathBytes),
-		hotline.NewField(hotline.FieldNewsCatName, []byte(msg.Name)),
+		hotline.NewField(hotline.FieldNewsCatName, session.encoding.encode(msg.Name)),
 	)
 
 	return m.submit(session, t, "create the category", submission{
@@ -345,7 +345,7 @@ func (m *Model) handleLegacyNewsPostedMsg(msg LegacyNewsPostedMsg) tea.Cmd {
 	}
 	// Create and send the transaction
 	t := hotline.NewTransaction(hotline.TranOldPostNews,
-		hotline.NewField(hotline.FieldData, []byte(msg.Content)),
+		hotline.NewField(hotline.FieldData, session.encoding.encode(msg.Content)),
 	)
 
 	return m.submit(session, t, "post the message", submission{

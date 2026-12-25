@@ -41,11 +41,14 @@ type NewsCreateCategoryMsg struct{}
 
 // newsItem represents a category or bundle in the news hierarchy
 type newsItem struct {
-	name     string
-	isBundle bool // true = bundle (container), false = category (contains articles)
+	name     string // in the server's own bytes, which it is asked for by
+	isBundle bool   // true = bundle (container), false = category (contains articles)
 }
 
-func (i newsItem) FilterValue() string { return i.name }
+func (i newsItem) FilterValue() string { return i.label() }
+
+// label is the name as text to show.
+func (i newsItem) label() string { return hotlineText([]byte(i.name)) }
 
 // Cells renders the item as a row of the news table: its name, after an
 // emoji for its kind, and the kind. Bundle names are bold, like folders in
@@ -55,9 +58,9 @@ func (i newsItem) Cells() []string {
 	case i.name == "<- Back":
 		return []string{i.name, ""}
 	case i.isBundle:
-		return []string{"📦 " + lipgloss.NewStyle().Bold(true).Render(i.name), "Bundle"}
+		return []string{"📦 " + lipgloss.NewStyle().Bold(true).Render(i.label()), "Bundle"}
 	}
-	return []string{"📰 " + i.name, "Category"}
+	return []string{"📰 " + i.label(), "Category"}
 }
 
 // newsArticleItem represents an article in a category
@@ -396,7 +399,7 @@ func (s *NewsScreen) View() tea.View {
 func (s *NewsScreen) title() string {
 	title := "News"
 	for _, name := range s.newsPath {
-		title += " › " + name
+		title += " › " + hotlineText([]byte(name))
 	}
 	limit := max(s.width-12, 10)
 	width := ansi.StringWidth(title)

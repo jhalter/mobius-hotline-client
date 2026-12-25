@@ -222,7 +222,7 @@ func TestCreateInfoForkHasConsistentSize(t *testing.T) {
 		t.Fatalf("stat file: %v", err)
 	}
 
-	fork, err := m.createInfoFork(info)
+	fork, err := m.createInfoFork(info, sendMacRoman)
 	if err != nil {
 		t.Fatalf("createInfoFork() error = %v", err)
 	}
@@ -257,7 +257,7 @@ func TestSendFlattenedFileObjectSerializesDataFork(t *testing.T) {
 	}
 	conn := &recordingConn{}
 
-	upload, err := m.prepareFlattenedUpload(file, info, path, resumeOffsets{})
+	upload, err := m.prepareFlattenedUpload(file, info, path, resumeOffsets{}, sendMacRoman)
 	if err != nil {
 		t.Fatalf("prepareFlattenedUpload() error = %v", err)
 	}

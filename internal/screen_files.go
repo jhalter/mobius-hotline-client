@@ -391,7 +391,7 @@ func (s *FilesScreen) unfinishedUpload(name string) (fileItem, bool) {
 		return fileItem{}, false
 	}
 	for _, listed := range s.list.Items() {
-		if item, ok := listed.(fileItem); ok && item.fileType == "HTft" && (item.name == name || item.label == name) {
+		if item, ok := listed.(fileItem); ok && item.fileType == "HTft" && item.isNamed(name) {
 			return item, true
 		}
 	}
@@ -406,7 +406,7 @@ func (s *FilesScreen) showsWhole(name string, size int64) bool {
 	}
 	return slices.ContainsFunc(s.list.Items(), func(listed list.Item) bool {
 		item, ok := listed.(fileItem)
-		return ok && (item.name == name || item.label == name) && !item.isFolder && item.fileType != "HTft" && int64(item.size) >= size
+		return ok && item.isNamed(name) && !item.isFolder && item.fileType != "HTft" && int64(item.size) >= size
 	})
 }
 

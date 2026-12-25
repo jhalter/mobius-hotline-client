@@ -373,7 +373,7 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 			if session.legacyLogin {
 				return m, nil // it does not know TranAgreed
 			}
-			return m, m.sendRequest(session, "accept server agreement", m.agreedTransaction())
+			return m, m.sendRequest(session, "accept server agreement", m.agreedTransaction(session))
 		}
 		m.enqueueAgreement(session, sessionUpdate.text)
 		return m, m.showNextPendingAgreement()

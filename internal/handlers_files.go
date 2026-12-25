@@ -230,14 +230,15 @@ func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) t
 		return m.confirm(ModalTypeConfirm, "Resume the upload of "+singleLineText(name)+"?",
 			"The server has "+formatBytes(int64(part.size))+" of an unfinished upload with this name. "+
 				"Resume only if it is the same file. To start over, delete it from the server first.",
-			[]string{"Cancel", "Resume"}, func() tea.Cmd { return prepareUpload(sessionID, localPath, filePath, true) })
+			[]string{"Cancel", "Resume"}, func() tea.Cmd { return prepareUpload(sessionID, localPath, filePath, part.name) })
 	}
-	return prepareUpload(sessionID, localPath, filePath, false)
+	return prepareUpload(sessionID, localPath, filePath, "")
 }
 
 // prepareUpload returns the command that looks at the file or folder to upload.
-// resume asks the server to go on with an unfinished upload of a file.
-func prepareUpload(sessionID, localPath string, filePath []string, resume bool) tea.Cmd {
+// partName asks the server to go on with an unfinished upload of a file, which
+// it lists by that name.
+func prepareUpload(sessionID, localPath string, filePath []string, partName string) tea.Cmd {
 	return func() tea.Msg {
 		fileInfo, err := os.Stat(localPath)
 		if err != nil {
@@ -259,12 +260,13 @@ func prepareUpload(sessionID, localPath string, filePath []string, resume bool) 
 			}
 		}
 		return fileUploadPreparedMsg{
-			sessionID: sessionID,
-			localPath: localPath,
-			filePath:  filePath,
-			fileName:  filepath.Base(localPath),
-			fileSize:  fileInfo.Size(),
-			resume:    resume,
+			sessionID:  sessionID,
+			localPath:  localPath,
+			filePath:   filePath,
+			fileName:   filepath.Base(localPath),
+			fileSize:   fileInfo.Size(),
+			resume:     partName != "",
+			listedName: partName,
 		}
 	}
 }

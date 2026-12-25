@@ -334,7 +334,7 @@ func TestJoinServerConstructorsAndViews(t *testing.T) {
 	}{
 		{"default", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreen(m) }, JoinServerModeConnect, "Connect to Server", -1},
 		{"connect", func() (*JoinServerScreen, tea.Cmd) {
-			return NewJoinServerScreenForConnect("Display", "host:5500", "guest", "pw", true, m)
+			return NewJoinServerScreenForConnect(Bookmark{Name: "Display", Addr: "host:5500", Login: "guest", Password: "pw", TLS: true}, m)
 		}, JoinServerModeConnect, "Connect to Server", -1},
 		{"edit", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreenForEdit(bm, 3, m) }, JoinServerModeEditBookmark, "Edit Bookmark", 3},
 		{"create", func() (*JoinServerScreen, tea.Cmd) { return NewJoinServerScreenForCreate(m) }, JoinServerModeCreateBookmark, "New Bookmark", -1},
@@ -361,7 +361,7 @@ func TestJoinServerConstructorsAndViews(t *testing.T) {
 func TestJoinServerSubmitMessages(t *testing.T) {
 	m := newTestModel(t)
 
-	connect, _ := NewJoinServerScreenForConnect("Display", "host:5500", "", "pw", true, m)
+	connect, _ := NewJoinServerScreenForConnect(Bookmark{Name: "Display", Addr: "host:5500", Password: "pw", TLS: true}, m)
 	connect.saveBookmark = true
 	connectMsg := runCommandAs[JoinServerConnectMsg](t, connect.handleSubmit())
 	if connectMsg.Name != "Display" || connectMsg.Addr != "host:5500" || connectMsg.Login != hotline.GuestAccount || connectMsg.Password != "pw" || !connectMsg.TLS || !connectMsg.Save {
@@ -385,7 +385,7 @@ func TestJoinServerSubmitMessages(t *testing.T) {
 
 func TestJoinServerScreenUpdatesAndHelp(t *testing.T) {
 	m := newTestModel(t)
-	screen, _ := NewJoinServerScreenForConnect("", "host:5500", "guest", "", false, m)
+	screen, _ := NewJoinServerScreenForConnect(Bookmark{Addr: "host:5500", Login: "guest"}, m)
 	keys := newJoinServerKeyMap()
 	if len(keys.ShortHelp()) != 3 || len(keys.FullHelp()) != 1 || len(keys.FullHelp()[0]) != 3 {
 		t.Fatalf("join help shape = %d short, %#v full", len(keys.ShortHelp()), keys.FullHelp())
@@ -438,7 +438,7 @@ func TestJoinServerFormBuilders(t *testing.T) {
 	for _, mode := range []JoinServerMode{JoinServerModeConnect, JoinServerModeEditBookmark, JoinServerModeCreateBookmark} {
 		name, server, login, password := "name", "server", "login", "password"
 		useTLS, save := true, true
-		form := buildJoinServerForm(mode, &name, &server, &login, &password, &useTLS, &save)
+		form := buildJoinServerForm(mode, &name, &server, &login, &password, &useTLS, new(bool), &save)
 		if form == nil || form.Init() == nil || form.View() == "" {
 			t.Fatalf("mode %d form was not fully initialized", mode)
 		}

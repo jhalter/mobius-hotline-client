@@ -163,7 +163,7 @@ func (m *Model) handleChatSubjectSetAction(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// The server tells every member, us included, with a subject notice.
 	t := hotline.NewTransaction(hotline.TranSetChatSubject,
 		hotline.NewField(hotline.FieldChatID, set.ChatID.Bytes()),
-		hotline.NewField(hotline.FieldChatSubject, []byte(set.Subject)),
+		hotline.NewField(hotline.FieldChatSubject, session.encoding.encode(set.Subject)),
 	)
 	return m, m.sendRequest(session, "set private chat subject", t)
 }
@@ -531,7 +531,7 @@ func (m *Model) sendUserOptions(session *ServerSession) tea.Cmd {
 		return nil
 	}
 	t := hotline.NewTransaction(hotline.TranSetClientUserInfo,
-		hotline.NewField(hotline.FieldUserName, []byte(session.loginName)),
+		hotline.NewField(hotline.FieldUserName, session.encoding.encode(session.loginName)),
 		hotline.NewField(hotline.FieldUserIconID, append([]byte(nil), session.loginIcon...)),
 		hotline.NewField(hotline.FieldOptions, userOptions(m.prefs)),
 	)

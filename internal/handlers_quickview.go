@@ -237,7 +237,7 @@ func (m *Model) handleQuickviewSaveBookmarkMsg(msg QuickviewSaveBookmarkMsg) tea
 					return settings, false
 				}
 			}
-			settings.AddBookmark(bookmark.Name, bookmark.Addr, bookmark.Login, bookmark.Password, bookmark.TLS)
+			settings.AddBookmark(bookmark)
 			return settings, true
 		},
 		onSaved: func() tea.Cmd {

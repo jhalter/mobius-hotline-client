@@ -93,19 +93,21 @@ func (cp *Settings) IconBytes() []byte {
 	return iconBytes
 }
 
-func (cp *Settings) AddBookmark(name, addr, login, pass string, useTLS bool) {
-	cp.Bookmarks = append(cp.Bookmarks, Bookmark{Name: name, Addr: addr, Login: login, Password: pass, TLS: useTLS})
+func (cp *Settings) AddBookmark(bookmark Bookmark) {
+	cp.Bookmarks = append(cp.Bookmarks, bookmark)
 }
 
 // saveBookmark adds a bookmark, or, when there is already one of that name for
 // the server and login, such as from an earlier try, gives that one the new
-// password. Without a name, any for the server and login will do.
+// password and text encoding. Without a name, any for the server and login
+// will do.
 func (cp *Settings) saveBookmark(bookmark Bookmark) {
 	for i, saved := range cp.Bookmarks {
 		if sameBookmarkServer(saved, bookmark) && (bookmark.Name == "" || bookmark.Name == saved.Name) {
 			if bookmark.Password != "" {
 				cp.Bookmarks[i].Password = bookmark.Password
 			}
+			cp.Bookmarks[i].UTF8 = bookmark.UTF8
 			return
 		}
 	}

@@ -236,7 +236,7 @@ func TestFolderUploadEndsWhenTheServerClosesAfterTheLastFile(t *testing.T) {
 	collector := &messageCollector{}
 	m.messageSink = collector.send
 	conn := newScriptedTransferConn([]byte{0, 3, 0, 1})
-	if err := m.sendFolderItems(conn, root, "task", []folderUploadItem{{relPath: "file.txt", size: 4}}); err != nil {
+	if err := m.sendFolderItems(conn, root, "task", []folderUploadItem{{relPath: "file.txt", size: 4}}, sendMacRoman); err != nil {
 		t.Fatalf("sendFolderItems() = %v", err)
 	}
 	messages := collector.all()
@@ -334,7 +334,7 @@ func TestResumedUploadSendsTheRest(t *testing.T) {
 	conn := newScriptedTransferConn(nil)
 	dial := func(context.Context, string, string) (net.Conn, error) { return conn, nil }
 
-	status := m.performFileUploadWithDial("server:5500", "task", path, [4]byte{1}, resumeOffsets{data: 4}, dial).(taskStatusMsg)
+	status := m.performFileUploadWithDial("server:5500", "task", path, [4]byte{1}, resumeOffsets{data: 4}, sendMacRoman, dial).(taskStatusMsg)
 	if status.status != TaskCompleted {
 		t.Fatalf("status = %#v", status)
 	}
@@ -352,7 +352,7 @@ func TestResumedUploadSendsTheRest(t *testing.T) {
 	}
 
 	conn.writes.Reset()
-	status = m.performFileUploadWithDial("server:5500", "task", path, [4]byte{1}, resumeOffsets{data: 11}, dial).(taskStatusMsg)
+	status = m.performFileUploadWithDial("server:5500", "task", path, [4]byte{1}, resumeOffsets{data: 11}, sendMacRoman, dial).(taskStatusMsg)
 	if status.status != TaskFailed || !strings.Contains(status.err.Error(), "larger than this file") || conn.writes.Len() != 0 {
 		t.Fatalf("status = %#v after %d bytes", status, conn.writes.Len())
 	}
@@ -512,7 +512,7 @@ func TestFilesAreRefreshedOnceAnUploadIsSaved(t *testing.T) {
 			task := &Task{ID: "upload", FileName: "new.txt", TotalBytes: 10, Upload: true, SessionID: session.ID}
 			m.taskManager.Add(task)
 			start := m.startTransfer(session, task, func(dial dialContextFunc) tea.Msg {
-				return m.performFileUploadWithDial(serverAddr, task.ID, path, [4]byte{1}, resumeOffsets{}, dial)
+				return m.performFileUploadWithDial(serverAddr, task.ID, path, [4]byte{1}, resumeOffsets{}, sendMacRoman, dial)
 			})
 			done := start().(taskStatusMsg)
 			if done.status != TaskCompleted {

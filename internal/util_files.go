@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jhalter/hotline"
 	"github.com/jhalter/mobius-hotline-client/internal/style"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Files screen
@@ -39,6 +40,12 @@ func (i fileItem) displayName() string {
 		return i.label
 	}
 	return i.name
+}
+
+// isNamed reports whether the item has the name of a local file. macOS can
+// store an accent apart from its letter, which servers don't.
+func (i fileItem) isNamed(name string) bool {
+	return i.name == name || norm.NFC.String(i.label) == norm.NFC.String(name)
 }
 
 // sizeLabel is the size column: a file's size, or how many items a folder

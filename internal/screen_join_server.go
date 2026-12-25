@@ -52,6 +52,7 @@ type JoinServerConnectMsg struct {
 	Login    string
 	Password string
 	TLS      bool
+	UTF8     bool // see Bookmark
 	Save     bool // Save as bookmark
 }
 
@@ -61,6 +62,7 @@ type JoinServerBookmarkSavedMsg struct {
 	Login    string
 	Password string
 	TLS      bool
+	UTF8     bool     // see Bookmark
 	Index    int      // Index of bookmark being edited
 	Original Bookmark // The bookmark as it was
 }
@@ -71,6 +73,7 @@ type JoinServerBookmarkCreatedMsg struct {
 	Login    string
 	Password string
 	TLS      bool
+	UTF8     bool // see Bookmark
 }
 
 type JoinServerCancelledMsg struct{}
@@ -93,17 +96,18 @@ type JoinServerScreen struct {
 	login        string
 	password     string
 	useTLS       bool
+	utf8         bool
 	saveBookmark bool
 }
 
 // joinFormValues is what the user can change in the form.
 type joinFormValues struct {
 	name, server, login, password string
-	useTLS, saveBookmark          bool
+	useTLS, utf8, saveBookmark    bool
 }
 
 func (s *JoinServerScreen) values() joinFormValues {
-	return joinFormValues{s.name, s.server, s.login, s.password, s.useTLS, s.saveBookmark}
+	return joinFormValues{s.name, s.server, s.login, s.password, s.useTLS, s.utf8, s.saveBookmark}
 }
 
 // changed reports whether the user has changed anything in the form.
@@ -133,8 +137,18 @@ func validateServerAddress(addr string) error {
 	return nil
 }
 
+// newTextEncodingField asks how to send text to the server.
+func newTextEncodingField(utf8 *bool) huh.Field {
+	return newFormConfirm().
+		Key("encoding").
+		Title("Text Encoding").
+		Affirmative("UTF-8").
+		Negative("Mac Roman").
+		Value(utf8)
+}
+
 // buildJoinServerForm creates a Huh form based on the mode and initial values
-func buildJoinServerForm(mode JoinServerMode, name, server, login, password *string, useTLS, saveBookmark *bool) *huh.Form {
+func buildJoinServerForm(mode JoinServerMode, name, server, login, password *string, useTLS, utf8, saveBookmark *bool) *huh.Form {
 	var groups []*huh.Group
 
 	if mode == JoinServerModeEditBookmark || mode == JoinServerModeCreateBookmark {
@@ -172,6 +186,8 @@ func buildJoinServerForm(mode JoinServerMode, name, server, login, password *str
 				Affirmative("Yes").
 				Negative("No").
 				Value(useTLS),
+
+			newTextEncodingField(utf8),
 		))
 	} else {
 		// Connect mode: server, login, password, TLS, Save
@@ -202,6 +218,8 @@ func buildJoinServerForm(mode JoinServerMode, name, server, login, password *str
 				Affirmative("Yes").
 				Negative("No").
 				Value(useTLS),
+
+			newTextEncodingField(utf8),
 
 			newFormConfirm().
 				Key("save").
@@ -235,7 +253,7 @@ func NewJoinServerScreen(m *Model) (*JoinServerScreen, tea.Cmd) {
 }
 
 // NewJoinServerScreenForConnect creates a new screen pre-populated for connecting
-func NewJoinServerScreenForConnect(displayName, serverAddr, login, password string, useTLS bool, m *Model) (*JoinServerScreen, tea.Cmd) {
+func NewJoinServerScreenForConnect(server Bookmark, m *Model) (*JoinServerScreen, tea.Cmd) {
 	screen := &JoinServerScreen{
 		mode:                 JoinServerModeConnect,
 		editingBookmarkIndex: -1,
@@ -243,11 +261,12 @@ func NewJoinServerScreenForConnect(displayName, serverAddr, login, password stri
 		height:               m.height,
 		help:                 style.NewHelp(),
 		keys:                 newJoinServerKeyMap(),
-		name:                 displayName,
-		server:               serverAddr,
-		login:                login,
-		password:             password,
-		useTLS:               useTLS,
+		name:                 server.Name,
+		server:               server.Addr,
+		login:                server.Login,
+		password:             server.Password,
+		useTLS:               server.TLS,
+		utf8:                 server.UTF8,
 	}
 
 	return screen, screen.buildForm()
@@ -268,6 +287,7 @@ func NewJoinServerScreenForEdit(bm Bookmark, index int, m *Model) (*JoinServerSc
 		login:                bm.Login,
 		password:             bm.Password,
 		useTLS:               bm.TLS,
+		utf8:                 bm.UTF8,
 	}
 
 	return screen, screen.buildForm()
@@ -361,7 +381,7 @@ func (s *JoinServerScreen) buildForm() tea.Cmd {
 		opened := s.values()
 		s.opened = &opened
 	}
-	s.form = buildJoinServerForm(s.mode, &s.name, &s.server, &s.login, &s.password, &s.useTLS, &s.saveBookmark)
+	s.form = buildJoinServerForm(s.mode, &s.name, &s.server, &s.login, &s.password, &s.useTLS, &s.utf8, &s.saveBookmark)
 	cmd := s.form.Init()
 	s.fit = newFormFit(s.form, 50, 6)
 	s.form = s.fit.apply(s.form, s.width, s.height)
@@ -387,7 +407,7 @@ func (s *JoinServerScreen) handleSubmit() tea.Cmd {
 		login = hotline.GuestAccount
 	}
 	password := s.password
-	useTLS := s.useTLS
+	useTLS, utf8 := s.useTLS, s.utf8
 	saveBookmark := s.saveBookmark
 
 	switch s.mode {
@@ -400,6 +420,7 @@ func (s *JoinServerScreen) handleSubmit() tea.Cmd {
 				Login:    login,
 				Password: password,
 				TLS:      useTLS,
+				UTF8:     utf8,
 				Index:    index,
 				Original: original,
 			}
@@ -413,6 +434,7 @@ func (s *JoinServerScreen) handleSubmit() tea.Cmd {
 				Login:    login,
 				Password: password,
 				TLS:      useTLS,
+				UTF8:     utf8,
 			}
 		}
 
@@ -425,6 +447,7 @@ func (s *JoinServerScreen) handleSubmit() tea.Cmd {
 				Login:    login,
 				Password: password,
 				TLS:      useTLS,
+				UTF8:     utf8,
 				Save:     saveBookmark,
 			}
 		}

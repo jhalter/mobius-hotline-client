@@ -219,7 +219,9 @@ type fileUploadPreparedMsg struct {
 	isFolder  bool
 	items     []folderUploadItem // folder contents, parents before children
 	resume    bool               // ask the server to go on from the part it has
-	err       error
+	// listedName is the name that the server lists that part by.
+	listedName string
+	err        error
 }
 
 type downloadReplyMsg struct {

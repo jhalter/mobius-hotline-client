@@ -6,7 +6,36 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/unicode/norm"
 )
+
+// textEncoding is how a session sends text to its server. Nothing in the
+// protocol says which one a server or its users read.
+type textEncoding bool
+
+const (
+	// sendMacRoman is what the original servers and clients read, and
+	// Mobius too, by default.
+	sendMacRoman textEncoding = false
+	// sendUTF8 is for servers whose users all have clients that read it.
+	sendUTF8 textEncoding = true
+)
+
+// encode returns text as it is sent to a server. Text with a character that
+// Mac Roman lacks, such as an emoji, is sent as UTF-8 all the same, for the
+// clients that can show it. Names the server gave us must go back to it in
+// its own bytes, so they never pass through here.
+func (e textEncoding) encode(text string) []byte {
+	if e == sendUTF8 {
+		return []byte(text)
+	}
+	// macOS can store an accent apart from its letter, which Mac Roman can't.
+	encoded, err := charmap.Macintosh.NewEncoder().String(norm.NFC.String(text))
+	if err != nil {
+		return []byte(text)
+	}
+	return []byte(encoded)
+}
 
 // hotlineText turns text from a Hotline server into a string for display:
 // it decodes it (see decodeHotlineText) and removes anything the terminal

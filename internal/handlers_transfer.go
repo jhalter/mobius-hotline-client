@@ -312,7 +312,11 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// it saturates instead of wrapping.
 	sizeBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(sizeBytes, uint32(min(prepared.fileSize, math.MaxUint32)))
-	fields := []hotline.Field{hotline.NewField(hotline.FieldFileName, []byte(prepared.fileName))}
+	fileName := session.encoding.encode(prepared.fileName)
+	if prepared.resume {
+		fileName = []byte(prepared.listedName)
+	}
+	fields := []hotline.Field{hotline.NewField(hotline.FieldFileName, fileName)}
 	if prepared.resume {
 		// The size is of a whole file only.
 		fields = append(fields, hotline.NewField(hotline.FieldFileTransferOptions, resumeTransferOption))
@@ -462,14 +466,15 @@ func (m *Model) handleUploadReplyForSession(session *ServerSession, uploadReply 
 	}
 
 	localPath := task.LocalPath
+	encoding := session.encoding
 	if task.IsFolder {
 		items := task.uploadItems
 		task.uploadItems = nil
 		return m, m.startTransfer(session, task, func(dialContext dialContextFunc) tea.Msg {
-			return m.performFolderUploadWithDial(serverAddr, taskID, localPath, items, uploadReply.refNum, dialContext)
+			return m.performFolderUploadWithDial(serverAddr, taskID, localPath, items, uploadReply.refNum, encoding, dialContext)
 		})
 	}
 	return m, m.startTransfer(session, task, func(dialContext dialContextFunc) tea.Msg {
-		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply.refNum, uploadReply.resume, dialContext)
+		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply.refNum, uploadReply.resume, encoding, dialContext)
 	})
 }

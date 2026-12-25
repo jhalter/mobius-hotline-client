@@ -48,6 +48,7 @@ func sessionServer(session *ServerSession) Bookmark {
 		Login:    session.login,
 		Password: session.password,
 		TLS:      session.useTLS,
+		UTF8:     session.encoding == sendUTF8,
 	}
 }
 
@@ -204,6 +205,7 @@ func (m *Model) connectInBackground(server Bookmark, replaces string) tea.Cmd {
 		login:       server.Login,
 		password:    server.Password,
 		useTLS:      server.TLS,
+		encoding:    textEncoding(server.UTF8),
 		username:    m.prefs.Username,
 		icon:        append([]byte(nil), m.prefs.IconBytes()...),
 	}
