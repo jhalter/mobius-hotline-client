@@ -366,6 +366,36 @@ func TestRenamingAnAccountNamesTheOldLogin(t *testing.T) {
 	}
 }
 
+func TestEditingAnAccountNamesItsLogin(t *testing.T) {
+	// 1.9.1 refuses an edit without the login as a duplicate new account.
+	request, err := accountUpdate(AccountsSaveMsg{Login: "alice", OriginalLogin: "alice", Name: "Alice"}, textEncoding(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := accountFields(t, request)
+	if got := string(hotline.Obfuscate(fields[hotline.FieldData])); got != "alice" {
+		t.Fatalf("existing login = %q, want alice", got)
+	}
+}
+
+func TestAccountPasswordIsTheOneItsOwnerLogsInWith(t *testing.T) {
+	for name, msg := range map[string]AccountsSaveMsg{
+		"new account":      {Login: "alice", Password: "secret", PasswordChanged: true, IsNew: true},
+		"existing account": {Login: "alice", OriginalLogin: "alice", Password: "secret", PasswordChanged: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			request, err := accountUpdate(msg, textEncoding(false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A client logs in with the password obfuscated.
+			if got, want := accountFields(t, request)[hotline.FieldUserPassword], hotline.Obfuscate([]byte("secret")); !bytes.Equal(got, want) {
+				t.Fatalf("password = %x, want %x", got, want)
+			}
+		})
+	}
+}
+
 func TestNewAccountWithoutAPassword(t *testing.T) {
 	m, session, conn := submitModel(t)
 	submitCases()[0].open(t, m, session)
@@ -472,9 +502,10 @@ func TestEditingAnAccountKeepsAMacRomanLogin(t *testing.T) {
 	play(t, m, specialKey(tea.KeyEnter))
 	sent := lastOfType(t, conn, hotline.TranUpdateUser)
 	obfuscated := hotline.Obfuscate([]byte("caf\x8e"))
-	if len(sent.Fields) != 1 || bytes.Count(sent.Fields[0].Data, obfuscated) != 1 ||
-		bytes.Count(sent.Fields[0].Data, hotline.Obfuscate([]byte("caf"))) != 1 {
-		t.Fatalf("sent %v, want the login once, as it was", sent.Fields)
+	// Once to say which account it is, and once as its login from now on.
+	if len(sent.Fields) != 1 || bytes.Count(sent.Fields[0].Data, obfuscated) != 2 ||
+		bytes.Count(sent.Fields[0].Data, hotline.Obfuscate([]byte("caf"))) != 2 {
+		t.Fatalf("sent %v, want the login twice, as it was", sent.Fields)
 	}
 
 	screen.editedLogin = "cafés"

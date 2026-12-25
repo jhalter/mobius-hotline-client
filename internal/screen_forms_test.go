@@ -260,7 +260,7 @@ func TestAccountCommandsSerializeTransactions(t *testing.T) {
 				Password:        "secret",
 				PasswordChanged: true,
 			},
-			wantPasswordData: []byte("secret"),
+			wantPasswordData: hotline.Obfuscate([]byte("secret")),
 			wantPassword:     true,
 		},
 		{
@@ -303,7 +303,7 @@ func TestAccountCommandsSerializeTransactions(t *testing.T) {
 			if tc.wantPassword && !containsPassword {
 				t.Fatalf("account payload omitted password marker %x: %x", tc.wantPasswordData, data)
 			}
-			if !tc.wantPassword && bytes.Contains(data, []byte("secret")) {
+			if !tc.wantPassword && bytes.Contains(data, hotline.Obfuscate([]byte("secret"))) {
 				t.Fatalf("password unexpectedly serialized: %x", data)
 			}
 		})

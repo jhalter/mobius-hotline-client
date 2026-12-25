@@ -357,9 +357,10 @@ func (m *Model) HandleListUsers(ctx context.Context, c *hotline.Client, t *hotli
 // accountUpdate is the request that creates or changes an account.
 func accountUpdate(msg AccountsSaveMsg, encoding textEncoding) (hotline.Transaction, error) {
 	var subFields []hotline.Field
-	// To rename an account, the server needs its old login too. Without it,
-	// the new login makes a second account.
-	if !msg.IsNew && msg.OriginalLogin != "" && msg.OriginalLogin != msg.Login {
+	// The login the account has now marks this as a change to it. Without it,
+	// Hotline 1.9.1 takes the request for a new account, and every server does
+	// if the login is being changed.
+	if !msg.IsNew && msg.OriginalLogin != "" {
 		subFields = append(subFields,
 			hotline.NewField(hotline.FieldData, hotline.Obfuscate([]byte(msg.OriginalLogin))))
 	}
@@ -369,13 +370,14 @@ func accountUpdate(msg AccountsSaveMsg, encoding textEncoding) (hotline.Transact
 		hotline.NewField(hotline.FieldUserAccess, msg.AccessBits[:]),
 	)
 
-	// An account sent without the password field has no password. A single
-	// zero byte leaves the password of an existing account as it is, but
-	// would become the password of a new one.
+	// The password is obfuscated, as it is when someone logs in with it: the
+	// server compares the two. An account sent without the password field has
+	// no password. A single zero byte leaves the password of an existing
+	// account as it is, but would become the password of a new one.
 	switch {
 	case msg.Password != "":
 		subFields = append(subFields,
-			hotline.NewField(hotline.FieldUserPassword, []byte(msg.Password)))
+			hotline.NewField(hotline.FieldUserPassword, hotline.Obfuscate([]byte(msg.Password))))
 	case !msg.PasswordChanged && !msg.IsNew:
 		subFields = append(subFields,
 			hotline.NewField(hotline.FieldUserPassword, []byte{0}))
