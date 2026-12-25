@@ -142,8 +142,8 @@ func TestConnectServerExplainsAClosedPort(t *testing.T) {
 	}
 }
 
-// Mobius sends a banned client a message, then hangs up without replying to
-// the login.
+// Older versions of Mobius send a banned client a message, then hang up
+// without replying to the login. We say what the 1.9 client does.
 func TestConnectServerExplainsAHangUpDuringLogin(t *testing.T) {
 	addr := loginServer(t, func(conn net.Conn, _ *hotline.Transaction) {
 		message, _ := hotline.NewTransaction(hotline.TranServerMsg, hotline.NewField(hotline.FieldData, []byte("You are banned"))).MarshalBinary()
@@ -151,8 +151,15 @@ func TestConnectServerExplainsAHangUpDuringLogin(t *testing.T) {
 		_ = conn.Close()
 	})
 	attempt := newTestModel(t).connectServer(t.Context(), testConnectRequest(addr, false), defaultDialContext)
-	if attempt.err == nil || !strings.HasPrefix(attempt.err.Error(), "Test closed the connection before you were logged in.") {
+	if attempt.err == nil || attempt.err.Error() != "The connection with the server has been closed. Try connecting later." {
 		t.Fatalf("connect error = %v", attempt.err)
+	}
+
+	m := newTestModel(t)
+	attempt.attemptID = startTestConnectAttempt(m)
+	_, _ = m.Update(attempt)
+	if title := m.modalScreen.GetTitle(); title != "Connection Closed" {
+		t.Fatalf("title = %q", title)
 	}
 }
 

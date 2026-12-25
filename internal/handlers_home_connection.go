@@ -324,8 +324,12 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 	}
 	if attemptMsg.err != nil || attemptMsg.session == nil {
 		m.endConnectAttempt(attemptMsg.attemptID)
-		errorText := "Connection completed without a session"
+		title, errorText := "Connection Error", "Connection completed without a session"
 		if attemptMsg.err != nil {
+			var failure *serverConnectError
+			if errors.As(attemptMsg.err, &failure) {
+				title = failure.title
+			}
 			errorText = attemptMsg.err.Error()
 			m.logger.Error("Server connection failed", "text", errorText, "err", errors.Unwrap(attemptMsg.err))
 		}
@@ -336,7 +340,7 @@ func (m *Model) handleServerConnectionAttemptMsg(msg tea.Msg) (tea.Model, tea.Cm
 			// queueing the failure.
 			m.retireConnectionLoadingScreen()
 		}
-		return m, m.showOrDeferGlobalModal(ModalTypeError, "Connection Error", errorText, []string{"OK"})
+		return m, m.showOrDeferGlobalModal(ModalTypeError, title, errorText, []string{"OK"})
 	}
 
 	// Commands only construct logged-in sessions. The update loop owns adding

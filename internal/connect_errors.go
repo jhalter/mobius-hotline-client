@@ -78,10 +78,11 @@ func trackerListingError(addr string, err error) errorMsg {
 var errConnectCancelled = errors.New("connection cancelled")
 
 // serverConnectError is a failed attempt to connect to a server. Its text is
-// for the user and names the server; err is the cause, for the log.
+// for the user and goes under title; err is the cause, for the log.
 type serverConnectError struct {
-	text string
-	err  error
+	title string
+	text  string
+	err   error
 }
 
 func (e *serverConnectError) Error() string { return e.text }
@@ -104,7 +105,7 @@ func connectAttemptError(ctx context.Context, request serverConnectionRequest, s
 	}
 	name := singleLineText(request.displayName)
 	var refused *hotline.ReplyError
-	var text string
+	title, text := "Connection Error", ""
 	switch {
 	case step == stepDial:
 		text = dialTarget{
@@ -123,13 +124,14 @@ func connectAttemptError(ctx context.Context, request serverConnectionRequest, s
 	case isTimeout(err):
 		text = fmt.Sprintf("%s answered, but took too long to log you in.\n\nTry again later, or check the server address and the Use TLS setting.", name)
 	case isHangUp(err):
-		// Servers hang up on a banned or surplus client, and on one that uses
-		// TLS when they do not or the other way around.
-		text = fmt.Sprintf("%s closed the connection before you were logged in.\n\nIt may be full, or may have banned you. If neither, check the server address and the Use TLS setting.", name)
+		// Servers hang up without a word on a client over their limit of
+		// connections. This is what the 1.9 client says.
+		title = "Connection Closed"
+		text = "The connection with the server has been closed. Try connecting later."
 	default:
 		text = fmt.Sprintf("%s answered, but not as a Hotline server should.\n\nCheck the server address and the Use TLS setting.", name)
 	}
-	return &serverConnectError{text: text, err: err}
+	return &serverConnectError{title: title, text: text, err: err}
 }
 
 // loginRefusedText describes a login the server refused, in the server's

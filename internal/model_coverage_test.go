@@ -401,7 +401,7 @@ func TestConnectServerReportsLocalDialFailures(t *testing.T) {
 			if useTLS && !strings.Contains(attempt.err.Error(), "Could not make a secure connection to Local") {
 				t.Fatalf("TLS error = %q", attempt.err)
 			}
-			if !useTLS && !strings.Contains(attempt.err.Error(), "Local closed the connection before you were logged in") {
+			if !useTLS && !strings.Contains(attempt.err.Error(), "The connection with the server has been closed.") {
 				t.Fatalf("plain error = %q", attempt.err)
 			}
 		})
