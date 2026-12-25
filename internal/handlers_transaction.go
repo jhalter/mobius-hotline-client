@@ -24,7 +24,7 @@ var ignoredErrorMessages = []string{
 // Returns true if an error was found, false otherwise.
 func (m *Model) checkTransactionError(ctx context.Context, t *hotline.Transaction) bool {
 	if t.ErrorCode != 0 {
-		errorText := hotlineText(t.Field(hotline.FieldError).Data)
+		errorText := strings.ReplaceAll(hotlineText(t.Field(hotline.FieldError).Data), "\r", "\n")
 
 		// Check if this error should be ignored
 		for _, ignored := range ignoredErrorMessages {

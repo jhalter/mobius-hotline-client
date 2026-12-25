@@ -55,9 +55,16 @@ func TestTransactionErrorsAreEmittedUnlessIgnored(t *testing.T) {
 	tests := []struct {
 		name      string
 		message   string
+		want      string
 		wantCount int
 	}{
-		{name: "reported", message: "permission denied", wantCount: 1},
+		{name: "reported", message: "permission denied", want: "permission denied", wantCount: 1},
+		{
+			name:      "Mac line breaks and quotation marks",
+			message:   "Cannot move \xd2x\xd3:\rDisk is damaged.\rID 4/106",
+			want:      "Cannot move “x”:\nDisk is damaged.\nID 4/106",
+			wantCount: 1,
+		},
 		{name: "ignored compatibility error", message: "Uh, no.", wantCount: 0},
 	}
 
@@ -83,8 +90,8 @@ func TestTransactionErrorsAreEmittedUnlessIgnored(t *testing.T) {
 			}
 			if tt.wantCount == 1 {
 				got, ok := onlyScopedMessage(t, messages, "error-origin").(errorMsg)
-				if !ok || got.text != tt.message {
-					t.Fatalf("scoped error = %#v, want %q", got, tt.message)
+				if !ok || got.text != tt.want {
+					t.Fatalf("scoped error = %#v, want %q", got, tt.want)
 				}
 			}
 		})
