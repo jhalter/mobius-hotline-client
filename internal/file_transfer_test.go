@@ -71,7 +71,7 @@ func TestResolveDownloadPathAvoidsOrphanedSidecar(t *testing.T) {
 
 func TestResolveDownloadPathRejectsTraversal(t *testing.T) {
 	dir := t.TempDir()
-	for _, fileName := range []string{"", ".", "..", "../escape", "sub/file", `sub\file`, filepath.Join(string(filepath.Separator), "tmp", "escape")} {
+	for _, fileName := range []string{"", ".", "..", "../escape", `..\escape`, "sub/../../escape", "bad\x00name"} {
 		t.Run(fileName, func(t *testing.T) {
 			if path, err := resolveDownloadPath(dir, fileName, true); err == nil {
 				t.Fatalf("resolveDownloadPath(%q) = %q, want error", fileName, path)

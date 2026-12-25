@@ -148,6 +148,8 @@ Bookmarks:
 
 Text you send, including file names, goes out in Mac Roman, which classic clients and servers read. Text with a character that Mac Roman lacks, such as an emoji, goes out as UTF-8. If everyone on a server uses a client that reads only UTF-8, set Text Encoding to UTF-8 in its bookmark, or add `UTF8: true` to it here. Text you receive is shown correctly either way.
 
+Names on classic Macs can contain slashes. The client saves a file that a server calls `AC/DC` as `AC:DC`, which the Finder shows as `AC/DC`, and uploads it as `AC/DC` again. On Windows it is saved as `AC_DC`.
+
 When you quit while connected, the client saves the servers you are on, with their logins and passwords, as `LastServers`, in the same form as bookmarks. Quitting with no servers open leaves the saved list as it is.
 
 Bookmark passwords are stored in plain text. The client writes the file with owner-only (`0600`) permissions.

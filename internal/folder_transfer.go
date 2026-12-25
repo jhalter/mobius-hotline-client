@@ -64,16 +64,6 @@ func writeFolderAction(w io.Writer, action hotline.FolderAction) error {
 	return writeFull(w, action.Bytes())
 }
 
-// validateFolderItemName rejects names that could escape the folder they are
-// created in or that the local filesystem cannot represent.
-func validateFolderItemName(name string) error {
-	if name == "" || name == "." || name == ".." ||
-		strings.ContainsAny(name, "/\\\x00") || !filepath.IsLocal(name) {
-		return fmt.Errorf("unsafe item name %q", name)
-	}
-	return nil
-}
-
 func readFolderItemHeader(r io.Reader) (folderDownloadItem, error) {
 	sizeBytes := make([]byte, 2)
 	if _, err := io.ReadFull(r, sizeBytes); err != nil {
@@ -102,8 +92,8 @@ func readFolderItemHeader(r io.Reader) (folderDownloadItem, error) {
 		if len(rest) < 3+nameLength {
 			return folderDownloadItem{}, errors.New("item path is truncated")
 		}
-		name := decodeHotlineText(rest[3 : 3+nameLength])
-		if err := validateFolderItemName(name); err != nil {
+		name, err := localFileName(rest[3 : 3+nameLength])
+		if err != nil {
 			return folderDownloadItem{}, err
 		}
 		item.segments = append(item.segments, name)
@@ -111,6 +101,11 @@ func readFolderItemHeader(r io.Reader) (folderDownloadItem, error) {
 	}
 	if len(rest) != 0 {
 		return folderDownloadItem{}, fmt.Errorf("item header has %d trailing bytes", len(rest))
+	}
+	// Each name is a single one, so this can't fail. Check the result too, as
+	// it decides where the server's data is written.
+	if path := filepath.Join(item.segments...); !filepath.IsLocal(path) {
+		return folderDownloadItem{}, fmt.Errorf("unsafe path %q", path)
 	}
 	return item, nil
 }
@@ -351,7 +346,7 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 	for index, item := range items {
 		header := hotline.FolderItemHeader{IsFolder: item.isDir}
 		for _, name := range strings.Split(item.relPath, "/") {
-			header.Path = append(header.Path, string(encoding.encode(name)))
+			header.Path = append(header.Path, string(encoding.encode(toServerName(name))))
 		}
 		headerBytes, err := header.MarshalBinary()
 		if err != nil {

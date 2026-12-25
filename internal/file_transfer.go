@@ -581,15 +581,15 @@ func (m *Model) copyWithTaskProgress(dst io.Writer, src io.Reader, size int64, p
 	return nil
 }
 
-// resolveDownloadPath picks where a download is stored: under the name that
-// the server gave, as text, or another one when that is taken. With avoidSidecar, a name also counts as taken when its
-// AppleDouble sidecar exists, so a download with a resource fork never
-// collides with a sidecar left behind by an earlier one.
+// resolveDownloadPath picks where a download is stored: under the local form
+// of the name that the server gave, or another one when that is taken. With
+// avoidSidecar, a name also counts as taken when its AppleDouble sidecar
+// exists, so a download with a resource fork never collides with a sidecar
+// left behind by an earlier one.
 func resolveDownloadPath(downloadDir, fileName string, avoidSidecar bool) (string, error) {
-	fileName = decodeHotlineText([]byte(fileName))
-	if fileName == "" || fileName == "." || fileName == ".." ||
-		filepath.IsAbs(fileName) || strings.ContainsAny(fileName, `/\`) {
-		return "", fmt.Errorf("unsafe file name %q", fileName)
+	fileName, err := localFileName([]byte(fileName))
+	if err != nil {
+		return "", err
 	}
 
 	ext := filepath.Ext(fileName)
@@ -965,7 +965,7 @@ func (m *Model) createInfoFork(fileInfo os.FileInfo, encoding textEncoding) ([]b
 	mTime := hotline.NewFileTime(fileInfo.ModTime())
 
 	// Create the information fork using the hotline library constructor
-	infoFork := hotline.NewInfoFork(string(encoding.encode(fileInfo.Name())), mTime, ft)
+	infoFork := hotline.NewInfoFork(string(encoding.encode(toServerName(fileInfo.Name()))), mTime, ft)
 
 	return serializeInfoFork(infoFork)
 }

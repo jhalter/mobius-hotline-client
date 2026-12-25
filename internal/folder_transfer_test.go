@@ -126,8 +126,8 @@ func TestFolderDownloadRejectsUnsafeAndTruncatedItems(t *testing.T) {
 		response  []byte
 		wantError string
 	}{
-		{name: "parent traversal", response: testItemHeader(0, "..", "escape.txt"), wantError: "unsafe item name"},
-		{name: "separator in name", response: testItemHeader(0, "a/b"), wantError: "unsafe item name"},
+		{name: "parent traversal", response: testItemHeader(0, "..", "escape.txt"), wantError: "unsafe name"},
+		{name: "path in name", response: testItemHeader(0, "a/../../b"), wantError: "unsafe name"},
 		{name: "empty path", response: testItemHeader(1), wantError: "empty path"},
 		{name: "truncated path", response: []byte{0, 6, 0, 0, 0, 1, 0, 0}, wantError: "truncated"},
 		{name: "short header", response: []byte{0, 2, 0, 0}, wantError: "at least 4"},

@@ -225,7 +225,7 @@ func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) t
 
 	// A server refuses a file it has part of, unless asked to go on with it.
 	// Only the name says that it is the same file, so that is up to the user.
-	name := filepath.Base(localPath)
+	name := toServerName(filepath.Base(localPath))
 	if part, ok := session.filesScreen.unfinishedUpload(name); ok {
 		return m.confirm(ModalTypeConfirm, "Resume the upload of "+singleLineText(name)+"?",
 			"The server has "+formatBytes(int64(part.size))+" of an unfinished upload with this name. "+
@@ -253,7 +253,7 @@ func prepareUpload(sessionID, localPath string, filePath []string, partName stri
 				sessionID: sessionID,
 				localPath: localPath,
 				filePath:  filePath,
-				fileName:  filepath.Base(localPath),
+				fileName:  toServerName(filepath.Base(localPath)),
 				fileSize:  totalSize,
 				isFolder:  true,
 				items:     items,
@@ -263,7 +263,7 @@ func prepareUpload(sessionID, localPath string, filePath []string, partName stri
 			sessionID:  sessionID,
 			localPath:  localPath,
 			filePath:   filePath,
-			fileName:   filepath.Base(localPath),
+			fileName:   toServerName(filepath.Base(localPath)),
 			fileSize:   fileInfo.Size(),
 			resume:     partName != "",
 			listedName: partName,
