@@ -458,29 +458,19 @@ func TestNewsArticlesNameTheirFormat(t *testing.T) {
 		t.Errorf("posted in format %q", got)
 	}
 
-	// Our articles used to have no format, and are found on a second try.
 	runOutbox(t, m, session, m.handleNewsRequestArticleMsg(NewsRequestArticleMsg{Path: []string{"General"}, ArticleID: 7}))
 	if got := format(hotline.TranGetNewsArtData); got != "text/plain" {
 		t.Errorf("asked for format %q", got)
 	}
-	refuse := func() tea.Cmd {
-		return m.reducePanelRefused(session, panelRefusedMsg{txID: session.pendingArticle.txID, text: "no such article"})
-	}
-	runOutbox(t, m, session, refuse())
-	retry := lastOfType(t, conn, hotline.TranGetNewsArtData)
-	if got := format(hotline.TranGetNewsArtData); got != "" {
-		t.Errorf("asked again for format %q", got)
-	}
-	if id := retry.Field(hotline.FieldNewsArtID).Data; !bytes.Equal(id, []byte{0, 0, 0, 7}) {
-		t.Errorf("asked again for article % x", id)
-	}
-	if m.CurrentScreen() == ScreenModal {
-		t.Fatal("the first refusal was shown")
-	}
 
-	refuse()
+	// A refusal is shown at once: the article is not asked for again.
+	asked := countOfType(t, conn, hotline.TranGetNewsArtData)
+	runOutbox(t, m, session, m.reducePanelRefused(session, panelRefusedMsg{txID: session.pendingArticle.txID, text: "no such article"}))
+	if got := countOfType(t, conn, hotline.TranGetNewsArtData); got != asked {
+		t.Errorf("asked %d more times after the refusal", got-asked)
+	}
 	if session.pendingArticle.txID != 0 || m.CurrentScreen() != ScreenModal {
-		t.Fatalf("after the second refusal: pending %+v, screen %v", session.pendingArticle, m.CurrentScreen())
+		t.Fatalf("after the refusal: pending %+v, screen %v", session.pendingArticle, m.CurrentScreen())
 	}
 }
 

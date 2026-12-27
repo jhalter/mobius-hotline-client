@@ -130,9 +130,6 @@ type articleRequest struct {
 	txID      uint32
 	articleID uint32
 	path      []string
-	// anyFormat is set once the server refused the article in the usual
-	// format, and it was asked for without one.
-	anyFormat bool
 }
 
 func (m *Model) handleNewsNavigateToCategoryMsg(msg NewsNavigateToCategoryMsg) tea.Cmd {
@@ -190,8 +187,8 @@ func (m *Model) handleNewsRequestArticleMsg(msg NewsRequestArticleMsg) tea.Cmd {
 }
 
 // requestArticle asks for a news article. Hotline Server 1.9.1 only gives an
-// article to a request that names the format it was posted in. Ours had none
-// up to v0.10.0, so an article that is refused is asked for again without one.
+// article to a request that names the format it was posted in, and so does
+// Mobius.
 func (m *Model) requestArticle(session *ServerSession, request articleRequest) tea.Cmd {
 	articleIDBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(articleIDBytes, request.articleID)
@@ -199,10 +196,8 @@ func (m *Model) requestArticle(session *ServerSession, request articleRequest) t
 	t := hotline.NewTransaction(hotline.TranGetNewsArtData,
 		hotline.NewField(hotline.FieldNewsPath, encodeNewsPath(request.path)),
 		hotline.NewField(hotline.FieldNewsArtID, articleIDBytes),
+		hotline.NewField(hotline.FieldNewsArtDataFlav, []byte(hotline.NewsFlavor)),
 	)
-	if !request.anyFormat {
-		t.Fields = append(t.Fields, hotline.NewField(hotline.FieldNewsArtDataFlav, []byte(hotline.NewsFlavor)))
-	}
 	t.ID = session.newRequestID()
 	request.txID = t.ID
 	session.pendingArticle = request

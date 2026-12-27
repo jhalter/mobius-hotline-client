@@ -178,10 +178,6 @@ func (m *Model) reducePanelRefused(session *ServerSession, refused panelRefusedM
 		}
 	}
 	if article := session.pendingArticle; article.txID == refused.txID && refused.txID != 0 {
-		if !refused.unsent && !article.anyFormat {
-			article.anyFormat = true
-			return m.requestArticle(session, article)
-		}
 		session.pendingArticle = articleRequest{}
 		session.newsScreen.setLoading(false)
 		waiting = true
