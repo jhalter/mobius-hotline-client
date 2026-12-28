@@ -73,7 +73,9 @@ func (d columnDelegate) row(cells []string, widths []int, styles func(col int) l
 	for i, column := range d.columns {
 		cell := ""
 		if i < len(cells) {
-			cell = cells[i]
+			// A line break in a cell would spill the row over the ones
+			// around it, and a carriage return would print over its start.
+			cell = joinLines(cells[i])
 		}
 		parts[i] = styles(i).
 			Width(widths[i]).

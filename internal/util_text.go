@@ -88,7 +88,13 @@ func terminalSafeText(s string) string {
 // such as a tab label or the window title: line breaks and tabs become
 // spaces.
 func singleLineText(s string) string {
-	s = terminalSafeText(s)
+	return joinLines(terminalSafeText(s))
+}
+
+// joinLines turns the line breaks and tabs of s into spaces. Unlike
+// singleLineText it leaves escape sequences alone, so it suits text that is
+// already styled.
+func joinLines(s string) string {
 	return strings.Map(func(r rune) rune {
 		switch r {
 		case '\t', '\n', '\r':
