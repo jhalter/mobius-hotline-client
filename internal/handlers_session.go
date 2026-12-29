@@ -175,6 +175,11 @@ func (m *Model) handleSessionMsg(msg SessionMsg) (tea.Model, tea.Cmd) {
 	case errorMsg:
 		return m, m.reduceSessionError(session, sessionUpdate)
 
+	case searchAnswered:
+		if screen := session.filesScreen; screen != nil && screen.search == sessionUpdate.panel {
+			screen.search.accept(sessionUpdate)
+		}
+
 	case filesMsg:
 		m.reduceFilesMessage(session, sessionUpdate)
 

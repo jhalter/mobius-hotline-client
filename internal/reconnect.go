@@ -332,6 +332,9 @@ func (s *ServerSession) resume(old *ServerSession) {
 	s.accountsScreen = old.accountsScreen
 	s.accountEditScreen = old.accountEditScreen
 	s.filesScreen = old.filesScreen
+	if s.filesScreen != nil {
+		s.filesScreen.bindSearch(s)
+	}
 	s.messageBoardScreen = old.messageBoardScreen
 	s.composeMessageScreen = old.composeMessageScreen
 	s.quickviewScreen = old.quickviewScreen

@@ -88,6 +88,7 @@ func (m *Model) handleServerOpenFilesMsg() tea.Cmd {
 		return nil
 	}
 	session.filesScreen = NewFilesScreen(m)
+	session.filesScreen.bindSearch(session)
 	m.PushScreen(ScreenFiles)
 	return m.requestFileList(session, nil)
 }

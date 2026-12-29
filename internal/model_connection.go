@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"crypto/tls"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,6 +96,7 @@ func getSessionIDFromContext(ctx context.Context) string {
 }
 
 type serverConnectionRequest struct {
+	searchServers []string
 	// sessionID is the session to make, or "" for a new one.
 	sessionID   string
 	displayName string
@@ -165,11 +167,15 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 	session.noteTraffic(time.Now())
 	// The session sends its own keepalives when the connection goes quiet
 	// (keepalive.go), so it counts the traffic that crosses the connection.
+	offered := hotline.LargeFiles
+	if slices.Contains(request.searchServers, addr) {
+		offered |= hotline.CapabilityFileSearch
+	}
 	client, err := hotline.NewClient(ctx, trafficConn{Conn: conn, session: session}, hotline.Config{
 		// A name and icon here would make 1.9.1 take us for an older client
 		// and refuse TranAgreed. loginAccepted sees to both.
 		Login:        request.login,
-		Capabilities: hotline.LargeFiles,
+		Capabilities: offered,
 		Password:     request.password,
 		Logger:       m.logger,
 	})

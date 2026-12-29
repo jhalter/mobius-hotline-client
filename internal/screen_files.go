@@ -53,6 +53,8 @@ type FilesNavigateMsg struct {
 // FilesScreen is a self-contained BubbleTea model for browsing files
 type FilesScreen struct {
 	panelState
+	searchEnabled bool
+	search        *fileSearchPanel
 
 	model         *Model
 	list          list.Model
@@ -95,8 +97,12 @@ func NewFilesScreen(m *Model) *FilesScreen {
 // delegate creates the delegate that draws the files table for the folder on
 // screen.
 func (s *FilesScreen) delegate() fileDelegate {
+	d := newFileDelegate(len(s.filePath) > 0)
+	if s.searchEnabled {
+		d.bindings = append(searchBindings(), d.bindings...)
+	}
 	return fileDelegate{
-		columnDelegate: newFileDelegate(len(s.filePath) > 0),
+		columnDelegate: d,
 		rows:           s.rows(),
 		pictures:       s.model.terminalDrawsImages,
 	}
@@ -129,6 +135,11 @@ func (s *FilesScreen) Init() tea.Cmd {
 
 // Update implements ScreenModel
 func (s *FilesScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
+	if s.search != nil {
+		if _, resize := msg.(tea.WindowSizeMsg); !resize {
+			return s, s.updateSearch(msg)
+		}
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.SetSize(msg.Width, msg.Height)
@@ -146,6 +157,9 @@ func (s *FilesScreen) Update(msg tea.Msg) (ScreenModel, tea.Cmd) {
 
 // View implements ScreenModel
 func (s *FilesScreen) View() tea.View {
+	if s.search != nil {
+		return s.search.view(s)
+	}
 	content := lipgloss.JoinVertical(lipgloss.Left,
 		newFileDelegate(false).Header(s.list.Width()),
 		s.body(s.list.View(), "esc close"),
@@ -223,6 +237,9 @@ func (s *FilesScreen) title() string {
 
 // SetSize updates dimensions
 func (s *FilesScreen) SetSize(width, height int) {
+	if s.search != nil {
+		s.search.resize(width, height)
+	}
 	s.width = width
 	s.height = height
 	s.layout()
@@ -245,6 +262,12 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 	}
 
 	switch msg.String() {
+	case "s":
+		if s.searchEnabled && !s.loading {
+			s.search = newFileSearchPanel(s.width, s.height)
+			return s, s.search.input.Focus()
+		}
+		return s, nil
 	case "esc":
 		// Reset file path when closing
 		s.filePath = []string{}
@@ -415,6 +438,9 @@ func (s *FilesScreen) GetFilePath() []string {
 // folder while there is one to go up to.
 func (s *FilesScreen) SetFilePath(path []string) {
 	s.moved = !slices.Equal(path, s.filePath)
+	if s.moved {
+		s.closeSearch()
+	}
 	s.cameFrom = ""
 	if up := len(path); up == len(s.filePath)-1 && slices.Equal(path, s.filePath[:up]) {
 		s.cameFrom = s.filePath[up]
@@ -425,6 +451,10 @@ func (s *FilesScreen) SetFilePath(path []string) {
 
 // restyle takes on the current theme after it changes.
 func (s *FilesScreen) restyle() {
+	if s.search != nil {
+		style.StyleList(&s.search.list)
+		styleChatInput(&s.search.input)
+	}
 	s.list.SetDelegate(s.delegate())
 	style.StyleList(&s.list)
 }
