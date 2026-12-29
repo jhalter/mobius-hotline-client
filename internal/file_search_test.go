@@ -14,19 +14,16 @@ import (
 	"github.com/jhalter/mobius-hotline-client/internal/style"
 )
 
-func TestFileSearchOptIn(t *testing.T) {
-	for _, tc := range []struct{ allow, confirm, large bool }{{false, true, false}, {true, false, false}, {true, true, false}, {true, true, true}} {
+func TestFileSearchNegotiation(t *testing.T) {
+	const offered = hotline.LargeFiles | hotline.CapabilityFileSearch
+	for _, confirmed := range []hotline.Capabilities{0, hotline.LargeFiles, hotline.CapabilityFileSearch, offered} {
 		m, _ := newServerUITestModel(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 		defer cancel()
 		a, b := net.Pipe()
 		defer b.Close()
 		var fields []hotline.Field
-		if tc.confirm {
-			confirmed := hotline.CapabilityFileSearch
-			if tc.large {
-				confirmed |= hotline.LargeFiles
-			}
+		if confirmed != 0 {
 			fields = append(fields, confirmed.Field())
 		}
 		offer := make(chan *hotline.Transaction, 1)
@@ -35,10 +32,6 @@ func TestFileSearchOptIn(t *testing.T) {
 			offer <- req
 		}()
 		req := testConnectRequest("test.local", false)
-		req.searchServers = []string{"other.local:5500"}
-		if tc.allow {
-			req.searchServers = append(req.searchServers, "test.local:5500")
-		}
 		attempt := m.connectServer(ctx, req, func(context.Context, string, string) (net.Conn, error) { return a, nil })
 		if attempt.err != nil {
 			t.Fatal(attempt.err)
@@ -46,20 +39,19 @@ func TestFileSearchOptIn(t *testing.T) {
 		session := attempt.session
 		defer session.Disconnect()
 		login := <-offer
-		want := hotline.LargeFiles
-		if tc.allow {
-			want |= hotline.CapabilityFileSearch
+		if login == nil || hotline.LoginCapabilities(login) != offered {
+			t.Fatalf("expected both capabilities in login when server confirms %#x", confirmed)
 		}
-		if login == nil || hotline.LoginCapabilities(login) != want {
-			t.Fatalf("unexpected login for %+v", tc)
+		if got := session.hlClient.Capabilities(); got != confirmed {
+			t.Fatalf("negotiated %#x, want %#x", got, confirmed)
 		}
 		m.sessions = []*ServerSession{session}
 		screen := NewFilesScreen(m)
 		session.filesScreen = screen
 		screen.bindSearch(session)
 		screen.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
-		if (screen.search != nil) != (tc.allow && tc.confirm) {
-			t.Fatalf("search availability for %+v", tc)
+		if (screen.search != nil) != confirmed.Has(hotline.CapabilityFileSearch) {
+			t.Fatalf("unexpected search availability with capabilities %#x", confirmed)
 		}
 		if screen.search == nil {
 			continue
@@ -92,7 +84,7 @@ func TestFileSearchOptIn(t *testing.T) {
 			t.Fatalf("search = %+v %v", search, err)
 		}
 		h := hotline.FileSearchHit{Parent: hotline.FilePath{"Library", "Notes"}, Item: hotline.FileNameWithInfo{Type: "TEXT", Creator: "ttxt", Size: 3, Name: []byte("Memo.txt")}}
-		if tc.large {
+		if confirmed.Has(hotline.LargeFiles) {
 			n := uint64(1)<<32 + 123
 			h.Size64 = &n
 		}

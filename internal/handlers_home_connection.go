@@ -247,15 +247,14 @@ func (m *Model) handleJoinServerConnectMsg(msg JoinServerConnectMsg) tea.Cmd {
 		displayName = msg.Addr
 	}
 	request := serverConnectionRequest{
-		searchServers: m.prefs.FileSearchServers,
-		displayName:   displayName,
-		addr:          msg.Addr,
-		login:         msg.Login,
-		password:      msg.Password,
-		useTLS:        msg.TLS,
-		encoding:      textEncoding(msg.UTF8),
-		username:      m.prefs.Username,
-		icon:          append([]byte(nil), m.prefs.IconBytes()...),
+		displayName: displayName,
+		addr:        msg.Addr,
+		login:       msg.Login,
+		password:    msg.Password,
+		useTLS:      msg.TLS,
+		encoding:    textEncoding(msg.UTF8),
+		username:    m.prefs.Username,
+		icon:        append([]byte(nil), m.prefs.IconBytes()...),
 	}
 
 	// Show loading screen while connecting

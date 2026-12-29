@@ -34,7 +34,7 @@ func TestLargeDownloadNegotiationAndSizes(t *testing.T) {
 	}
 	defer result.session.Disconnect()
 	c := result.session.hlClient
-	if login := <-loggedIn; login == nil || !bytes.Equal(login.Field(hotline.FieldCapabilities).Data, []byte{0, 1}) || !largeFiles(c) {
+	if login := <-loggedIn; login == nil || !hotline.LoginCapabilities(login).Has(hotline.LargeFiles) || !largeFiles(c) {
 		t.Fatal("missing offer or confirmation")
 	}
 

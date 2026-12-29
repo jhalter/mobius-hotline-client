@@ -37,9 +37,6 @@ func newSettingsKeyMap() settingsKeyMap {
 }
 
 type Settings struct {
-	// FileSearchServers is the explicit host:port allowlist for the private pilot.
-	FileSearchServers []string `yaml:"FileSearchServers,omitempty"`
-
 	Username   string     `yaml:"Username"`
 	IconID     int        `yaml:"IconID"`
 	Bookmarks  []Bookmark `yaml:"Bookmarks"`

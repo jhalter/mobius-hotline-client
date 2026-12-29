@@ -18,6 +18,7 @@ A terminal client for [Hotline](https://en.wikipedia.org/wiki/Hotline_Communicat
 - **User icons.** All 649 icons of the original Hotline client, shown beside names in the user list on the same terminals, with a searchable picker in settings.
 - **File icons.** The file browser marks folders, archives, pictures, sounds and the rest with the original client's icons on those terminals, and with emoji on others.
 - **TLS.** Connect to servers over TLS, file transfers included.
+- **[File search](#file-search).** Find files and folders by name across a whole directory tree on compatible servers.
 - **Large transfers.** Upload and download files of 4 GiB or more, individually or inside folders, with servers that confirm the [Large File extension](https://github.com/fogWraith/Hotline/blob/8c46c7ae48b802a79366255b19fecd63dcfe6ea5/Docs/Protocol/Capabilities-Large-File.md) at login. When resuming an individual upload, the client checks the end of the partial file and restarts if it cannot verify it. AppleDouble sidecars cannot store a resource fork of 4 GiB or more.
 - **Classic Mac files.** Downloads keep their resource forks (natively on macOS, as AppleDouble files elsewhere), and Quickview reads PICT pictures and Hotline bookmark files, so a server another server offers is a keypress from your bookmarks or a new connection.
 
@@ -156,6 +157,20 @@ When you quit while connected, the client saves the servers you are on, with the
 Bookmark passwords are stored in plain text. The client writes the file with owner-only (`0600`) permissions.
 
 At startup the client asks GitHub for its latest release and, if it is newer, says so at the bottom of the home screen. Nothing about you or your servers is sent. Turn it off with "Check for Updates" in settings or `DisableUpdateCheck: true`.
+
+### File search
+
+The client offers [File Search](https://github.com/fogWraith/Hotline/pull/11) at every login.
+The extension is a draft and its identifiers are provisional. No configuration is needed.
+
+Open Files with `ctrl+f`. If the server confirmed search at login, press `s`, type part of
+a name and press `enter` to search the current folder and its subfolders. On any server,
+use `/` to filter just the current listing.
+
+Results show the parent folder so you can tell identically named files apart. Press `enter`
+to open a folder or download a file, `tab` for info, `space` for Quickview or `ctrl+d` to
+download a file or folder. Press `s` to refine a partial result or `esc` to return to the
+original listing. If you press `esc` during a search, the client ignores any late reply.
 
 ### Flags
 

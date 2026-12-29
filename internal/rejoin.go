@@ -199,16 +199,15 @@ func (m *Model) connectInBackground(server Bookmark, replaces string) tea.Cmd {
 		displayName = server.Addr
 	}
 	request := serverConnectionRequest{
-		searchServers: m.prefs.FileSearchServers,
-		sessionID:     replaces,
-		displayName:   displayName,
-		addr:          server.Addr,
-		login:         server.Login,
-		password:      server.Password,
-		useTLS:        server.TLS,
-		encoding:      textEncoding(server.UTF8),
-		username:      m.prefs.Username,
-		icon:          append([]byte(nil), m.prefs.IconBytes()...),
+		sessionID:   replaces,
+		displayName: displayName,
+		addr:        server.Addr,
+		login:       server.Login,
+		password:    server.Password,
+		useTLS:      server.TLS,
+		encoding:    textEncoding(server.UTF8),
+		username:    m.prefs.Username,
+		icon:        append([]byte(nil), m.prefs.IconBytes()...),
 	}
 
 	attemptID, ctx := m.startConnectAttempt()
