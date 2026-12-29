@@ -80,7 +80,7 @@ type QuickviewScreen struct {
 
 	seq      uint64 // the request this preview shows
 	fileName string // the name for display
-	fileSize uint32 // the size the file list gave
+	fileSize int64  // the size the file list gave
 
 	loading bool
 	err     string
@@ -105,7 +105,7 @@ type QuickviewScreen struct {
 }
 
 // NewQuickviewScreen opens a preview that waits for its download.
-func NewQuickviewScreen(m *Model, seq uint64, fileName string, fileSize uint32) *QuickviewScreen {
+func NewQuickviewScreen(m *Model, seq uint64, fileName string, fileSize int64) *QuickviewScreen {
 	s := &QuickviewScreen{
 		model:    m,
 		width:    m.width,
@@ -182,7 +182,7 @@ func (s *QuickviewScreen) View() tea.View {
 	case s.loading:
 		body = muted.Render("Loading preview…")
 		if s.fileSize > 0 {
-			body += "\n" + muted.Render(formatBytes(int64(s.fileSize)))
+			body += "\n" + muted.Render(formatBytes(s.fileSize))
 		}
 	case s.err != "":
 		// An error from the server can be long; it keeps to the body.
@@ -231,7 +231,7 @@ func (s *QuickviewScreen) pictureInfo() string {
 	}
 	info := fmt.Sprintf("%d×%d %s", s.content.bounds.X, s.content.bounds.Y, strings.ToUpper(s.content.format))
 	if s.fileSize > 0 {
-		info += " · " + formatBytes(int64(s.fileSize))
+		info += " · " + formatBytes(s.fileSize)
 	}
 	return info
 }

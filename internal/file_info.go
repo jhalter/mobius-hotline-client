@@ -40,7 +40,7 @@ func (f fileInfoMsg) details() [][2]string {
 	}
 
 	if f.hasFileSize {
-		add("Size", fmt.Sprintf("%s (%d bytes)", formatBytes(int64(f.fileSize)), f.fileSize))
+		add("Size", fmt.Sprintf("%s (%d bytes)", formatBytes(f.fileSize), f.fileSize))
 	}
 	// The kind is under the name already.
 	if !strings.EqualFold(strings.TrimSpace(f.fileTypeString), f.kind().name) {

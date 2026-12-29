@@ -257,7 +257,7 @@ func TestSendFlattenedFileObjectSerializesDataFork(t *testing.T) {
 	}
 	conn := &recordingConn{}
 
-	upload, err := m.prepareFlattenedUpload(file, info, path, resumeOffsets{}, sendMacRoman)
+	upload, err := m.prepareFlattenedUpload(file, info, path, resumeOffsets{}, sendMacRoman, false)
 	if err != nil {
 		t.Fatalf("prepareFlattenedUpload() error = %v", err)
 	}

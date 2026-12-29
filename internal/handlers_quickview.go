@@ -122,7 +122,7 @@ func (m *Model) reduceQuickviewReply(session *ServerSession, reply downloadReply
 	kind := request.kind
 	dialContext := m.transferDialContext(session)
 	logger := m.logger
-	transfer := quickviewReply{refNum: reply.refNum, transferSize: reply.transferSize}
+	transfer := quickviewReply{refNum: reply.refNum, format: downloadFormat{size: reply.transferSize, large: reply.largeFiles}}
 	return func() tea.Msg {
 		defer cancel()
 		content, err := fetchQuickview(ctx, serverAddr, transfer, kind, dialContext)

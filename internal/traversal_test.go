@@ -118,7 +118,7 @@ func TestServersCannotWriteOutsideTheDownloadFolder(t *testing.T) {
 		for _, segments := range [][]string{{bad}, {bad, "x.txt"}, {"dir", bad}, {"dir", bad, bad, "secret.txt"}} {
 			for _, itemType := range []uint16{folderItemTypeFile, folderItemTypeFolder} {
 				conn := newScriptedTransferConn(testItemHeader(itemType, segments...))
-				if err := m.receiveFolderItems(conn, root, "task", 1, openDownloadOutput); err == nil || !strings.Contains(err.Error(), "unsafe name") {
+				if err := m.receiveFolderItems(conn, root, "task", 1, downloadFormat{}, openDownloadOutput); err == nil || !strings.Contains(err.Error(), "unsafe name") {
 					t.Errorf("folder item %q: %v", segments, err)
 				}
 			}

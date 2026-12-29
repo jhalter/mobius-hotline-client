@@ -125,7 +125,7 @@ func openTestBookmarkQuickview(t *testing.T, m *Model, session *ServerSession, n
 	refNum := [4]byte{4, 3, 2, 1}
 	quickviewTestServer(t, m, refNum, data)
 	deliver(t, m, SessionMsg{SessionID: session.ID, Msg: downloadReplyMsg{
-		txID: request.ID, refNum: refNum, transferSize: uint32(len(data)), fileSize: uint32(len(data)),
+		txID: request.ID, refNum: refNum, transferSize: int64(len(data)), fileSize: int64(len(data)),
 	}})
 }
 

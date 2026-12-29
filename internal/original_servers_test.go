@@ -274,7 +274,7 @@ func TestFolderUploadEndsWhenTheServerClosesAfterTheLastFile(t *testing.T) {
 	collector := &messageCollector{}
 	m.messageSink = collector.send
 	conn := newScriptedTransferConn([]byte{0, 3, 0, 1})
-	if err := m.sendFolderItems(conn, root, "task", []folderUploadItem{{relPath: "file.txt", size: 4}}, sendMacRoman); err != nil {
+	if err := m.sendFolderItems(conn, root, "task", []folderUploadItem{{relPath: "file.txt", size: 4}}, sendMacRoman, false); err != nil {
 		t.Fatalf("sendFolderItems() = %v", err)
 	}
 	messages := collector.all()
@@ -372,7 +372,7 @@ func TestResumedUploadSendsTheRest(t *testing.T) {
 	conn := newScriptedTransferConn(nil)
 	dial := func(context.Context, string, string) (net.Conn, error) { return conn, nil }
 
-	status := m.performFileUploadWithDial("server:5500", "task", path, [4]byte{1}, resumeOffsets{data: 4}, sendMacRoman, dial).(taskStatusMsg)
+	status := m.performFileUploadWithDial("server:5500", "task", path, uploadReplyMsg{refNum: [4]byte{1}, resume: resumeOffsets{data: 4}}, sendMacRoman, dial).(taskStatusMsg)
 	if status.status != TaskCompleted {
 		t.Fatalf("status = %#v", status)
 	}
@@ -390,7 +390,7 @@ func TestResumedUploadSendsTheRest(t *testing.T) {
 	}
 
 	conn.writes.Reset()
-	status = m.performFileUploadWithDial("server:5500", "task", path, [4]byte{1}, resumeOffsets{data: 11}, sendMacRoman, dial).(taskStatusMsg)
+	status = m.performFileUploadWithDial("server:5500", "task", path, uploadReplyMsg{refNum: [4]byte{1}, resume: resumeOffsets{data: 11}}, sendMacRoman, dial).(taskStatusMsg)
 	if status.status != TaskFailed || !strings.Contains(status.err.Error(), "larger than this file") || conn.writes.Len() != 0 {
 		t.Fatalf("status = %#v after %d bytes", status, conn.writes.Len())
 	}
@@ -519,64 +519,49 @@ func TestAMessageWithoutASenderIsFromTheServer(t *testing.T) {
 // before they have read the last of it, and close the connection once it is
 // saved.
 func TestFilesAreRefreshedOnceAnUploadIsSaved(t *testing.T) {
-	for name, tc := range map[string]struct {
-		size  int // as the first list shows it
-		again bool
-	}{
-		"listed too early": {0, true},
-		"listed whole":     {10, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m, session, conn, path := newUploadTestModel(t, "0123456789")
-			m.PopScreen()
-			save := make(chan struct{})
-			serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
-				if _, err := io.ReadAll(conn); err != nil { // to the end, which must come before it is closed
-					return err
-				}
-				<-save
-				return nil
-			})
-			task := &Task{ID: "upload", FileName: "new.txt", TotalBytes: 10, Upload: true, SessionID: session.ID}
-			m.taskManager.Add(task)
-			start := m.startTransfer(session, task, func(dial dialContextFunc) tea.Msg {
-				return m.performFileUploadWithDial(serverAddr, task.ID, path, [4]byte{1}, resumeOffsets{}, sendMacRoman, dial)
-			})
-			done := start().(taskStatusMsg)
-			if done.status != TaskCompleted {
-				t.Fatalf("status = %#v", done)
-			}
-			lists := func() (n int) {
-				for _, sent := range conn.transactions(t) {
-					if sent.Type == hotline.TranGetFileNameList {
-						n++
-					}
-				}
-				return n
-			}
-
-			before := lists()
-			_, cmd := m.Update(taskStatusMsg{taskID: done.taskID, status: done.status})
-			runOutbox(t, m, session, cmd)
-			if got := lists() - before; got != 1 {
-				t.Fatalf("asked for %d lists at once, want 1", got)
-			}
-			session.filesScreen.loading = false
-			session.filesScreen.SetFiles([]hotline.FileNameWithInfo{{Name: []byte("new.txt"), Type: "TEXT", Creator: "ttxt", Size: uint32(tc.size)}})
-
-			select {
-			case <-done.saved:
-				t.Fatal("did not wait for the server")
-			case <-time.After(50 * time.Millisecond):
-			}
-			close(save)
-			assertServerDone(t, serverDone)
-			saved := runCommandAs[uploadSavedMsg](t, waitUntilSaved(done))
-			_, cmd = m.Update(saved)
-			runOutbox(t, m, session, cmd)
-			if again := lists()-before == 2; again != tc.again {
-				t.Fatalf("asked again = %v, want %v", again, tc.again)
-			}
-		})
+	m, session, conn, path := newUploadTestModel(t, "0123456789")
+	m.PopScreen()
+	received := make(chan struct{})
+	save := make(chan struct{})
+	serverAddr, serverDone := startTransferServer(t, func(conn net.Conn) error {
+		if _, err := io.ReadAll(conn); err != nil {
+			return err
+		}
+		close(received)
+		select {
+		case <-save:
+		case <-t.Context().Done():
+		}
+		return nil
+	})
+	task := &Task{ID: "upload", FileName: "new.txt", TotalBytes: 10, Upload: true, SessionID: session.ID}
+	m.taskManager.Add(task)
+	start := m.startTransfer(session, task, func(dial dialContextFunc) tea.Msg {
+		return m.performFileUploadWithDial(serverAddr, task.ID, path, uploadReplyMsg{refNum: [4]byte{1}}, sendMacRoman, dial)
+	})
+	result := make(chan taskStatusMsg, 1)
+	go func() { result <- start().(taskStatusMsg) }()
+	select {
+	case <-received:
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not receive end of upload")
+	}
+	select {
+	case done := <-result:
+		t.Fatalf("finished before the server saved the upload: %+v", done)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(save)
+	assertServerDone(t, serverDone)
+	done := <-result
+	if done.status != TaskCompleted {
+		t.Fatalf("status = %#v", done)
+	}
+	before := len(conn.transactions(t))
+	_, cmd := m.Update(done)
+	runOutbox(t, m, session, cmd)
+	sent := conn.transactions(t)[before:]
+	if len(sent) != 1 || sent[0].Type != hotline.TranGetFileNameList {
+		t.Fatalf("expected a folder refresh after save, got %+v", sent)
 	}
 }

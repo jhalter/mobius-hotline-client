@@ -18,6 +18,7 @@ A terminal client for [Hotline](https://en.wikipedia.org/wiki/Hotline_Communicat
 - **User icons.** All 649 icons of the original Hotline client, shown beside names in the user list on the same terminals, with a searchable picker in settings.
 - **File icons.** The file browser marks folders, archives, pictures, sounds and the rest with the original client's icons on those terminals, and with emoji on others.
 - **TLS.** Connect to servers over TLS, file transfers included.
+- **Large transfers.** Upload and download files of 4 GiB or more, individually or inside folders, with servers that confirm the [Large File extension](https://github.com/fogWraith/Hotline/blob/8c46c7ae48b802a79366255b19fecd63dcfe6ea5/Docs/Protocol/Capabilities-Large-File.md) at login. When resuming an individual upload, the client checks the end of the partial file and restarts if it cannot verify it. AppleDouble sidecars cannot store a resource fork of 4 GiB or more.
 - **Classic Mac files.** Downloads keep their resource forks (natively on macOS, as AppleDouble files elsewhere), and Quickview reads PICT pictures and Hotline bookmark files, so a server another server offers is a keypress from your bookmarks or a new connection.
 
 ## Install

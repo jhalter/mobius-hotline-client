@@ -172,6 +172,7 @@ type agreementOverdueMsg struct {
 type filesMsg struct {
 	txID  uint32 // the file list request this answers
 	files []hotline.FileNameWithInfo
+	sizes map[int]int64 // negotiated companion sizes by file list index
 }
 
 type taskProgressMsg struct {
@@ -188,14 +189,6 @@ type taskStatusMsg struct {
 	status TaskStatus
 	err    error
 	path   string
-	// saved is closed once the server has had time to save an uploaded file.
-	saved <-chan struct{}
-}
-
-// uploadSavedMsg says that the server has saved an uploaded file, as far as
-// can be told.
-type uploadSavedMsg struct {
-	taskID string
 }
 
 // transferRequestResultMsg reports whether a download/upload request was sent.
@@ -216,6 +209,7 @@ type fileUploadPreparedMsg struct {
 	filePath  []string
 	fileName  string
 	fileSize  int64
+	wireSize  int64 // full flattened object for negotiated uploads
 	isFolder  bool
 	items     []folderUploadItem // folder contents, parents before children
 	resume    bool               // ask the server to go on from the part it has
@@ -227,16 +221,19 @@ type fileUploadPreparedMsg struct {
 type downloadReplyMsg struct {
 	txID         uint32
 	refNum       [4]byte
-	transferSize uint32
-	fileSize     uint32
+	transferSize int64
+	largeFiles   bool
+	fileSize     int64
+	exactSize    bool
 	waitingCount uint32 // place in the server's queue; 0 to start now
 }
 
 type folderDownloadReplyMsg struct {
 	txID         uint32
 	refNum       [4]byte
-	transferSize uint32
-	itemCount    uint16
+	transferSize int64
+	largeFiles   bool
+	itemCount    int
 	waitingCount uint32 // place in the server's queue; 0 to start now
 }
 
@@ -261,9 +258,12 @@ type transferRejectedMsg struct {
 }
 
 type uploadReplyMsg struct {
-	txID   uint32
-	refNum [4]byte
-	resume resumeOffsets // what the server already has of the file
+	txID        uint32
+	refNum      [4]byte
+	large       bool
+	digest      *hotline.PartialDigest
+	emptyFolder bool
+	resume      resumeOffsets // what the server already has of the file
 }
 
 type newsCategoriesMsg struct {
@@ -289,7 +289,7 @@ type fileInfoMsg struct {
 	createDate        hotline.FileTime
 	modifyDate        hotline.FileTime
 	comment           string
-	fileSize          uint32
+	fileSize          int64
 	hasFileSize       bool // Differentiates files from folders
 }
 

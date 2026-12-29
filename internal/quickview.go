@@ -114,8 +114,8 @@ type quickviewLoadedMsg struct {
 
 // quickviewReply is the server's answer to a preview request.
 type quickviewReply struct {
-	refNum       [4]byte
-	transferSize uint32
+	refNum [4]byte
+	format downloadFormat
 }
 
 // fetchQuickview downloads a preview over the transfer port and decodes it.
@@ -135,7 +135,7 @@ func fetchQuickview(ctx context.Context, serverAddr string, reply quickviewReply
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
-	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: reply.refNum}); err != nil {
+	if err := reply.format.sendHeader(conn, hotline.TransferHeader{RefNum: reply.refNum}); err != nil {
 		return quickviewContent{}, cancelledOr(ctx, fmt.Errorf("handshake failed: %w", err))
 	}
 
@@ -146,7 +146,7 @@ func fetchQuickview(ctx context.Context, serverAddr string, reply quickviewReply
 	case quickviewBookmark:
 		limit = maxQuickviewBookmarkBytes
 	}
-	data, truncated, err := readQuickviewData(conn, reply.transferSize, limit)
+	data, truncated, err := readQuickviewData(conn, reply.format, limit)
 	if err != nil {
 		return quickviewContent{}, cancelledOr(ctx, err)
 	}
@@ -176,17 +176,17 @@ func cancelledOr(ctx context.Context, err error) error {
 // bytes long; one that doesn't sends the whole flattened file object, and the
 // data fork is found inside it. truncated reports that the data fork was
 // longer than limit.
-func readQuickviewData(conn io.Reader, transferSize uint32, limit int64) (data []byte, truncated bool, err error) {
-	if transferSize == 0 {
+func readQuickviewData(conn io.Reader, format downloadFormat, limit int64) (data []byte, truncated bool, err error) {
+	if format.size == 0 {
 		return nil, false, nil
 	}
-	head := make([]byte, min(int64(transferSize), flattenedFileHeaderSize))
+	head := make([]byte, min(format.size, flattenedFileHeaderSize))
 	if _, err := io.ReadFull(conn, head); err != nil {
 		return nil, false, fmt.Errorf("read preview: %w", err)
 	}
-	size := int64(transferSize)
+	size := format.size
 	if isFlattenedFileHeader(head) {
-		if size, err = skipToDataFork(conn, head, transferSize); err != nil {
+		if size, err = skipToDataFork(conn, head, format); err != nil {
 			return nil, false, err
 		}
 		head = nil
@@ -211,7 +211,7 @@ func isFlattenedFileHeader(head []byte) bool {
 
 // skipToDataFork reads past a flattened file object's information fork and
 // returns the size of the data fork that follows.
-func skipToDataFork(conn io.Reader, header []byte, transferSize uint32) (int64, error) {
+func skipToDataFork(conn io.Reader, header []byte, format downloadFormat) (int64, error) {
 	if _, err := parseFlattenedFileHeader(header); err != nil {
 		return 0, fmt.Errorf("invalid preview header: %w", err)
 	}
@@ -219,7 +219,7 @@ func skipToDataFork(conn io.Reader, header []byte, transferSize uint32) (int64, 
 	if _, err := io.ReadFull(conn, forkHeader); err != nil {
 		return 0, fmt.Errorf("read info fork header: %w", err)
 	}
-	infoSize, err := parseFlattenedForkHeader(forkHeader, "INFO", transferSize)
+	infoSize, err := format.forkSize(forkHeader, "INFO")
 	if err != nil {
 		return 0, fmt.Errorf("invalid info fork header: %w", err)
 	}
@@ -229,7 +229,7 @@ func skipToDataFork(conn io.Reader, header []byte, transferSize uint32) (int64, 
 	if _, err := io.ReadFull(conn, forkHeader); err != nil {
 		return 0, fmt.Errorf("read data fork header: %w", err)
 	}
-	dataSize, err := parseFlattenedForkHeader(forkHeader, "DATA", transferSize)
+	dataSize, err := format.forkSize(forkHeader, "DATA")
 	if err != nil {
 		return 0, fmt.Errorf("invalid data fork header: %w", err)
 	}

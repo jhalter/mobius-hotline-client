@@ -161,7 +161,7 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if taskStatusMessage.status == TaskCompleted {
 				if task.Upload {
 					return m, tea.Batch(m.pushToast(toastSuccess, "Uploaded "+task.DisplayName()),
-						m.refreshFilesAfterUpload(task), waitUntilSaved(taskStatusMessage))
+						m.refreshFilesAfterUpload(task))
 				}
 				text := "Downloaded " + task.DisplayName()
 				if dir := task.savedIn(); dir != "" {
@@ -177,31 +177,6 @@ func (m *Model) handleTaskStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
-}
-
-// waitUntilSaved reports when the server has saved an uploaded file.
-func waitUntilSaved(msg taskStatusMsg) tea.Cmd {
-	if msg.saved == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		<-msg.saved
-		return uploadSavedMsg{taskID: msg.taskID}
-	}
-}
-
-// handleUploadSavedMsg refreshes the files once more after an upload, unless
-// they show the whole file already. A list asked for as soon as the last byte
-// is sent can come from before the server has read it all.
-func (m *Model) handleUploadSavedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	task := m.taskManager.Get(msg.(uploadSavedMsg).taskID)
-	if task == nil {
-		return m, nil
-	}
-	if session := m.getSessionByID(task.SessionID); session != nil && session.filesScreen.showsWhole(task.FileName, task.TotalBytes) {
-		return m, nil
-	}
-	return m, m.refreshFilesAfterUpload(task)
 }
 
 // refreshFilesAfterUpload shows an uploaded file, or the part of it that got
@@ -308,10 +283,15 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		Upload:     true,
 		SessionID:  session.ID,
 	}
-	// The size field is 32 bits; a larger folder total is only advisory, so
-	// it saturates instead of wrapping.
-	sizeBytes := make([]byte, 4)
-	binary.BigEndian.PutUint32(sizeBytes, uint32(min(prepared.fileSize, math.MaxUint32)))
+	large := largeFiles(session.hlClient)
+	if !large && (len(prepared.items) > math.MaxUint16 || (!prepared.isFolder && prepared.fileSize > math.MaxUint32)) {
+		return m, func() tea.Msg { return errorMsg{text: "This server does not support large uploads"} }
+	}
+	size := prepared.fileSize
+	if large && !prepared.isFolder && prepared.wireSize > 0 {
+		size = prepared.wireSize
+	}
+	sizeBytes := binary.BigEndian.AppendUint32(nil, uint32(min(size, math.MaxUint32)))
 	fileName := session.encoding.encode(prepared.fileName)
 	if prepared.resume {
 		fileName = []byte(prepared.listedName)
@@ -322,6 +302,9 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		fields = append(fields, hotline.NewField(hotline.FieldFileTransferOptions, resumeTransferOption))
 	} else {
 		fields = append(fields, hotline.NewField(hotline.FieldTransferSize, sizeBytes))
+		if large {
+			fields = append(fields, hotline.NewSizeField(hotline.FieldTransferSize64, uint64(size)))
+		}
 	}
 	tranType := hotline.TranUploadFile
 	if prepared.isFolder {
@@ -329,8 +312,11 @@ func (m *Model) handleFileUploadPreparedMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		task.IsFolder = true
 		task.TotalItems = len(prepared.items)
 		task.uploadItems = prepared.items
-		itemCount := binary.BigEndian.AppendUint16(nil, uint16(len(prepared.items)))
+		itemCount := binary.BigEndian.AppendUint16(nil, uint16(min(len(prepared.items), math.MaxUint16)))
 		fields = append(fields, hotline.NewField(hotline.FieldFolderItemCount, itemCount))
+		if large {
+			fields = append(fields, hotline.NewSizeField(hotline.FieldFolderItemCount64, uint64(len(prepared.items))))
+		}
 	}
 	if len(prepared.filePath) > 0 {
 		field, err := filePathField(prepared.filePath)
@@ -395,13 +381,18 @@ func (m *Model) handleDownloadReplyForSession(session *ServerSession, downloadRe
 		return m, nil
 	}
 
-	task.TotalBytes = int64(downloadReply.transferSize)
+	task.TotalBytes = downloadReply.transferSize
+	format := downloadFormat{size: downloadReply.transferSize, large: downloadReply.largeFiles}
+	if downloadReply.exactSize {
+		format.contentSize = &downloadReply.fileSize
+		task.TotalBytes = downloadReply.fileSize
+	}
 
 	downloadDir := m.downloadDir
 	taskID = task.ID
 	fileName := task.FileName
 	return m, m.startDownload(session, task, downloadReply.waitingCount, func(dialContext dialContextFunc) tea.Msg {
-		return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, downloadReply.refNum, downloadReply.transferSize, openDownloadOutput, dialContext)
+		return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, downloadReply.refNum, format, openDownloadOutput, dialContext)
 	})
 }
 
@@ -426,14 +417,14 @@ func (m *Model) handleFolderDownloadReplyForSession(session *ServerSession, repl
 		return m, nil
 	}
 
-	task.TotalBytes = int64(reply.transferSize)
-	task.TotalItems = int(reply.itemCount)
+	task.TotalBytes = reply.transferSize
+	task.TotalItems = reply.itemCount
 
 	downloadDir := m.downloadDir
 	folderName := task.FileName
-	itemCount := int(reply.itemCount)
+	itemCount := reply.itemCount
 	return m, m.startDownload(session, task, reply.waitingCount, func(dialContext dialContextFunc) tea.Msg {
-		return m.performFolderDownloadWithEffects(serverAddr, downloadDir, taskID, folderName, reply.refNum, itemCount, openDownloadOutput, dialContext)
+		return m.performFolderDownloadWithEffects(serverAddr, downloadDir, taskID, folderName, reply.refNum, itemCount, downloadFormat{size: reply.transferSize, large: reply.largeFiles}, openDownloadOutput, dialContext)
 	})
 }
 
@@ -468,13 +459,21 @@ func (m *Model) handleUploadReplyForSession(session *ServerSession, uploadReply 
 	localPath := task.LocalPath
 	encoding := session.encoding
 	if task.IsFolder {
+		if uploadReply.emptyFolder {
+			if task.TotalItems != 0 {
+				m.failTransferTask(task, errors.New("missing folder upload reference"))
+				return m, nil
+			}
+			return m.handleTaskStatusMsg(taskStatusMsg{taskID: task.ID, status: TaskCompleted, path: localPath})
+		}
+		total := task.TotalBytes
 		items := task.uploadItems
 		task.uploadItems = nil
 		return m, m.startTransfer(session, task, func(dialContext dialContextFunc) tea.Msg {
-			return m.performFolderUploadWithDial(serverAddr, taskID, localPath, items, uploadReply.refNum, encoding, dialContext)
+			return m.performFolderUploadWithDial(serverAddr, taskID, localPath, items, uploadReply.refNum, encoding, dialContext, uploadReply.large, total)
 		})
 	}
 	return m, m.startTransfer(session, task, func(dialContext dialContextFunc) tea.Msg {
-		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply.refNum, uploadReply.resume, encoding, dialContext)
+		return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReply, encoding, dialContext)
 	})
 }

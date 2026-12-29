@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jhalter/hotline"
 	"github.com/jhalter/hotline/hotlinetest"
 )
 
@@ -96,7 +97,7 @@ func TestFolderDownloadFromServer(t *testing.T) {
 		t.Fatalf("mkdir conflict: %v", err)
 	}
 
-	msg := m.performFolderDownloadWithEffects(serverAddr, downloadDir, "folder-1", "Shared", refNum, itemCount, openDownloadOutput, m.resolvedDialContext())
+	msg := m.performFolderDownloadWithEffects(serverAddr, downloadDir, "folder-1", "Shared", refNum, itemCount, downloadFormat{}, openDownloadOutput, m.resolvedDialContext())
 	status := msg.(taskStatusMsg)
 	root := filepath.Join(downloadDir, "Shared (1)")
 	if status.status != TaskCompleted || status.err != nil || status.path != root {
@@ -143,7 +144,7 @@ func TestFolderDownloadRejectsUnsafeAndTruncatedItems(t *testing.T) {
 				t.Fatalf("mkdir root: %v", err)
 			}
 
-			err := m.receiveFolderItems(conn, root, "task", 2, openDownloadOutput)
+			err := m.receiveFolderItems(conn, root, "task", 2, downloadFormat{}, openDownloadOutput)
 			if err == nil || !strings.Contains(err.Error(), test.wantError) {
 				t.Fatalf("receiveFolderItems() error = %v, want %q", err, test.wantError)
 			}
@@ -174,7 +175,7 @@ func TestFolderDownloadKeepsCompletedItemsAndRemovesPartialFile(t *testing.T) {
 	root := t.TempDir()
 	conn := newScriptedTransferConn(response.Bytes())
 
-	err := m.receiveFolderItems(conn, root, "task", 2, openDownloadOutput)
+	err := m.receiveFolderItems(conn, root, "task", 2, downloadFormat{}, openDownloadOutput)
 	if err == nil || !strings.Contains(err.Error(), `download "partial.txt"`) {
 		t.Fatalf("receiveFolderItems() error = %v", err)
 	}
@@ -204,7 +205,7 @@ func TestScanUploadFolderOrdersParentsFirstAndSkipsHiddenEntries(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	items, total, err := scanUploadFolder(root)
+	items, total, err := newTestModel(t).scanUploadFolder(root, false, sendMacRoman)
 	if err != nil {
 		t.Fatalf("scanUploadFolder() error = %v", err)
 	}
@@ -218,7 +219,7 @@ func TestScanUploadFolderOrdersParentsFirstAndSkipsHiddenEntries(t *testing.T) {
 		t.Fatalf("scanUploadFolder() = %#v, total %d", items, total)
 	}
 
-	if _, _, err := scanUploadFolder(filepath.Join(root, "missing")); err == nil {
+	if _, _, err := newTestModel(t).scanUploadFolder(filepath.Join(root, "missing"), false, sendMacRoman); err == nil {
 		t.Fatal("scanUploadFolder() accepted a missing folder")
 	}
 }
@@ -247,7 +248,7 @@ func TestFolderUploadToServer(t *testing.T) {
 		"tracks/two.txt.incomplete": "second track",
 	})
 
-	items, _, err := scanUploadFolder(localRoot)
+	items, _, err := newTestModel(t).scanUploadFolder(localRoot, false, sendMacRoman)
 	if err != nil {
 		t.Fatalf("scanUploadFolder() error = %v", err)
 	}
@@ -263,7 +264,7 @@ func TestFolderUploadToServer(t *testing.T) {
 	m := newTestModel(t)
 	collector := &messageCollector{}
 	m.messageSink = collector.send
-	msg := m.performFolderUploadWithDial(serverAddr, "upload-1", localRoot, items, refNum, sendMacRoman, m.resolvedDialContext())
+	msg := m.performFolderUploadWithDial(serverAddr, "upload-1", localRoot, items, refNum, sendMacRoman, m.resolvedDialContext(), false, 0)
 	status := msg.(taskStatusMsg)
 	if status.status != TaskCompleted || status.err != nil {
 		t.Fatalf("folder upload status = %#v", status)
@@ -317,7 +318,7 @@ func TestFolderUploadRejectsUnexpectedServerActions(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			m := newTestModel(t)
 			m.messageSink = (&messageCollector{}).send
-			err := m.sendFolderItems(newScriptedTransferConn(test.response), localRoot, "task", test.items, sendMacRoman)
+			err := m.sendFolderItems(newScriptedTransferConn(test.response), localRoot, "task", test.items, sendMacRoman, false)
 			if err == nil || !strings.Contains(err.Error(), test.wantError) {
 				t.Fatalf("sendFolderItems() error = %v, want %q", err, test.wantError)
 			}
@@ -339,20 +340,45 @@ func TestFolderTransferWorkersReportConnectionFailures(t *testing.T) {
 	serverAddr := closedTransferServerAddr(t)
 	downloadDir := t.TempDir()
 
-	download := m.performFolderDownloadWithEffects(serverAddr, downloadDir, "down", "Folder", [4]byte{}, 1, openDownloadOutput, m.resolvedDialContext()).(taskStatusMsg)
+	download := m.performFolderDownloadWithEffects(serverAddr, downloadDir, "down", "Folder", [4]byte{}, 1, downloadFormat{}, openDownloadOutput, m.resolvedDialContext()).(taskStatusMsg)
 	if download.status != TaskFailed || !strings.Contains(download.err.Error(), "connection failed") {
 		t.Fatalf("download status = %#v", download)
 	}
 	if entries, _ := os.ReadDir(downloadDir); len(entries) != 0 {
 		t.Fatalf("failed connection created %v", entries)
 	}
-	unsafe := m.performFolderDownloadWithEffects(serverAddr, downloadDir, "down", "../Folder", [4]byte{}, 1, openDownloadOutput, m.resolvedDialContext()).(taskStatusMsg)
+	unsafe := m.performFolderDownloadWithEffects(serverAddr, downloadDir, "down", "../Folder", [4]byte{}, 1, downloadFormat{}, openDownloadOutput, m.resolvedDialContext()).(taskStatusMsg)
 	if unsafe.status != TaskFailed || !strings.Contains(unsafe.err.Error(), "invalid download path") {
 		t.Fatalf("unsafe download status = %#v", unsafe)
 	}
 
-	upload := m.performFolderUploadWithDial(serverAddr, "up", t.TempDir(), nil, [4]byte{}, sendMacRoman, m.resolvedDialContext()).(taskStatusMsg)
+	upload := m.performFolderUploadWithDial(serverAddr, "up", t.TempDir(), nil, [4]byte{}, sendMacRoman, m.resolvedDialContext(), false, 0).(taskStatusMsg)
 	if upload.status != TaskFailed || !strings.Contains(upload.err.Error(), "connection failed") {
 		t.Fatalf("upload status = %#v", upload)
+	}
+}
+
+func TestFolderUploadRejectsResumeOfMissingResourceFork(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{"a": "data"})
+	resume, err := (hotline.FileResumeData{Forks: []hotline.ForkOffset{
+		{Fork: hotline.ForkTypeDATA, Offset: 4},
+		{Fork: hotline.ForkTypeMACR, Offset: 7},
+	}}).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := binary.BigEndian.AppendUint16([]byte{0, 3, 0, 2}, uint16(len(resume)))
+	reply = append(reply, resume...)
+	for _, large := range []bool{false, true} {
+		m := newTestModel(t)
+		conn := newScriptedTransferConn(reply)
+		err := m.sendFolderItems(conn, root, "task", []folderUploadItem{{relPath: "a", size: 4}}, sendMacRoman, large)
+		if err == nil || !strings.Contains(err.Error(), "resume offset 7 is outside the 0 byte resource fork") {
+			t.Fatalf("large=%t error=%v", large, err)
+		}
+		if bytes.Contains(conn.writes.Bytes(), []byte("FILP")) {
+			t.Fatal("sent a flattened object for an incompatible resume")
+		}
 	}
 }

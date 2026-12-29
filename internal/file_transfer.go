@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -89,45 +90,77 @@ func parseFlattenedFileHeader(header []byte) (uint16, error) {
 	return forkCount, nil
 }
 
-func parseFlattenedForkHeader(header []byte, expectedType string, advertisedSize uint32) (uint32, error) {
+// downloadFormat travels with the task, including across queue waits and
+// session changes. Size is the transfer length, not the original file size.
+type downloadFormat struct {
+	size        int64
+	large       bool
+	folderItem  bool   // folder totals count DATA and MACR, excluding headers and INFO
+	contentSize *int64 // exact content length or remaining folder budget
+}
+
+func (d downloadFormat) sendHeader(w io.Writer, h hotline.TransferHeader, opening ...byte) error {
+	if !d.large {
+		return sendTransferHeader(w, h, opening...)
+	}
+	return writeFull(w, append(hotline.LargeDownloadHeader(h.RefNum, uint64(d.size)), opening...))
+}
+
+func (d downloadFormat) forkSize(header []byte, expectedType string) (uint64, error) {
+	var fork hotline.ForkHeader
 	if len(header) != flattenedForkHeaderSize {
 		return 0, fmt.Errorf("%s fork header is %d bytes, want %d", expectedType, len(header), flattenedForkHeaderSize)
 	}
-	gotType := string(header[:4])
-	if gotType != expectedType {
-		return 0, fmt.Errorf("unexpected fork type %q, want %q", gotType, expectedType)
+	if err := fork.UnmarshalBinary(header); err != nil {
+		return 0, err
 	}
-
-	size := binary.BigEndian.Uint32(header[12:16])
-	if expectedType == "INFO" && size > maxInformationForkSize {
+	if string(fork.ForkType) != expectedType {
+		return 0, fmt.Errorf("unexpected fork type %q, want %q", fork.ForkType, expectedType)
+	}
+	size := uint64(fork.DataSize)
+	if d.large {
+		size = fork.LargeSize()
+	}
+	if expectedType == "INFO" && size > uint64(maxInformationForkSize) {
 		return 0, fmt.Errorf("INFO fork size %d exceeds limit %d", size, maxInformationForkSize)
 	}
-	if advertisedSize > 0 && size > advertisedSize {
-		return 0, fmt.Errorf("%s fork size %d exceeds advertised transfer size %d", expectedType, size, advertisedSize)
+	if size > math.MaxInt64 {
+		return 0, fmt.Errorf("fork size exceeds protocol limit")
+	}
+	if d.size > 0 && size > uint64(d.size) {
+		return 0, fmt.Errorf("%s fork size %d exceeds advertised transfer size %d", expectedType, size, d.size)
 	}
 	return size, nil
 }
 
-func addFlattenedForkSize(total uint64, forkSize uint32) (uint64, error) {
-	forkTotal := uint64(flattenedForkHeaderSize) + uint64(forkSize)
-	if total > maxFlattenedTransferSize || forkTotal > maxFlattenedTransferSize-total {
-		return 0, fmt.Errorf("flattened file size exceeds protocol limit %d", maxFlattenedTransferSize)
+// Include headers when checking the protocol limit. Some classic servers
+// announce only the payload, so check that separately for those peers.
+func (d downloadFormat) checkForks(payload, next uint64, count uint16, final bool) (uint64, error) {
+	limit := maxFlattenedTransferSize
+	if d.large {
+		limit = math.MaxInt64
 	}
-	return total + forkTotal, nil
+	headers := uint64(flattenedFileHeaderSize) + uint64(count)*flattenedForkHeaderSize
+	if payload > limit-headers || next > limit-headers-payload {
+		return 0, fmt.Errorf("flattened file size exceeds protocol limit %d", limit)
+	}
+	payload += next
+	if !d.folderItem && (d.large || d.size > 0) {
+		if payload > uint64(d.size) {
+			return 0, fmt.Errorf("declared fork payload %d exceeds advertised transfer size %d", payload, d.size)
+		}
+		if d.large && (payload+headers > uint64(d.size) || (final && payload+headers != uint64(d.size))) {
+			return 0, fmt.Errorf("fork lengths do not match transfer size %d", d.size)
+		}
+	}
+	return payload, nil
 }
 
-func addAdvertisedForkPayload(total uint64, forkSize, advertisedSize uint32) (uint64, error) {
-	next := total + uint64(forkSize)
-	if next > maxFlattenedTransferSize {
-		return 0, fmt.Errorf("declared fork payload exceeds protocol limit %d", maxFlattenedTransferSize)
+func calculateUploadTransferSize(fileSize int64, infoForkSize int, resourceForkSize int64, large bool) (int64, error) {
+	limit := maxFlattenedTransferSize
+	if large {
+		limit = math.MaxInt64
 	}
-	if advertisedSize > 0 && next > uint64(advertisedSize) {
-		return 0, fmt.Errorf("declared fork payload %d exceeds advertised transfer size %d", next, advertisedSize)
-	}
-	return next, nil
-}
-
-func calculateUploadTransferSize(fileSize int64, infoForkSize int, resourceForkSize int64) (uint32, error) {
 	if fileSize < 0 {
 		return 0, fmt.Errorf("negative data fork size %d", fileSize)
 	}
@@ -147,12 +180,12 @@ func calculateUploadTransferSize(fileSize int64, infoForkSize int, resourceForkS
 		components = append(components, flattenedForkHeaderSize, uint64(resourceForkSize))
 	}
 	for _, component := range components {
-		if component > maxFlattenedTransferSize-total {
-			return 0, fmt.Errorf("upload transfer size exceeds protocol limit %d", maxFlattenedTransferSize)
+		if component > limit-total {
+			return 0, fmt.Errorf("upload transfer size exceeds protocol limit %d", limit)
 		}
 		total += component
 	}
-	return uint32(total), nil
+	return int64(total), nil
 }
 
 // sendTransferHeader starts a transfer connection, sending h and then any
@@ -269,14 +302,14 @@ func openAppleDoubleResourceFork(path string) (*os.File, int64, error) {
 }
 
 func (m *Model) performFileTransfer(serverAddr, downloadDir, taskID, fileName string, refNum [4]byte, transferSize uint32) tea.Msg {
-	return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, refNum, transferSize, openDownloadOutput, m.resolvedDialContext())
+	return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, refNum, downloadFormat{size: int64(transferSize)}, openDownloadOutput, m.resolvedDialContext())
 }
 
 func (m *Model) performFileTransferWithOpener(serverAddr, downloadDir, taskID, fileName string, refNum [4]byte, transferSize uint32, openOutput downloadOutputOpener) tea.Msg {
-	return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, refNum, transferSize, openOutput, m.resolvedDialContext())
+	return m.performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName, refNum, downloadFormat{size: int64(transferSize)}, openOutput, m.resolvedDialContext())
 }
 
-func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName string, refNum [4]byte, transferSize uint32, openOutput downloadOutputOpener, dialContext dialContextFunc) tea.Msg {
+func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, fileName string, refNum [4]byte, format downloadFormat, openOutput downloadOutputOpener, dialContext dialContextFunc) tea.Msg {
 	localPath, err := resolveDownloadPath(downloadDir, fileName, !m.nativeResourceForks)
 	if err != nil {
 		return failedTaskStatus(taskID, "", fmt.Errorf("invalid download path: %w", err))
@@ -299,15 +332,15 @@ func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, 
 	}()
 
 	// Send HTXF handshake
-	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "transferSize", transferSize)
-	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, DataSize: transferSize}); err != nil {
+	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "transferSize", format.size)
+	if err := format.sendHeader(conn, hotline.TransferHeader{RefNum: refNum, DataSize: uint32(format.size)}); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, "", fmt.Errorf("handshake failed: %w", err))
 	}
 
 	m.logger.Info("Downloading to", "path", localPath)
 
-	if _, err := m.receiveFlattenedFile(conn, localPath, transferSize, openOutput, transferProgress{taskID: taskID}); err != nil {
+	if _, err := m.receiveFlattenedFile(conn, localPath, format, openOutput, transferProgress{taskID: taskID}); err != nil {
 		return failedTaskStatus(taskID, localPath, err)
 	}
 
@@ -318,11 +351,11 @@ func (m *Model) performFileTransferWithEffects(serverAddr, downloadDir, taskID, 
 // receiveFlattenedFile reads one flattened file object from conn and stores its
 // data fork at localPath (and any resource fork on the file itself or, without
 // native forks, in an AppleDouble sidecar).
-// transferSize is the size the server advertised for the object; zero disables
-// the advertised-size checks. It returns the number of data fork bytes written.
+// Standalone objects have an exact wire length. Folder items share a content
+// budget. The result counts bytes of both data and resource forks.
 // Files created for an object that fails part-way are removed.
-func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferSize uint32, openOutput downloadOutputOpener, progress transferProgress) (int64, error) {
-	// Read FlattenedFileObject header (22 bytes for the main header)
+func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, format downloadFormat, openOutput downloadOutputOpener, progress transferProgress) (int64, error) {
+	// Read the 24-byte flattened file header.
 	ffoHeader := make([]byte, flattenedFileHeaderSize)
 	if _, err := io.ReadFull(conn, ffoHeader); err != nil {
 		m.logger.Error("Failed to read FFO header", "err", err)
@@ -335,7 +368,7 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 		return 0, fmt.Errorf("invalid FFO header: %w", err)
 	}
 	m.logger.Info("FFO header", "forkCount", forkCount)
-	declaredSize := uint64(flattenedFileHeaderSize)
+
 	var declaredPayload uint64
 
 	// Read information fork header (16 bytes)
@@ -345,15 +378,11 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 		return 0, fmt.Errorf("read info fork header failed: %w", err)
 	}
 
-	infoForkSize, err := parseFlattenedForkHeader(infoForkHeader, "INFO", transferSize)
+	infoForkSize, err := format.forkSize(infoForkHeader, "INFO")
 	if err != nil {
 		return 0, fmt.Errorf("invalid info fork header: %w", err)
 	}
-	declaredSize, err = addFlattenedForkSize(declaredSize, infoForkSize)
-	if err != nil {
-		return 0, fmt.Errorf("invalid info fork size: %w", err)
-	}
-	declaredPayload, err = addAdvertisedForkPayload(declaredPayload, infoForkSize, transferSize)
+	declaredPayload, err = format.checkForks(declaredPayload, infoForkSize, forkCount, false)
 	if err != nil {
 		return 0, fmt.Errorf("invalid info fork size: %w", err)
 	}
@@ -372,17 +401,16 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 		return 0, fmt.Errorf("read data fork header failed: %w", err)
 	}
 
-	dataForkSize, err := parseFlattenedForkHeader(dataForkHeader, "DATA", transferSize)
+	dataForkSize, err := format.forkSize(dataForkHeader, "DATA")
 	if err != nil {
 		return 0, fmt.Errorf("invalid data fork header: %w", err)
 	}
-	declaredSize, err = addFlattenedForkSize(declaredSize, dataForkSize)
+	declaredPayload, err = format.checkForks(declaredPayload, dataForkSize, forkCount, forkCount == 2)
 	if err != nil {
 		return 0, fmt.Errorf("invalid data fork size: %w", err)
 	}
-	declaredPayload, err = addAdvertisedForkPayload(declaredPayload, dataForkSize, transferSize)
-	if err != nil {
-		return 0, fmt.Errorf("invalid data fork size: %w", err)
+	if err := format.checkContent(dataForkSize, forkCount == 2); err != nil {
+		return 0, err
 	}
 	m.logger.Info("Data fork", "size", dataForkSize)
 
@@ -431,6 +459,7 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 	fileClosed = true
 
 	// Handle resource fork if present
+	var resourceBytes int64
 	if forkCount == 3 {
 		m.logger.Info("Resource fork present, reading...")
 
@@ -441,18 +470,18 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 			return 0, fmt.Errorf("read resource fork header failed: %w", err)
 		}
 
-		resForkSize, parseErr := parseFlattenedForkHeader(resForkHeader, "MACR", transferSize)
+		resForkSize, parseErr := format.forkSize(resForkHeader, "MACR")
 		if parseErr != nil {
 			return 0, fmt.Errorf("invalid resource fork header: %w", parseErr)
 		}
-		declaredSize, parseErr = addFlattenedForkSize(declaredSize, resForkSize)
+		_, parseErr = format.checkForks(declaredPayload, resForkSize, forkCount, true)
 		if parseErr != nil {
 			return 0, fmt.Errorf("invalid resource fork size: %w", parseErr)
 		}
-		declaredPayload, parseErr = addAdvertisedForkPayload(declaredPayload, resForkSize, transferSize)
-		if parseErr != nil {
-			return 0, fmt.Errorf("invalid resource fork size: %w", parseErr)
+		if err := format.checkContent(dataForkSize+resForkSize, true); err != nil {
+			return 0, err
 		}
+		resourceBytes = int64(resForkSize)
 		m.logger.Info("Resource fork", "size", resForkSize)
 
 		// An empty resource fork is no resource fork: save nothing for it.
@@ -485,14 +514,18 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 		}()
 
 		if !m.nativeResourceForks {
-			if err := m.writeAppleDoubleHeader(resFile, resForkSize); err != nil {
+			if resForkSize > math.MaxUint32 {
+				return 0, fmt.Errorf("resource fork too large for AppleDouble")
+			}
+			if err := m.writeAppleDoubleHeader(resFile, uint32(resForkSize)); err != nil {
 				m.logger.Error("write AppleDouble header failed", "err", err)
 				return 0, fmt.Errorf("write AppleDouble header failed: %w", err)
 			}
 		}
 
 		// Copy resource fork data
-		if _, err := io.CopyN(resFile, conn, int64(resForkSize)); err != nil {
+		progress.baseBytes += int64(dataForkSize)
+		if err := m.copyWithTaskProgress(resFile, conn, resourceBytes, progress); err != nil {
 			m.logger.Error("resource fork transfer failed", "err", err)
 			return 0, fmt.Errorf("resource fork transfer failed: %w", err)
 		}
@@ -506,7 +539,14 @@ func (m *Model) receiveFlattenedFile(conn io.Reader, localPath string, transferS
 	}
 
 	downloadComplete = true
-	return int64(dataForkSize), nil
+	return int64(dataForkSize) + resourceBytes, nil
+}
+
+func (d downloadFormat) checkContent(n uint64, final bool) error {
+	if d.contentSize != nil && (n > uint64(*d.contentSize) || (final && !d.folderItem && n != uint64(*d.contentSize))) {
+		return fmt.Errorf("content length %d does not match advertised size %d", n, *d.contentSize)
+	}
+	return nil
 }
 
 func failedTaskStatus(taskID, path string, err error) taskStatusMsg {
@@ -725,12 +765,12 @@ func (m *Model) writeAppleDoubleHeader(w io.Writer, resourceForkSize uint32) err
 // performFileUpload handles the entire file upload process without mutating
 // Model or Task. Its returned message is applied by Model.Update.
 func (m *Model) performFileUpload(serverAddr, taskID, localPath string, refNum [4]byte) tea.Msg {
-	return m.performFileUploadWithDial(serverAddr, taskID, localPath, refNum, resumeOffsets{}, sendMacRoman, m.resolvedDialContext())
+	return m.performFileUploadWithDial(serverAddr, taskID, localPath, uploadReplyMsg{refNum: refNum}, sendMacRoman, m.resolvedDialContext())
 }
 
 // performFileUploadWithDial uploads what follows the resume offsets, which are
 // zero for a whole file.
-func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, refNum [4]byte, resume resumeOffsets, encoding textEncoding, dialContext dialContextFunc) tea.Msg {
+func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, reply uploadReplyMsg, encoding textEncoding, dialContext dialContextFunc) tea.Msg {
 	// Open local file
 	file, err := os.Open(localPath)
 	if err != nil {
@@ -746,10 +786,23 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("stat file failed: %w", err))
 	}
 
+	refNum, resume := reply.refNum, reply.resume
+	var verified *hotline.PartialDigest
+	if reply.large {
+		resume = resumeOffsets{}
+		n := reply.resume.data
+		if d := reply.digest; d != nil && n > 0 && n <= fileInfo.Size() {
+			got, err := hotline.UploadDigest(file, n, d.Window())
+			if err == nil && got == *d {
+				verified = d
+				resume.data = n
+			}
+		}
+	}
 	if resume.data > fileInfo.Size() {
 		return failedTaskStatus(taskID, localPath, errors.New("the unfinished upload on the server is larger than this file"))
 	}
-	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, resume, encoding)
+	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, resume, encoding, reply.large)
 	if err != nil {
 		return failedTaskStatus(taskID, localPath, err)
 	}
@@ -768,16 +821,16 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 		m.logger.Error("File transfer connection failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("connection failed: %w", err))
 	}
-	sent := false
-	defer func() {
-		if !sent {
-			_ = conn.Close()
-		}
-	}()
+	defer func() { _ = conn.Close() }()
 
 	// Send HTXF handshake with total transfer size
 	m.logger.Info("Sending HTXF handshake", "refNum", uint32Value(refNum), "totalSize", upload.totalSize, "fileSize", fileInfo.Size(), "resumeFrom", resume.data)
-	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, DataSize: upload.totalSize}); err != nil {
+	if reply.large {
+		err = writeFull(conn, hotline.LargeUploadHeader(refNum, uint64(upload.totalSize), true, verified))
+	} else {
+		err = sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, DataSize: uint32(upload.totalSize)})
+	}
+	if err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, localPath, fmt.Errorf("handshake failed: %w", err))
 	}
@@ -788,42 +841,43 @@ func (m *Model) performFileUploadWithDial(serverAddr, taskID, localPath string, 
 		return failedTaskStatus(taskID, localPath, err)
 	}
 
+	if err := waitForUploadClose(conn, reply.large); err != nil {
+		return failedTaskStatus(taskID, localPath, fmt.Errorf("upload completion unconfirmed: %w", err))
+	}
 	m.logger.Info("File upload completed", "file", fileInfo.Name())
-	sent = true
-	return taskStatusMsg{taskID: taskID, status: TaskCompleted, path: localPath, saved: closeAfterServer(conn)}
+	return taskStatusMsg{taskID: taskID, status: TaskCompleted, path: localPath}
 }
 
-// uploadSaveTimeout is how long to wait for a server to close the connection
-// of an upload that has been sent.
-const uploadSaveTimeout = 15 * time.Second
-
-// closeAfterServer closes the connection of a sent upload once the server has
-// closed it, which the original servers do as soon as they have saved the
-// file, or has had long enough. The channel is closed at the same time.
-func closeAfterServer(conn net.Conn) <-chan struct{} {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		// Say that no more is coming, for a server that waits for that.
-		if c, ok := conn.(interface{ CloseWrite() error }); ok {
-			_ = c.CloseWrite()
+// Original servers close after saving the file. Keep the task active and
+// cancellable until then so a late rejection cannot produce a success toast.
+func waitForUploadClose(conn net.Conn, large bool) error {
+	timeout := 15 * time.Second
+	if large {
+		// A server may still have to copy the staged file to object storage.
+		timeout = time.Hour
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
+	if c, ok := conn.(interface{ CloseWrite() error }); ok {
+		if err := c.CloseWrite(); err != nil {
+			return err
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(uploadSaveTimeout))
-		_, _ = io.Copy(io.Discard, conn)
-		_ = conn.Close()
-	}()
-	return done
+	}
+	_, err := io.Copy(io.Discard, conn)
+	return err
 }
 
 // flattenedUpload is a local file prepared for sending as a flattened file
 // object. Its sizes exclude any bytes a resumed transfer skips.
 type flattenedUpload struct {
+	large        bool
 	infoFork     []byte
 	data         io.Reader
 	dataSize     int64
 	resource     *os.File // nil when no resource fork is sent
 	resourceSize int64
-	totalSize    uint32 // size of the whole flattened object on the wire
+	totalSize    int64 // size of the whole flattened object on the wire
 }
 
 func (u *flattenedUpload) Close() {
@@ -834,7 +888,7 @@ func (u *flattenedUpload) Close() {
 
 // prepareFlattenedUpload validates a file and any resource fork and positions
 // both forks at the given resume offsets.
-func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, localPath string, resume resumeOffsets, encoding textEncoding) (*flattenedUpload, error) {
+func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, localPath string, resume resumeOffsets, encoding textEncoding, large bool) (*flattenedUpload, error) {
 	dataOffset, resourceOffset := resume.data, resume.resource
 	infoFork, err := m.createInfoFork(fileInfo, encoding)
 	if err != nil {
@@ -844,7 +898,7 @@ func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, loca
 	if dataOffset < 0 || dataOffset > fileInfo.Size() {
 		return nil, fmt.Errorf("resume offset %d is outside the %d byte data fork", dataOffset, fileInfo.Size())
 	}
-	if dataOffset > 0 {
+	if dataOffset > 0 || large {
 		if _, err := file.Seek(dataOffset, io.SeekStart); err != nil {
 			return nil, fmt.Errorf("seek to resume offset: %w", err)
 		}
@@ -856,17 +910,20 @@ func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, loca
 		return nil, fmt.Errorf("validate resource fork: %w", err)
 	}
 	upload := &flattenedUpload{
+		large:        large,
 		infoFork:     infoFork,
 		data:         file,
 		dataSize:     fileInfo.Size() - dataOffset,
 		resource:     resFile,
 		resourceSize: resForkSize,
 	}
-	if resFile != nil && resourceOffset != 0 {
-		if resourceOffset < 0 || resourceOffset > resForkSize {
-			upload.Close()
-			return nil, fmt.Errorf("resume offset %d is outside the %d byte resource fork", resourceOffset, resForkSize)
-		}
+	// An absent local fork has length zero. Sending an object without MACR
+	// at a nonzero offset would tell the server to keep its old fork.
+	if resourceOffset < 0 || resourceOffset > resForkSize {
+		upload.Close()
+		return nil, fmt.Errorf("resume offset %d is outside the %d byte resource fork", resourceOffset, resForkSize)
+	}
+	if resourceOffset != 0 {
 		if _, err := resFile.Seek(resourceOffset, io.SeekCurrent); err != nil {
 			upload.Close()
 			return nil, fmt.Errorf("seek to resource fork resume offset: %w", err)
@@ -878,7 +935,7 @@ func (m *Model) prepareFlattenedUpload(file *os.File, fileInfo os.FileInfo, loca
 		upload.resource = nil
 	}
 
-	upload.totalSize, err = calculateUploadTransferSize(upload.dataSize, len(infoFork), upload.resourceSize)
+	upload.totalSize, err = calculateUploadTransferSize(upload.dataSize, len(infoFork), upload.resourceSize, large)
 	if err != nil {
 		upload.Close()
 		return nil, fmt.Errorf("validate flattened file size: %w", err)
@@ -913,17 +970,7 @@ func (m *Model) sendFlattenedUpload(conn io.Writer, upload *flattenedUpload, pro
 		return fmt.Errorf("write info fork: %w", err)
 	}
 
-	// Data fork header (16 bytes)
-	dataForkHeader := make([]byte, flattenedForkHeaderSize)
-	// Fork type (4 bytes): "DATA"
-	copy(dataForkHeader[0:4], "DATA")
-	// Compression (2 bytes): 0 (none)
-	// RSVD (2 bytes): zeros
-	// RSVD (4 bytes): zeros
-	// Data size (4 bytes)
-	binary.BigEndian.PutUint32(dataForkHeader[12:16], uint32(upload.dataSize))
-
-	if err := writeFull(conn, dataForkHeader); err != nil {
+	if err := writeUploadFork(conn, hotline.ForkTypeDATA, upload.dataSize); err != nil {
 		return fmt.Errorf("write data fork header: %w", err)
 	}
 
@@ -934,16 +981,20 @@ func (m *Model) sendFlattenedUpload(conn io.Writer, upload *flattenedUpload, pro
 
 	// Send resource fork if present
 	if hasResourceFork {
-		resForkHeader := make([]byte, flattenedForkHeaderSize)
-		copy(resForkHeader[0:4], "MACR") // Resource fork type
-		binary.BigEndian.PutUint32(resForkHeader[12:16], uint32(upload.resourceSize))
-
-		if err := writeFull(conn, resForkHeader); err != nil {
+		if err := writeUploadFork(conn, hotline.ForkTypeMACR, upload.resourceSize); err != nil {
 			return fmt.Errorf("write resource fork header: %w", err)
 		}
 
 		// Copy resource fork data
-		if _, err := io.CopyN(conn, upload.resource, upload.resourceSize); err != nil {
+		// Classic upload tasks announce only the data fork.
+		var err error
+		if upload.large {
+			progress.baseBytes += upload.dataSize
+			err = m.copyWithTaskProgress(conn, upload.resource, upload.resourceSize, progress)
+		} else {
+			_, err = io.CopyN(conn, upload.resource, upload.resourceSize)
+		}
+		if err != nil {
 			return fmt.Errorf("resource fork transfer: %w", err)
 		}
 
@@ -1002,4 +1053,37 @@ func formatSpeed(bytesPerSec float64) string {
 	} else {
 		return fmt.Sprintf("%.1f MB/s", bytesPerSec/(1024*1024))
 	}
+}
+
+// For classic transfers the size was already checked to fit and the high
+// word is zero. Large transfers use both words of the same fork header.
+func writeUploadFork(w io.Writer, kind hotline.FourCC, n int64) error {
+	h := hotline.ForkHeader{ForkType: kind}
+	h.SetLargeSize(uint64(n))
+	b, err := h.MarshalBinary()
+	if err != nil {
+		return err
+	}
+	return writeFull(w, b)
+}
+
+// uploadSizes distinguishes bytes of useful content from the size of the
+// flattened object, which also carries the metadata and fork headers.
+func (m *Model) uploadSizes(path string, fi os.FileInfo, encoding textEncoding) (int64, int64, error) {
+	r, n, err := m.openLocalResourceFork(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	if r != nil {
+		_ = r.Close()
+	}
+	info, err := m.createInfoFork(fi, encoding)
+	if err != nil {
+		return 0, 0, err
+	}
+	size, err := calculateUploadTransferSize(fi.Size(), len(info), n, true)
+	if err != nil {
+		return 0, 0, err
+	}
+	return fi.Size() + n, size, nil
 }

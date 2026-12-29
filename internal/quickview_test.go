@@ -101,7 +101,7 @@ func TestReadQuickviewData(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			data, truncated, err := readQuickviewData(bytes.NewReader(tt.stream), tt.transferSize, tt.limit)
+			data, truncated, err := readQuickviewData(bytes.NewReader(tt.stream), downloadFormat{size: int64(tt.transferSize)}, tt.limit)
 			if err != nil {
 				t.Fatalf("readQuickviewData() error = %v", err)
 			}
@@ -111,7 +111,7 @@ func TestReadQuickviewData(t *testing.T) {
 		})
 	}
 
-	if _, _, err := readQuickviewData(bytes.NewReader(text[:4]), uint32(len(text)), 1<<10); err == nil {
+	if _, _, err := readQuickviewData(bytes.NewReader(text[:4]), downloadFormat{size: int64(len(text))}, 1<<10); err == nil {
 		t.Fatal("readQuickviewData() accepted a stream that ended early")
 	}
 }
@@ -290,7 +290,7 @@ func TestQuickviewShowsTextWithoutSavingIt(t *testing.T) {
 	// preview leaves unread.
 	quickviewTestServer(t, m, refNum, append([]byte(text), "MACR"...))
 	deliver(t, m, SessionMsg{SessionID: session.ID, Msg: downloadReplyMsg{
-		txID: request.ID, refNum: refNum, transferSize: uint32(len(text)), fileSize: uint32(len(text)),
+		txID: request.ID, refNum: refNum, transferSize: int64(len(text)), fileSize: int64(len(text)),
 	}})
 
 	view := ansi.Strip(m.View().Content)
@@ -320,7 +320,7 @@ func TestQuickviewShowsAPictureInItsPanel(t *testing.T) {
 	refNum := [4]byte{9, 9, 9, 9}
 	quickviewTestServer(t, m, refNum, data)
 	deliver(t, m, SessionMsg{SessionID: session.ID, Msg: downloadReplyMsg{
-		txID: request.ID, refNum: refNum, transferSize: uint32(len(data)), fileSize: uint32(len(data)),
+		txID: request.ID, refNum: refNum, transferSize: int64(len(data)), fileSize: int64(len(data)),
 	}})
 
 	view := m.View()

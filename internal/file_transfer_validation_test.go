@@ -78,8 +78,8 @@ func TestFlattenedFileHeaderValidation(t *testing.T) {
 
 func TestFlattenedForkHeaderValidation(t *testing.T) {
 	header := testForkHeader("DATA", 1024)
-	if size, err := parseFlattenedForkHeader(header, "DATA", 2048); err != nil || size != 1024 {
-		t.Fatalf("parseFlattenedForkHeader() = (%d, %v)", size, err)
+	if size, err := (downloadFormat{size: 2048}).forkSize(header, "DATA"); err != nil || size != 1024 {
+		t.Fatalf("forkSize() = (%d, %v)", size, err)
 	}
 
 	tests := []struct {
@@ -95,16 +95,16 @@ func TestFlattenedForkHeaderValidation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if size, err := parseFlattenedForkHeader(tt.header, tt.expected, tt.advertised); err == nil {
-				t.Fatalf("parseFlattenedForkHeader() = %d, want error", size)
+			if size, err := (downloadFormat{size: int64(tt.advertised)}).forkSize(tt.header, tt.expected); err == nil {
+				t.Fatalf("forkSize() = %d, want error", size)
 			}
 		})
 	}
 }
 
 func TestFlattenedTransferSizeArithmetic(t *testing.T) {
-	got, err := calculateUploadTransferSize(100, 40, 25)
-	want := uint32(flattenedFileHeaderSize + 40 + flattenedForkHeaderSize + 100 + flattenedForkHeaderSize + 25)
+	got, err := calculateUploadTransferSize(100, 40, 25, false)
+	want := int64(flattenedFileHeaderSize + 40 + flattenedForkHeaderSize + 100 + flattenedForkHeaderSize + 25)
 	if err != nil || got != want {
 		t.Fatalf("calculateUploadTransferSize() = (%d, %v), want %d", got, err, want)
 	}
@@ -122,26 +122,26 @@ func TestFlattenedTransferSizeArithmetic(t *testing.T) {
 		{name: "uint32 overflow", file: int64(maxFlattenedTransferSize), info: 40},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if size, err := calculateUploadTransferSize(tt.file, tt.info, tt.resource); err == nil {
+			if size, err := calculateUploadTransferSize(tt.file, tt.info, tt.resource, false); err == nil {
 				t.Fatalf("calculateUploadTransferSize() = %d, want error", size)
 			}
 		})
 	}
 
-	if _, err := addFlattenedForkSize(flattenedFileHeaderSize, 10); err != nil {
-		t.Fatalf("addFlattenedForkSize(valid) error = %v", err)
+	if _, err := (downloadFormat{}).checkForks(0, 10, 2, true); err != nil {
+		t.Fatalf("checkForks(valid) error = %v", err)
 	}
-	if size, err := addFlattenedForkSize(maxFlattenedTransferSize, 1); err == nil {
-		t.Fatalf("addFlattenedForkSize(overflow) = %d, want error", size)
+	if size, err := (downloadFormat{}).checkForks(maxFlattenedTransferSize, 1, 2, true); err == nil {
+		t.Fatalf("checkForks(overflow) = %d, want error", size)
 	}
-	if size, err := addAdvertisedForkPayload(4, 6, 10); err != nil || size != 10 {
-		t.Fatalf("addAdvertisedForkPayload(valid) = (%d, %v)", size, err)
+	if size, err := (downloadFormat{size: 10}).checkForks(4, 6, 2, true); err != nil || size != 10 {
+		t.Fatalf("checkForks(valid) = (%d, %v)", size, err)
 	}
-	if size, err := addAdvertisedForkPayload(5, 6, 10); err == nil {
-		t.Fatalf("addAdvertisedForkPayload(overflow) = %d, want error", size)
+	if size, err := (downloadFormat{size: 10}).checkForks(5, 6, 2, true); err == nil {
+		t.Fatalf("checkForks(overflow) = %d, want error", size)
 	}
-	if size, err := addAdvertisedForkPayload(maxFlattenedTransferSize, 1, 0); err == nil {
-		t.Fatalf("addAdvertisedForkPayload(protocol overflow) = %d, want error", size)
+	if size, err := (downloadFormat{}).checkForks(maxFlattenedTransferSize, 1, 2, true); err == nil {
+		t.Fatalf("checkForks(protocol overflow) = %d, want error", size)
 	}
 }
 
@@ -435,7 +435,7 @@ func FuzzFlattenedProtocolHeaders(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, ffo, fork []byte) {
 		_, _ = parseFlattenedFileHeader(ffo)
-		_, _ = parseFlattenedForkHeader(fork, "INFO", 1024)
+		_, _ = (downloadFormat{size: 1024}).forkSize(fork, "INFO")
 	})
 }
 

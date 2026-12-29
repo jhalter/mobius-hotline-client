@@ -99,7 +99,8 @@ func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t 
 	}
 
 	var files []hotline.FileNameWithInfo
-	for _, f := range t.Fields {
+	var sizes map[int]int64
+	for i, f := range t.Fields {
 		if f.Type != hotline.FieldFileNameWithInfo {
 			continue
 		}
@@ -116,12 +117,24 @@ func (m *Model) HandleGetFileNameList(ctx context.Context, c *hotline.Client, t 
 		if parseErr := fn.UnmarshalBinary(f.Data); parseErr != nil {
 			continue
 		}
+		// A size belongs only to the entry immediately before it.
+		if largeFiles(c) && i+1 < len(t.Fields) && t.Fields[i+1].Type == hotline.FieldFileSize64 {
+			n, err := size64(t.Fields[i+1].Data)
+			if err != nil {
+				m.refusePanel(ctx, t, err.Error())
+				return nil, err
+			}
+			if sizes == nil {
+				sizes = make(map[int]int64)
+			}
+			sizes[len(files)] = n
+		}
 		files = append(files, fn)
 	}
 
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
-		Msg:       filesMsg{txID: t.ID, files: files},
+		Msg:       filesMsg{txID: t.ID, files: files, sizes: sizes},
 	})
 
 	return res, err
@@ -387,16 +400,51 @@ func (m *Model) checkTransferTransactionError(ctx context.Context, t *hotline.Tr
 	return true
 }
 
-func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
+func largeFiles(c *hotline.Client) bool {
+	return c != nil && c.Capabilities()&hotline.LargeFiles != 0
+}
+
+func size64(data []byte) (int64, error) {
+	if len(data) != 8 || binary.BigEndian.Uint64(data) > math.MaxInt64 {
+		return 0, fmt.Errorf("invalid 64-bit download size")
+	}
+	return int64(binary.BigEndian.Uint64(data)), nil
+}
+
+// Prefer negotiated companions. A malformed companion must never fall back
+// to the clamped legacy value.
+func downloadNumber(c *hotline.Client, t *hotline.Transaction, id, wide hotline.FieldType) (int64, bool, error) {
+	if largeFiles(c) {
+		if data := t.Field(wide).Data; data != nil {
+			n, err := size64(data)
+			return n, true, err
+		}
+	}
+	n, ok := fieldUint32(t, id)
+	return int64(n), ok, nil
+}
+
+func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (out []hotline.Transaction, err error) {
+	defer func() {
+		if err != nil {
+			m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: transferRejectedMsg{txID: t.ID, text: err.Error()}})
+		}
+	}()
 	if m.checkTransferTransactionError(ctx, t) {
 		return nil, nil
 	}
 
 	refNumField := t.Field(hotline.FieldRefNum)
-	transferSize, hasTransferSize := fieldUint32(t, hotline.FieldTransferSize)
-	itemCount, hasItemCount := fieldUint32(t, hotline.FieldFolderItemCount)
+	transferSize, hasTransferSize, err := downloadNumber(c, t, hotline.FieldTransferSize, hotline.FieldTransferSize64)
+	if err != nil {
+		return nil, err
+	}
+	itemCount, hasItemCount, err := downloadNumber(c, t, hotline.FieldFolderItemCount, hotline.FieldFolderItemCount64)
+	if err != nil {
+		return nil, err
+	}
 
-	if refNumField == nil || len(refNumField.Data) < 4 || !hasTransferSize || !hasItemCount || itemCount > math.MaxUint16 {
+	if refNumField == nil || len(refNumField.Data) < 4 || !hasTransferSize || !hasItemCount || itemCount > math.MaxInt || (!largeFiles(c) && itemCount > math.MaxUint16) {
 		return nil, fmt.Errorf("missing required fields in folder download response")
 	}
 
@@ -411,7 +459,8 @@ func (m *Model) HandleDownloadFolder(ctx context.Context, c *hotline.Client, t *
 			txID:         t.ID,
 			refNum:       refNumBytes,
 			transferSize: transferSize,
-			itemCount:    uint16(itemCount),
+			largeFiles:   largeFiles(c),
+			itemCount:    int(itemCount),
 			waitingCount: waitingCount,
 		},
 	})
@@ -425,23 +474,45 @@ func (m *Model) HandleUploadFolder(ctx context.Context, c *hotline.Client, t *ho
 	if m.checkTransferTransactionError(ctx, t) {
 		return nil, nil
 	}
+	if t.Field(hotline.FieldRefNum).Data == nil {
+		m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: uploadReplyMsg{txID: t.ID, emptyFolder: true}})
+		return nil, nil
+	}
 	return m.HandleUploadFile(ctx, c, t)
 }
 
-func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *hotline.Transaction) ([]hotline.Transaction, error) {
+func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *hotline.Transaction) (out []hotline.Transaction, err error) {
+	defer func() {
+		if err != nil {
+			m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: transferRejectedMsg{txID: t.ID, text: err.Error()}})
+		}
+	}()
 	if m.checkTransferTransactionError(ctx, t) {
 		return nil, nil
 	}
 
 	refNumField := t.Field(hotline.FieldRefNum)
-	transferSize, hasTransferSize := fieldUint32(t, hotline.FieldTransferSize)
+	transferSize, hasTransferSize, err := downloadNumber(c, t, hotline.FieldTransferSize, hotline.FieldTransferSize64)
+	if err != nil {
+		return nil, err
+	}
 	if refNumField == nil || len(refNumField.Data) < 4 || !hasTransferSize {
 		return nil, fmt.Errorf("missing required fields in download response")
 	}
 
 	// Servers before 1.5, such as 1.2.3, send no file size; the transfer
 	// size stands in for it, as in other clients.
-	fileSize, hasFileSize := fieldUint32(t, hotline.FieldFileSize)
+	fileSize, hasFileSize, err := downloadNumber(c, t, hotline.FieldFileSize, hotline.FieldFileSize64)
+	if err != nil {
+		return nil, err
+	}
+	// All downloads started by this client are fresh.
+	if largeFiles(c) && t.Field(hotline.FieldOffset64).Data != nil {
+		off, err := size64(t.Field(hotline.FieldOffset64).Data)
+		if err != nil || off != 0 {
+			return nil, fmt.Errorf("unexpected download offset")
+		}
+	}
 	if !hasFileSize {
 		fileSize = transferSize
 	}
@@ -457,7 +528,9 @@ func (m *Model) HandleDownloadFile(ctx context.Context, c *hotline.Client, t *ho
 			txID:         t.ID,
 			refNum:       refNumBytes,
 			transferSize: transferSize,
+			largeFiles:   largeFiles(c),
 			fileSize:     fileSize,
+			exactSize:    largeFiles(c) && t.Field(hotline.FieldFileSize64).Data != nil,
 			waitingCount: waitingCount,
 		},
 	})
@@ -472,6 +545,7 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 
 	refNumField := t.Field(hotline.FieldRefNum)
 	if refNumField == nil || len(refNumField.Data) < 4 {
+		m.send(SessionMsg{SessionID: getSessionIDFromContext(ctx), Msg: transferRejectedMsg{txID: t.ID, text: "Missing upload reference"}})
 		return nil, fmt.Errorf("missing reference number in upload response")
 	}
 
@@ -491,9 +565,23 @@ func (m *Model) HandleUploadFile(ctx context.Context, c *hotline.Client, t *hotl
 		}
 	}
 
+	var digest *hotline.PartialDigest
+	if largeFiles(c) {
+		// A clamped RFLT cannot prove a resume offset. Without a usable
+		// digest and exact offset send the complete file instead.
+		resume = resumeOffsets{}
+		n, err := size64(t.Field(hotline.FieldOffset64).Data)
+		b := t.Field(hotline.FieldPartialDigest).Data
+		if err == nil && n > 0 && len(b) == len(hotline.PartialDigest{}) {
+			d := hotline.PartialDigest(b)
+			digest = &d
+			resume.data = n
+		}
+	}
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),
 		Msg: uploadReplyMsg{
+			large: largeFiles(c), digest: digest,
 			txID:   t.ID,
 			refNum: refNumBytes,
 			resume: resume,
@@ -544,7 +632,11 @@ func (m *Model) HandleGetFileInfo(ctx context.Context, c *hotline.Client, t *hot
 		msg.comment = hotlineText(commentField.Data)
 	}
 
-	msg.fileSize, msg.hasFileSize = fieldUint32(t, hotline.FieldFileSize)
+	var err error
+	msg.fileSize, msg.hasFileSize, err = downloadNumber(c, t, hotline.FieldFileSize, hotline.FieldFileSize64)
+	if err != nil {
+		return nil, err
+	}
 
 	m.send(SessionMsg{
 		SessionID: getSessionIDFromContext(ctx),

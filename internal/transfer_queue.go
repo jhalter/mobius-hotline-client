@@ -24,17 +24,8 @@ func (m *Model) startTransfer(session *ServerSession, task *Task, run func(dialC
 	task.Status = TaskActive
 	dialContext := cancellableDialContext(ctx, m.transferDialContext(session))
 	return func() tea.Msg {
-		msg := run(dialContext)
-		if status, ok := msg.(taskStatusMsg); ok && status.saved != nil {
-			// The connection stays open until the server has saved the file.
-			go func() {
-				<-status.saved
-				cancel()
-			}()
-			return msg
-		}
-		cancel()
-		return msg
+		defer cancel()
+		return run(dialContext)
 	}
 }
 

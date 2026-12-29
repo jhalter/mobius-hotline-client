@@ -55,7 +55,7 @@ func TestUploadsWithSlashesInTheirNames(t *testing.T) {
 	}
 	for path, want := range map[string]string{dir: "AC/DC", file: "a/b.txt"} {
 		m, session, conn := connectTestSession(t)
-		_, cmd := m.handleFileUploadPreparedMsg(prepareUpload(session.ID, path, nil, "")())
+		_, cmd := m.handleFileUploadPreparedMsg(m.prepareUpload(session.ID, path, nil, "", false, sendMacRoman)())
 		runOutbox(t, m, session, cmd)
 		kind := hotline.TranUploadFile
 		if path == dir {

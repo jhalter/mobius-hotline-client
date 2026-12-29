@@ -19,7 +19,7 @@ type fileItem struct {
 	name     string // the server's bytes for the name, sent back in requests
 	label    string // the name decoded for display; empty means name
 	isFolder bool
-	size     uint32 // size in bytes, or a folder's item count
+	size     int64 // size in bytes, or a folder's item count
 	fileType hotline.FourCC
 	creator  hotline.FourCC
 }
@@ -52,7 +52,7 @@ func (i fileItem) isNamed(name string) bool {
 // holds, which is what Hotline servers send as a folder's size.
 func (i fileItem) sizeLabel() string {
 	if !i.isFolder {
-		return formatBytes(int64(i.size))
+		return formatBytes(i.size)
 	}
 	if i.size == 1 {
 		return "1 item"

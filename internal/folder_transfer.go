@@ -110,7 +110,7 @@ func readFolderItemHeader(r io.Reader) (folderDownloadItem, error) {
 	return item, nil
 }
 
-func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID, folderName string, refNum [4]byte, itemCount int, openOutput downloadOutputOpener, dialContext dialContextFunc) tea.Msg {
+func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID, folderName string, refNum [4]byte, itemCount int, format downloadFormat, openOutput downloadOutputOpener, dialContext dialContextFunc) tea.Msg {
 	rootPath, err := resolveDownloadPath(downloadDir, folderName, !m.nativeResourceForks)
 	if err != nil {
 		return failedTaskStatus(taskID, "", fmt.Errorf("invalid download path: %w", err))
@@ -133,7 +133,7 @@ func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID
 
 	// The handshake is followed by the request for the first item.
 	header := hotline.TransferHeader{RefNum: refNum, Type: hotline.TransferTypeFolder}
-	if err := sendTransferHeader(conn, header, hotline.FolderActionNextFile.Bytes()...); err != nil {
+	if err := format.sendHeader(conn, header, hotline.FolderActionNextFile.Bytes()...); err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, "", fmt.Errorf("handshake failed: %w", err))
 	}
@@ -148,7 +148,7 @@ func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID
 	}
 
 	m.logger.Info("Downloading folder to", "path", rootPath, "items", itemCount)
-	if err := m.receiveFolderItems(conn, rootPath, taskID, itemCount, openOutput); err != nil {
+	if err := m.receiveFolderItems(conn, rootPath, taskID, itemCount, format, openOutput); err != nil {
 		m.logger.Error("Folder download failed", "err", err)
 		return failedTaskStatus(taskID, rootPath, err)
 	}
@@ -159,7 +159,7 @@ func (m *Model) performFolderDownloadWithEffects(serverAddr, downloadDir, taskID
 
 // receiveFolderItems downloads itemCount items into rootPath. Items that were
 // fully received before a failure are kept.
-func (m *Model) receiveFolderItems(conn io.ReadWriter, rootPath, taskID string, itemCount int, openOutput downloadOutputOpener) error {
+func (m *Model) receiveFolderItems(conn io.ReadWriter, rootPath, taskID string, itemCount int, format downloadFormat, openOutput downloadOutputOpener) error {
 	progress := transferProgress{taskID: taskID}
 	for index := range itemCount {
 		last := index == itemCount-1
@@ -183,7 +183,17 @@ func (m *Model) receiveFolderItems(conn io.ReadWriter, rootPath, taskID string, 
 			if _, err := io.ReadFull(conn, sizeBytes); err != nil {
 				return fmt.Errorf("read size of %q failed: %w", displayPath, err)
 			}
-			written, err := m.receiveFlattenedFile(conn, localPath, binary.BigEndian.Uint32(sizeBytes), openOutput, progress)
+			// In large-file mode the item length is advisory (zero above
+			// 4 GiB). Only the fork headers delimit the object.
+			itemFormat := downloadFormat{large: format.large}
+			if format.large {
+				left := format.size - progress.baseBytes
+				itemFormat.folderItem = true
+				itemFormat.contentSize = &left
+			} else {
+				itemFormat.size = int64(binary.BigEndian.Uint32(sizeBytes))
+			}
+			written, err := m.receiveFlattenedFile(conn, localPath, itemFormat, openOutput, progress)
 			if err != nil {
 				return fmt.Errorf("download %q: %w", displayPath, err)
 			}
@@ -200,6 +210,9 @@ func (m *Model) receiveFolderItems(conn io.ReadWriter, rootPath, taskID string, 
 		progress.items = index + 1
 		m.send(progress.message(0))
 	}
+	if format.large && progress.baseBytes != format.size {
+		return fmt.Errorf("folder contained %d bytes, expected %d", progress.baseBytes, format.size)
+	}
 	return nil
 }
 
@@ -207,7 +220,7 @@ func (m *Model) receiveFolderItems(conn io.ReadWriter, rootPath, taskID string, 
 // before children, and returns the combined size of the files. Hidden entries
 // (including AppleDouble sidecars, which travel as resource forks) and
 // anything that is not a regular file or folder are left out.
-func scanUploadFolder(root string) ([]folderUploadItem, int64, error) {
+func (m *Model) scanUploadFolder(root string, large bool, encoding textEncoding) ([]folderUploadItem, int64, error) {
 	var items []folderUploadItem
 	var totalSize int64
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -240,13 +253,22 @@ func scanUploadFolder(root string) ([]folderUploadItem, int64, error) {
 			if err != nil {
 				return err
 			}
-			if uint64(info.Size()) > maxFlattenedTransferSize {
+			if !large && uint64(info.Size()) > maxFlattenedTransferSize {
 				return fmt.Errorf("%q is too large to upload", relPath)
 			}
 			item.size = info.Size()
+			if large {
+				item.size, _, err = m.uploadSizes(path, info, encoding)
+				if err != nil {
+					return err
+				}
+			}
+			if item.size > math.MaxInt64-totalSize {
+				return errors.New("folder exceeds transfer limit")
+			}
 			totalSize += item.size
 		}
-		if len(items) == maxFolderItemCount {
+		if !large && len(items) == maxFolderItemCount {
 			return fmt.Errorf("folder has more than %d items", maxFolderItemCount)
 		}
 		items = append(items, item)
@@ -302,7 +324,7 @@ func parseResumeData(resume []byte) (resumeOffsets, error) {
 	return offsets, nil
 }
 
-func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string, items []folderUploadItem, refNum [4]byte, encoding textEncoding, dialContext dialContextFunc) tea.Msg {
+func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string, items []folderUploadItem, refNum [4]byte, encoding textEncoding, dialContext dialContextFunc, large bool, total int64) tea.Msg {
 	ftAddr, err := fileTransferAddress(serverAddr)
 	if err != nil {
 		return failedTaskStatus(taskID, localRoot, fmt.Errorf("invalid server address: %w", err))
@@ -318,12 +340,17 @@ func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string
 		_ = conn.Close()
 	}()
 
-	if err := sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, Type: hotline.TransferTypeFolder}); err != nil {
+	if large {
+		err = writeFull(conn, hotline.LargeUploadHeader(refNum, uint64(total), false, nil))
+	} else {
+		err = sendTransferHeader(conn, hotline.TransferHeader{RefNum: refNum, Type: hotline.TransferTypeFolder})
+	}
+	if err != nil {
 		m.logger.Error("Handshake failed", "err", err)
 		return failedTaskStatus(taskID, localRoot, fmt.Errorf("handshake failed: %w", err))
 	}
 
-	if err := m.sendFolderItems(conn, localRoot, taskID, items, encoding); err != nil {
+	if err := m.sendFolderItems(conn, localRoot, taskID, items, encoding, large); err != nil {
 		m.logger.Error("Folder upload failed", "err", err)
 		return failedTaskStatus(taskID, localRoot, err)
 	}
@@ -332,7 +359,7 @@ func (m *Model) performFolderUploadWithDial(serverAddr, taskID, localRoot string
 	return taskStatusMsg{taskID: taskID, status: TaskCompleted, path: localRoot}
 }
 
-func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, items []folderUploadItem, encoding textEncoding) error {
+func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, items []folderUploadItem, encoding textEncoding, large bool) error {
 	// The server opens by asking for the first item.
 	action, err := readFolderAction(conn)
 	if err != nil {
@@ -366,7 +393,7 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 		case item.isDir:
 			return fmt.Errorf("unexpected folder action %d for folder %q", action, item.relPath)
 		case action == hotline.FolderActionSendFile || action == hotline.FolderActionResumeFile:
-			if err := m.sendFolderFile(conn, localRoot, item, action == hotline.FolderActionResumeFile, encoding, progress); err != nil {
+			if err := m.sendFolderFile(conn, localRoot, item, action == hotline.FolderActionResumeFile, encoding, progress, large); err != nil {
 				return fmt.Errorf("upload %q: %w", item.relPath, err)
 			}
 			next, err := readFolderAction(conn)
@@ -392,7 +419,7 @@ func (m *Model) sendFolderItems(conn io.ReadWriter, localRoot, taskID string, it
 	return nil
 }
 
-func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folderUploadItem, resume bool, encoding textEncoding, progress transferProgress) error {
+func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folderUploadItem, resume bool, encoding textEncoding, progress transferProgress, large bool) error {
 	var offsets resumeOffsets
 	if resume {
 		var err error
@@ -418,15 +445,22 @@ func (m *Model) sendFolderFile(conn io.ReadWriter, localRoot string, item folder
 		return errors.New("no longer a regular file")
 	}
 
-	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, offsets, encoding)
+	upload, err := m.prepareFlattenedUpload(file, fileInfo, localPath, offsets, encoding, large)
 	if err != nil {
 		return err
 	}
 	defer upload.Close()
 
-	if err := writeFull(conn, binary.BigEndian.AppendUint32(nil, upload.totalSize)); err != nil {
+	var advisory uint32
+	if upload.totalSize <= math.MaxUint32 {
+		advisory = uint32(upload.totalSize)
+	}
+	if err := writeFull(conn, binary.BigEndian.AppendUint32(nil, advisory)); err != nil {
 		return fmt.Errorf("send file size failed: %w", err)
 	}
 	progress.baseBytes += offsets.data
+	if large {
+		progress.baseBytes += offsets.resource
+	}
 	return m.sendFlattenedUpload(conn, upload, progress)
 }

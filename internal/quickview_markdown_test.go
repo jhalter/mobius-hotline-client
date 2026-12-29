@@ -86,7 +86,7 @@ func TestKeepWebHyperlinks(t *testing.T) {
 
 func TestQuickviewShowsMarkdownFormattedOrAsSource(t *testing.T) {
 	m, session := newServerUITestModel(t)
-	screen := NewQuickviewScreen(m, 1, "README.md", uint32(len(sampleMarkdown)))
+	screen := NewQuickviewScreen(m, 1, "README.md", int64(len(sampleMarkdown)))
 	screen.SetContent(session.ID, quickviewContent{kind: quickviewText, text: printableText([]byte(sampleMarkdown))})
 
 	view := ansi.Strip(screen.View().Content)

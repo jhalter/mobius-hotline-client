@@ -31,7 +31,7 @@ func (m *Model) reduceFilesMessage(session *ServerSession, filesMessage filesMsg
 		return
 	}
 	session.filesScreen.SetFilePath(request.path)
-	session.filesScreen.SetFiles(filesMessage.files)
+	session.filesScreen.setFiles(filesMessage.files, filesMessage.sizes)
 }
 
 // routeSessionResponseScreen makes a transaction result available in its
@@ -226,26 +226,30 @@ func (m *Model) handleFilePickerFileSelectedMsg(msg FilePickerFileSelectedMsg) t
 	// A server refuses a file it has part of, unless asked to go on with it.
 	// Only the name says that it is the same file, so that is up to the user.
 	name := toServerName(filepath.Base(localPath))
+	large, encoding := largeFiles(session.hlClient), session.encoding
 	if part, ok := session.filesScreen.unfinishedUpload(name); ok {
+		detail := "Resume only if it is the same file. To start over, delete it from the server first."
+		if large {
+			detail = "If the partial file cannot be verified, the upload will restart from the beginning."
+		}
 		return m.confirm(ModalTypeConfirm, "Resume the upload of "+singleLineText(name)+"?",
-			"The server has "+formatBytes(int64(part.size))+" of an unfinished upload with this name. "+
-				"Resume only if it is the same file. To start over, delete it from the server first.",
-			[]string{"Cancel", "Resume"}, func() tea.Cmd { return prepareUpload(sessionID, localPath, filePath, part.name) })
+			"The server has "+formatBytes(part.size)+" of an unfinished upload with this name. "+detail,
+			[]string{"Cancel", "Resume"}, func() tea.Cmd { return m.prepareUpload(sessionID, localPath, filePath, part.name, large, encoding) })
 	}
-	return prepareUpload(sessionID, localPath, filePath, "")
+	return m.prepareUpload(sessionID, localPath, filePath, "", large, encoding)
 }
 
 // prepareUpload returns the command that looks at the file or folder to upload.
 // partName asks the server to go on with an unfinished upload of a file, which
 // it lists by that name.
-func prepareUpload(sessionID, localPath string, filePath []string, partName string) tea.Cmd {
+func (m *Model) prepareUpload(sessionID, localPath string, filePath []string, partName string, large bool, encoding textEncoding) tea.Cmd {
 	return func() tea.Msg {
 		fileInfo, err := os.Stat(localPath)
 		if err != nil {
 			return fileUploadPreparedMsg{err: fmt.Errorf("failed to access file: %w", err)}
 		}
 		if fileInfo.IsDir() {
-			items, totalSize, err := scanUploadFolder(localPath)
+			items, totalSize, err := m.scanUploadFolder(localPath, large, encoding)
 			if err != nil {
 				return fileUploadPreparedMsg{err: fmt.Errorf("failed to read folder: %w", err)}
 			}
@@ -259,12 +263,20 @@ func prepareUpload(sessionID, localPath string, filePath []string, partName stri
 				items:     items,
 			}
 		}
+		size, wire := fileInfo.Size(), int64(0)
+		if large {
+			size, wire, err = m.uploadSizes(localPath, fileInfo, encoding)
+			if err != nil {
+				return fileUploadPreparedMsg{err: err}
+			}
+		}
 		return fileUploadPreparedMsg{
+			wireSize:   wire,
 			sessionID:  sessionID,
 			localPath:  localPath,
 			filePath:   filePath,
 			fileName:   toServerName(filepath.Base(localPath)),
-			fileSize:   fileInfo.Size(),
+			fileSize:   size,
 			resume:     partName != "",
 			listedName: partName,
 		}

@@ -42,7 +42,7 @@ type FilesQuickviewMsg struct {
 	Label    string // the name decoded for display
 	FilePath []string
 	FileType hotline.FourCC
-	FileSize uint32
+	FileSize int64
 }
 
 // FilesNavigateMsg signals user wants to navigate to a folder
@@ -349,6 +349,10 @@ func (s *FilesScreen) handleKeys(msg tea.KeyPressMsg) (ScreenModel, tea.Cmd) {
 // SetFiles updates the file list with new files. A new list of the same
 // folder keeps the cursor on the file it is on.
 func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
+	s.setFiles(files, nil)
+}
+
+func (s *FilesScreen) setFiles(files []hotline.FileNameWithInfo, sizes map[int]int64) {
 	var items []list.Item
 	cursor := -1
 	selected := ""
@@ -358,12 +362,16 @@ func (s *FilesScreen) SetFiles(files []hotline.FileNameWithInfo) {
 	} else if item, ok := s.list.SelectedItem().(fileItem); ok && s.list.FilterState() == list.Unfiltered {
 		selected = item.name
 	}
-	for _, f := range files {
+	for index, f := range files {
+		size, ok := sizes[index]
+		if !ok {
+			size = int64(f.Size)
+		}
 		item := fileItem{
 			name:     string(f.Name),
 			label:    hotlineText(f.Name),
 			isFolder: f.Type == "fldr",
-			size:     f.Size,
+			size:     size,
 			fileType: f.Type,
 			creator:  f.Creator,
 		}
@@ -396,18 +404,6 @@ func (s *FilesScreen) unfinishedUpload(name string) (fileItem, bool) {
 		}
 	}
 	return fileItem{}, false
-}
-
-// showsWhole reports whether the folder shown has a finished file with this
-// name of at least size bytes. A server may count a resource fork too.
-func (s *FilesScreen) showsWhole(name string, size int64) bool {
-	if s == nil || s.loading {
-		return false
-	}
-	return slices.ContainsFunc(s.list.Items(), func(listed list.Item) bool {
-		item, ok := listed.(fileItem)
-		return ok && item.isNamed(name) && !item.isFolder && item.fileType != "HTft" && int64(item.size) >= size
-	})
 }
 
 // GetFilePath returns the current file path

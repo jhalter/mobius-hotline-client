@@ -168,9 +168,10 @@ func (m *Model) connectServer(ctx context.Context, request serverConnectionReque
 	client, err := hotline.NewClient(ctx, trafficConn{Conn: conn, session: session}, hotline.Config{
 		// A name and icon here would make 1.9.1 take us for an older client
 		// and refuse TranAgreed. loginAccepted sees to both.
-		Login:    request.login,
-		Password: request.password,
-		Logger:   m.logger,
+		Login:        request.login,
+		Capabilities: hotline.LargeFiles,
+		Password:     request.password,
+		Logger:       m.logger,
 	})
 	if err != nil {
 		_ = conn.Close()

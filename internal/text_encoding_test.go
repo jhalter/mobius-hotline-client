@@ -117,7 +117,7 @@ func TestFolderUploadEncodesNames(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "café.txt"), []byte("data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	items, _, err := scanUploadFolder(root)
+	items, _, err := newTestModel(t).scanUploadFolder(root, false, sendMacRoman)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestFolderUploadEncodesNames(t *testing.T) {
 		// Send the first item, send this file, then done.
 		conn := newScriptedTransferConn([]byte{0, 3, 0, 1, 0, 3})
 		dial := func(context.Context, string, string) (net.Conn, error) { return conn, nil }
-		status := newTestModel(t).performFolderUploadWithDial("server:5500", "task", root, items, [4]byte{1}, encoding, dial).(taskStatusMsg)
+		status := newTestModel(t).performFolderUploadWithDial("server:5500", "task", root, items, [4]byte{1}, encoding, dial, false, 0).(taskStatusMsg)
 		if status.status != TaskCompleted {
 			t.Fatalf("status = %#v", status)
 		}

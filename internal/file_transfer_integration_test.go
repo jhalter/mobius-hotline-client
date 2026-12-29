@@ -82,12 +82,12 @@ func TestPerformFileTransferDownloadsDataAndResourceForks(t *testing.T) {
 	}
 
 	messages := collector.all()
-	if len(messages) != 1 {
-		t.Fatalf("progress messages = %d, want 1", len(messages))
+	if len(messages) < 2 {
+		t.Fatalf("expected progress for both forks, got %d messages", len(messages))
 	}
-	progress, ok := messages[0].(taskProgressMsg)
-	if !ok || progress.taskID != "download-1" || progress.bytes != int64(len(dataFork)) {
-		t.Fatalf("progress = %#v", messages[0])
+	progress, ok := messages[len(messages)-1].(taskProgressMsg)
+	if !ok || progress.taskID != "download-1" || progress.bytes != int64(len(dataFork)+len(resourceFork)) {
+		t.Fatalf("final progress = %#v", progress)
 	}
 }
 
