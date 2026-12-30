@@ -21,7 +21,7 @@ func TestFileSearchNegotiation(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 		defer cancel()
 		a, b := net.Pipe()
-		defer b.Close()
+		defer func() { _ = b.Close() }()
 		var fields []hotline.Field
 		if confirmed != 0 {
 			fields = append(fields, confirmed.Field())
@@ -195,13 +195,29 @@ func TestFileSearchLayout(t *testing.T) {
 	}
 }
 
-func TestFileSearchErrorCodes(t *testing.T) {
-	for code, want := range map[uint32]string{hotline.SearchInvalidRequest: "Invalid search", hotline.SearchFolderUnavailable: "Folder unavailable", hotline.SearchBusy: "retry later", hotline.SearchDeclined: "declined", hotline.SearchFailed: "Search failed", 99: "Search failed"} {
+func TestFileSearchErrorReasons(t *testing.T) {
+	for _, tc := range []struct {
+		reason uint16
+		want   string
+	}{
+		{hotline.SearchInvalidRequest, "Invalid search"},
+		{hotline.SearchFolderUnavailable, "Folder unavailable"},
+		{hotline.SearchBusy, "retry later"},
+		{hotline.SearchDeclined, "declined"},
+		{hotline.SearchFailed, "Search failed"},
+		{99, "Search failed"},
+		{0, "Search failed"}, // An old server may put 4 in the header and omit the reason.
+	} {
+		reply := hotline.Transaction{ErrorCode: 4, Fields: []hotline.Field{hotline.NewField(hotline.FieldError, []byte("same message"))}}
+		if tc.reason != 0 {
+			reply.Fields = append(reply.Fields, hotline.SearchErrorField(tc.reason))
+		}
+		_, err := hotline.ParseFileSearchResults(&reply)
 		p := newFileSearchPanel(80, 24)
 		p.editing = false
-		p.accept(searchAnswered{err: &hotline.ReplyError{Code: code, Text: "same message"}})
-		if !p.editing || !strings.Contains(p.status, want) {
-			t.Errorf("error %d: %s", code, p.status)
+		p.accept(searchAnswered{err: err})
+		if !p.editing || !strings.Contains(p.status, tc.want) {
+			t.Errorf("reason %d: %s", tc.reason, p.status)
 		}
 	}
 }

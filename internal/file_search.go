@@ -233,12 +233,11 @@ func (s *FilesScreen) submitSearch() tea.Cmd {
 	}
 }
 
-// Only the search reply code indicates whether retrying makes sense.
-// The optional display text may be translated by the server.
+// The header only signals failure. Use the negotiated search reason for retry advice.
 func searchFailure(err error) string {
-	var reply *hotline.ReplyError
+	var reply *hotline.FileSearchError
 	if errors.As(err, &reply) {
-		switch reply.Code {
+		switch reply.Reason {
 		case hotline.SearchInvalidRequest:
 			return "Invalid search request · Edit the name or folder."
 		case hotline.SearchFolderUnavailable:

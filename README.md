@@ -161,7 +161,7 @@ At startup the client asks GitHub for its latest release and, if it is newer, sa
 ### File search
 
 The client offers [File Search](https://github.com/fogWraith/Hotline/pull/11) at every login.
-The extension is a draft and its identifiers are provisional. No configuration is needed.
+No configuration is needed.
 
 Open Files with `ctrl+f`. If the server confirmed search at login, press `s`, type part of
 a name and press `enter` to search the current folder and its subfolders. On any server,
