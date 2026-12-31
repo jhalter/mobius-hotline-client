@@ -22,7 +22,7 @@ func TestLargeDownloadNegotiationAndSizes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client, server := net.Pipe()
-	defer server.Close()
+	defer func() { _ = server.Close() }()
 	loggedIn := make(chan *hotline.Transaction, 1)
 	go func() {
 		tx, _ := hotlinetest.ServeLogin(server, hotline.LargeFiles.Field())

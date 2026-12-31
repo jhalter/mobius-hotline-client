@@ -103,7 +103,7 @@ func TestLargeUploadControlFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	session.hlClient = c
 	session.holdUntilAgreed = true
 	const size = 1<<32 + 10
